@@ -1,12 +1,12 @@
 ---
 name: vdesign
-description: "Redesign UI/UX của một page, component, feature hoặc PR diff hiện có theo chuẩn tinh tế, hài hòa, accessible. Đọc real user và task, chạy research thiết kế hiện hành, tự quyết 18 tiêu chí phong cách/cấu trúc (không hỏi trước), rồi audit, fix và verify ở 375/768/1280px. Được sửa API-layer; không được đụng DB schema."
+description: "Redesign UI/UX của một page, component, feature hoặc PR diff hiện có theo chuẩn tinh tế, hài hòa, accessible. Đọc real user và task, chạy research thiết kế hiện hành, tự quyết 18 tiêu chí phong cách/cấu trúc (không hỏi trước), rồi audit, fix và verify ở 375/768/1280px. Được sửa API-layer; không được đụng DB schema. Cờ --creative bật chế độ sáng tạo cho UI có hiệu ứng điện ảnh kiểu video do AI tạo (Seedance, Higgsfield)."
 user-invocable: true
 when_to_use: "Dùng khi user muốn redesign, nâng cấp, hiện đại hóa hoặc làm cho page, component, feature, PR hiện có đẹp và dễ dùng hơn. Không dùng để dựng UI mới từ đầu, review thiết kế chỉ-đọc, hay sửa 1 dòng CSS."
-argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | [Image]]"
+argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | --creative | [Image]]"
 metadata:
   author: vyvu
-  version: "10.0.0"
+  version: "10.1.0"
 ---
 > **CLI khác:** tên công cụ ở đây là của Claude Code. Đọc `AskUserQuestion` là "hỏi thẳng người dùng", `TodoWrite` là danh sách việc của CLI bạn, `Skill tool` là nạp một skill khác đã cài, `subagent` là tính năng giao việc của CLI (hoặc tự làm), `CLAUDE.md` là `AGENTS.md` / `GEMINI.md`, `$ARGUMENTS` là chữ người dùng gõ sau tên skill. `_vskills-shared/` là thư mục nằm cạnh thư mục skill này.
 
@@ -31,6 +31,7 @@ Ranh giới: giữ tech stack, chỉ đổi những gì audit và brief đòi h�
 | `[Image]` | Rút ra khoảng cách thiết kế và áp dụng fix. Cặp before/target (hiện trạng + mockup hoặc ảnh đối thủ) thì reference là chuẩn phải vượt; xem "Beating a reference image" ở Phase 3 |
 | `--pr` | `gh pr diff --name-only`, redesign mọi file UI trong đó. Cần gh (`repo-profile.md` §2); không có thì fallback `--diff` |
 | `--diff` | `git diff --name-only` cho file UI staged và unstaged |
+| `--creative` | Cờ đi kèm bất kỳ target nào: bật chế độ sáng tạo cho hiệu ứng điện ảnh (hero sequence, chuyển động máy quay, shader). Quy tắc ở `references/creative-mode.md` |
 
 ---
 
@@ -75,8 +76,9 @@ Design Brief phụ thuộc vào lần đọc Phase 0 và research bên dưới, 
   - Một component hoặc PR diff từ 3 file trở xuống: `ui`, `ux`.
   - Một page hoặc feature (mặc định): thêm `animation`, `layout`, `text`.
   - Cả page nhiều cluster hoặc cả một flow: thêm `3d` (chỉ khi brief có thể dùng chiều sâu không gian), `features`, `flow`. Hai cái cuối chỉ là context tham khảo, không bao giờ mở rộng phạm vi redesign.
+  - Có `--creative`: thêm aspect `cinematic` (từ vựng máy quay, chuyển cảnh, shader và phối cảnh chuyển động hợp với domain), nguồn lấy từ cộng đồng creative-coding và bài của từng lập trình viên theo `_vskills-shared/research-sources.md`, không lấy trang tổng hợp "best animation effects".
 - Tái dùng theo từng aspect: file `plans/reports/researcher-vdesign-bold-<slug>-<aspect>*.md` tạo trong session này hoặc hôm nay tính là hit.
-- Spawn mỗi aspect miss một subagent, tất cả trong một message. Mỗi brief phải nêu: aspect và target feature trong domain của nó; mục tiêu (pattern hiện hành có tên, không phải lời khuyên chung chung); nguồn (gallery có curate hoặc có giám khảo, case study studio thật như Awwwards, CSS Design Awards, Site Inspire, Behance/Dribbble Featured; brief Game-inspired thì dùng gallery game-UI); output (pattern có tên kèm URL nguồn thật, lưu vào `plans/reports/researcher-vdesign-bold-<slug>-<aspect>-<HHMMSS>.md`); và ranh giới (chỉ research, không sửa code, không đề xuất mở rộng scope cho `features`/`flow`).
+- Spawn mỗi aspect miss một subagent, tất cả trong một message. Mỗi brief phải nêu: aspect và target feature trong domain của nó; mục tiêu (pattern hiện hành có tên, không phải lời khuyên chung chung); nguồn (theo `_vskills-shared/research-sources.md`: nguồn tận mắt khó tiếp cận như case study do studio nhỏ tự viết, bài mổ xẻ sản phẩm và post-mortem, docs design system và issue tracker của sản phẩm cụ thể, sản phẩm thị trường địa phương hoặc ngành ngách, bản lưu cũ; gallery đại trà như Awwwards, Dribbble, Behance chỉ để đối chiếu, không làm nguồn chính; brief Game-inspired thì dùng bài phân tích game-UI ngách và cộng đồng modding); báo cáo gắn nhãn `niche`, `mid` hoặc `mainstream` cho từng nguồn; output (pattern có tên kèm URL nguồn thật, lưu vào `plans/reports/researcher-vdesign-bold-<slug>-<aspect>-<HHMMSS>.md`); và ranh giới (chỉ research, không sửa code, không đề xuất mở rộng scope cho `features`/`flow`).
 - Nghiên cứu top-hit, do bạn làm vì subagent không có browser: nếu có browser automation, mở 1-3 URL nguồn tốt nhất, screenshot để xem bố cục và hierarchy, rồi đọc `getComputedStyle()` trên 1-2 element nổi bật (box-shadow, radius, color, transition). Giá trị computed không bị CSS minified làm mờ. Không có browser tool thì bỏ qua; báo cáo dạng text là mức sàn.
 - Aspect lỗi thì retry 1 lần, vẫn lỗi thì ghi "unavailable" trong brief và thay bằng profile cộng sàn chất lượng. Không bao giờ quay về danh sách pattern học thuộc.
 
@@ -118,6 +120,8 @@ Sửa mọi thứ Phase 2 tìm ra. Spacing, state, đổi component, restructure
 
 **Một signature element.** Khi brief táo bạo, chốt một nước đi (kỷ luật màu, một typeface, ngôn ngữ motion, phong cách minh họa, hoặc một cử chỉ layout bất đối xứng) và giữ phần còn lại tiết chế xung quanh. Táo bạo rải mỏng đọc còn generic hơn một nước đi chốt hẳn, và nó phải mang tính cấu trúc (scale, contrast, motion làm rõ nghĩa), không bao giờ chỉ để trang trí. Lớp grain CSS/SVG dưới 10% opacity là tùy chọn texture không cần dependency.
 
+**Có `--creative`:** brief cố định Experimental, motion Expressive, và thay "một signature element" bằng một hero sequence cộng tối đa hai khoảnh khắc phụ. Bắt đầu từ các bước khái niệm trước (khái niệm một câu, 3 hướng so với đáp án phổ biến, chọn một), viết shot list vào brief trước khi code và tuân ngân sách, sàn cùng danh sách hiệu ứng trong `references/creative-mode.md`.
+
 **Chỉ lấy pattern từ báo cáo research của lần chạy này** (`ui`, `ux`, `animation`, `layout`, `3d`, `text`). `features` và `flow` chỉ cung cấp thông tin cho brief, không phải nguồn pattern.
 
 **Beating a reference image.** Khớp các thủ pháp của nó trước (grouping, tầng màu, iconography, nước đi layout), rồi vượt ở chỗ ảnh tĩnh không cạnh tranh được: nhất quán xuyên cả flow, motion thật, spacing và contrast đo được, responsive và accessibility thật.
@@ -138,7 +142,7 @@ Sửa mọi thứ Phase 2 tìm ra. Spacing, state, đổi component, restructure
 - Viết mobile-first và override bằng `sm:`/`lg:`; responsive được verify ở Phase 4.
 - Wrapper quanh component third-party đã tự style: wrapper sở hữu mọi visual state (border, ring, disabled opacity); null border và shadow bên trong bằng CSS-variable override.
 - Ưu tiên HTML gốc (`<button>`, `<dialog>`, `<details>`, `<label for>`) hơn ARIA. Chỉ thêm `role`/`aria-*` khi HTML gốc không diễn đạt được, và khi đó thêm đủ bộ role, state, property, vì ARIA nửa vời tệ hơn không có.
-- Chỉ animate `transform` và `opacity` (không width, height, top, left), để motion chạy trên GPU và LCP mobile nằm trong ngân sách.
+- Chỉ animate `transform` và `opacity` (không width, height, top, left), để motion chạy trên GPU và LCP mobile nằm trong ngân sách. Ngoại lệ: `--creative`.
 - Chỉ thêm toast khi là khoảnh khắc hoàn thành có chủ đích; tiêu chí là chủ đích, không phải tối giản.
 - Accessibility (contrast, focus ring, đủ state) không bao giờ đánh đổi lấy style.
 
@@ -154,6 +158,7 @@ Sửa mọi thứ Phase 2 tìm ra. Spacing, state, đổi component, restructure
 2. Target URL: so screenshot before và after ở 1280px. Input là ảnh: xác nhận code khớp ý ảnh.
 3. Chạy format script của project, cùng typecheck hoặc lint nếu có, và sửa những gì redesign làm hỏng.
 4. **Accessibility.** Nếu có `@axe-core/playwright` hoặc `axe-core` (hoặc user cho thêm), chạy với route và in violations. Không thì in các bước kiểm thủ công cho user, vì chỉ nhìn bằng mắt không verify được accessibility.
+   Có `--creative`: chụp màn hình với `prefers-reduced-motion: reduce` (phải còn đủ nội dung), chụp các khung then chốt của từng cảnh (đầu, giữa, cuối), và đo khung hình bằng cách lấy mẫu `requestAnimationFrame` trong hero sequence (mục tiêu ở `references/creative-mode.md`). Ảnh tĩnh không chứng minh được chuyển động, nên không có số đo thì báo "chưa đo hiệu năng".
 5. **Adversarial verify**, chỉ khi fix đụng cấu trúc (đổi component, restructure layout, đổi hướng), brief táo bạo, hoặc fix logic UX đụng interaction state. Spawn một subagent mới với diff, `references/audit-checklist.md` và anti-slop gate, chỉ-đọc, không thấy lập luận của bạn. Nó trả PASS hoặc danh sách vấn đề còn lại, fix làm quá phạm vi, và vi phạm slop. Lưu báo cáo vào `plans/reports/vdesign-adversarial-<slug>-<HHMMSS>.md`. Có vấn đề thì fix và chạy lại 1 lần.
 6. **Self-check** (inline): độ sâu fix tương xứng; mọi audit category áp dụng được đã xử lý hoặc đánh dấu không áp dụng; anti-slop gate thực sự được kiểm; kết quả khớp brief đã chốt; mọi ô inventory được tick hoặc đánh dấu không áp dụng kèm một lý do.
 7. **Xác nhận phơi bày nội dung**, chỉ khi có ứng viên được flag: hỏi câu gộp duy nhất từ Hard rules, rồi nối các field được chấp nhận qua API và UI trước khi báo cáo.
@@ -184,6 +189,7 @@ Thứ tự resolve nằm ở Phase 0. Profile là bảng ngắn các ràng buộ
 - Viết code trước khi có brief; chọn pattern trước tạo ra mớ hỗn hợp.
 - Chạy lại research cho aspect đã cache cùng slug; lãng phí subagent.
 - Báo xong mà không có screenshot khi đã có URL.
+- Với `--creative`: rải hiệu ứng khắp trang thay vì dồn vào vài cảnh có shot list; hiệu ứng nặng nhìn đẹp trên máy dev nhưng giật trên điện thoại tầm trung.
 
 ## Bước tiếp theo
 

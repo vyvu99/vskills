@@ -1,12 +1,12 @@
 ---
 name: vdesign
-description: "Redesigns the UI/UX of an existing page, component, feature, or PR diff to a refined, harmonious, accessible standard. Reads the real user and task, runs current design research, self-decides 18 style and structure criteria (no upfront Q&A), then audits, fixes, and verifies at 375/768/1280px. API-layer changes are in scope; DB schema is not."
+description: "Redesigns the UI/UX of an existing page, component, feature, or PR diff to a refined, harmonious, accessible standard. Reads the real user and task, runs current design research, self-decides 18 style and structure criteria (no upfront Q&A), then audits, fixes, and verifies at 375/768/1280px. API-layer changes are in scope; DB schema is not. The --creative flag turns on a creative mode for cinematic effects like generated-video looks (Seedance, Higgsfield)."
 user-invocable: true
 when_to_use: "Use when the user asks to redesign, upgrade, modernize, or make an existing page, component, feature, or PR look and feel better. Not for building a new UI from scratch, a read-only design critique, or a one-line CSS bug fix."
-argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | [Image]]"
+argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | --creative | [Image]]"
 metadata:
   author: vyvu
-  version: "10.0.0"
+  version: "10.1.0"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `TodoWrite` as your task list, `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), `CLAUDE.md` as `AGENTS.md` / `GEMINI.md`, and `$ARGUMENTS` as the text given after the skill name. `_vskills-shared/` is the sibling folder of this skill's folder.
 
@@ -31,6 +31,7 @@ Boundaries: keep the tech stack, change only what the audit and the brief requir
 | `[Image]` | Extract design gaps and apply fixes. A before/target pair (current state plus a mockup or competitor shot) makes the reference the bar to beat; see "Beating a reference image" in Phase 3 |
 | `--pr` | `gh pr diff --name-only`, redesign every UI file in it. Needs gh (`repo-profile.md` §2); unavailable falls back to `--diff` |
 | `--diff` | `git diff --name-only` for staged and unstaged UI files |
+| `--creative` | Flag that goes with any target: turns on creative mode for cinematic effects (hero sequence, camera moves, shaders). Rules in `references/creative-mode.md` |
 
 ---
 
@@ -75,8 +76,9 @@ The Design Brief depends on Phase 0's read and on the research below, so both co
   - Single component or a PR diff of 3 files or fewer: `ui`, `ux`.
   - One page or feature (default): add `animation`, `layout`, `text`.
   - Whole multi-cluster page or a whole flow: add `3d` (only if the brief might use spatial depth), `features`, `flow`. The last two are informational context and never expand the redesign scope.
+  - With `--creative`: add the `cinematic` aspect (camera moves, transitions, shaders and depth that fit the domain), sourced from creative-coding communities and individual developers' write-ups per `_vskills-shared/research-sources.md`, never "best animation effects" roundups.
 - Reuse per aspect: a `plans/reports/researcher-vdesign-bold-<slug>-<aspect>*.md` from this session or today counts as a hit.
-- Spawn one subagent per missed aspect, all in one message. Each brief must give: the aspect and target feature in its domain; the goal (current named patterns, not generic advice); the sources (curated or judged galleries and real studio case studies such as Awwwards, CSS Design Awards, Site Inspire, Behance/Dribbble Featured; for a Game-inspired brief, game-UI galleries instead); the output (named patterns with real source URLs, saved to `plans/reports/researcher-vdesign-bold-<slug>-<aspect>-<HHMMSS>.md`); and the boundary (research only, no code edits, no proposing scope for `features`/`flow`).
+- Spawn one subagent per missed aspect, all in one message. Each brief must give: the aspect and target feature in its domain; the goal (current named patterns, not generic advice); the sources (follow `_vskills-shared/research-sources.md`: hard-to-reach firsthand sources such as small studios' own case studies, product teardowns and post-mortems, design-system docs and issue trackers of specific products, local-market and niche-trade products, archived versions; mass-market galleries such as Awwwards, Dribbble and Behance only to confirm, never as the main source; for a Game-inspired brief, niche game-UI breakdowns and modding communities instead); the report tags each source `niche`, `mid` or `mainstream`; the output (named patterns with real source URLs, saved to `plans/reports/researcher-vdesign-bold-<slug>-<aspect>-<HHMMSS>.md`); and the boundary (research only, no code edits, no proposing scope for `features`/`flow`).
 - Top-hit study, done by you because subagents have no browser: if browser automation exists, open the 1-3 best source URLs, screenshot for composition and hierarchy, and read `getComputedStyle()` on 1-2 standout elements (box-shadow, radius, color, transition). Computed values survive minified CSS. No browser tool means skip this; the text reports are the floor.
 - A failed aspect retries once, then is marked "unavailable" in the brief and replaced by the profile plus the quality floor. It never falls back to a memorized pattern list.
 
@@ -118,6 +120,8 @@ Fix everything Phase 2 found. Spacing, states, component swaps, layout restructu
 
 **One signature element.** When the brief is bold, commit to one move (a color discipline, a typeface, a motion language, an illustration style, or an asymmetric layout gesture) and keep the rest restrained around it. Boldness spread thin reads more generic than one committed move, and it must be structural (scale, contrast, motion that clarifies), never purely decorative. A CSS/SVG grain overlay under 10% opacity is a no-dependency texture option.
 
+**With `--creative`:** the brief is fixed at Experimental with Expressive motion, and "one signature element" becomes one hero sequence plus at most two supporting moments. Start from the concept-first steps (one-sentence concept, 3 directions against the common answers, one pick), write the shot list into the brief before code, and follow the budget, floors and effect list in `references/creative-mode.md`.
+
 **Pull patterns only from this run's research reports** (`ui`, `ux`, `animation`, `layout`, `3d`, `text`). `features` and `flow` informed the brief and are not pattern sources.
 
 **Beating a reference image.** Match its devices first (grouping, color tiers, iconography, layout moves), then exceed it where a static image cannot compete: consistency across the whole flow, real motion, measured spacing and contrast, and real responsiveness and accessibility.
@@ -138,7 +142,7 @@ Fix everything Phase 2 found. Spacing, states, component swaps, layout restructu
 - Write mobile-first and override with `sm:`/`lg:`; responsiveness is verified in Phase 4.
 - Wrapper around a third-party styled component: the wrapper owns every visual state (border, ring, disabled opacity); null out the inner border and shadow with a CSS-variable override.
 - Prefer native HTML (`<button>`, `<dialog>`, `<details>`, `<label for>`) over ARIA. Add `role`/`aria-*` only when native cannot express it, and then the full role, state, and property set, because partial ARIA is worse than none.
-- Animate only `transform` and `opacity` (never width, height, top, left), so motion stays GPU-composited and mobile LCP stays inside budget.
+- Animate only `transform` and `opacity` (never width, height, top, left), so motion stays GPU-composited and mobile LCP stays inside budget. Exception: `--creative`.
 - Add a toast only when it is a deliberate completion moment; the bar is intent, not minimalism.
 - Accessibility (contrast, focus rings, all states) is never traded for style.
 
@@ -154,6 +158,7 @@ Fix everything Phase 2 found. Spacing, states, component swaps, layout restructu
 2. URL target: compare the before and after screenshots at 1280px. Image input: confirm the code matches the image's intent.
 3. Run the project's format script and its typecheck or lint if it has them, and fix what the redesign broke.
 4. **Accessibility.** If `@axe-core/playwright` or `axe-core` is present (or the user allows adding it), run it against the route and print violations. Otherwise print the manual-check steps for the user, since visual review alone does not verify accessibility.
+   With `--creative`: screenshot under `prefers-reduced-motion: reduce` (the content must all still be there), capture the key frames of each shot (start, middle, end), and measure frame times by sampling `requestAnimationFrame` during the hero sequence (targets in `references/creative-mode.md`). Stills cannot prove motion, so with no measurement report "performance not measured".
 5. **Adversarial verify**, only when the fix touched structure (component swap, layout restructure, direction change), the brief was bold, or UX-logic fixes touched interaction state. Spawn one fresh subagent with the diff, `references/audit-checklist.md`, and the anti-slop gate, read-only, and no access to your reasoning. It returns PASS or a list of remaining issues, over-reaching fixes, and slop violations. Save its report to `plans/reports/vdesign-adversarial-<slug>-<HHMMSS>.md`. Fix and re-run once if it finds issues.
 6. **Self-check** (inline): fix depth was proportional; every applicable audit category was addressed or marked not applicable; the anti-slop gate was actually checked; the result matches the committed brief; every inventory box is checked or marked not applicable with one reason.
 7. **Content-exposure confirmation**, only if candidates were flagged: ask the single batched question from the Hard rules, then wire the accepted fields through the API and UI before reporting.
@@ -184,6 +189,7 @@ Resolution order is in Phase 0. A profile is a short table of constraints; a typ
 - Writing code before the brief exists; patterns picked first produce a grab-bag.
 - Re-running research for an aspect already cached for the same slug; it wastes subagents.
 - Reporting done without a screenshot when a URL was available.
+- With `--creative`: spreading effects over the whole page instead of a few shots from the shot list; heavy effects look fine on a dev machine and stutter on a mid-range phone.
 
 ## Next steps
 
