@@ -21,6 +21,7 @@ kỳ option liệt kê ở đây.
 Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào thực sự dẫn tới lựa chọn
 (không bao giờ "thấy hợp thì chọn"):
 
+0. **Reference vibe** (`SKILL.md` Phase 1, Reference vibe) — chỉ khi user đưa một ảnh làm chuẩn. Với mọi tiêu chí mà bản vibe có nói tới, giá trị quan sát hoặc đo được thắng mọi mục bên dưới. Tiêu chí nào ảnh không nói gì thì ghi "không có tín hiệu từ ảnh" và rơi xuống 1-4.
 1. **Domain Research của chính lần chạy này** (`SKILL.md` Phase 1, Domain Research)
    — 1 finding cụ thể, hiện hành cho đúng aspect/domain này thắng mọi default
    chung chung bên dưới.
@@ -52,7 +53,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
    - *Bold/Editorial* — đặc trưng, có thương hiệu; đại diện: `Playfair Display, serif` (Playfair Display, Fraunces, Clash Display)
    - *Code/Technical* — dev-tool, sáng tạo; đại diện: `JetBrains Mono, monospace` (JetBrains Mono, Fira Code, Space Grotesk)
    - *Startup/Modern* — đương đại, thân thiện; đại diện: `Inter Tight, sans-serif` (Satoshi, Cabinet Grotesk, Inter Tight)
-2. **Triết lý bảng màu** — cách xây bảng màu.
+2. **Triết lý bảng màu** — cách xây bảng màu. Có ảnh tham chiếu: lấy bảng màu, dải tông và độ ấm lạnh đã đo.
    - *Giữ nguyên token hiện có* — nhất quán hoàn toàn với codebase hiện tại, không đổi brand color nào trong lần chạy này
    - *Chỉ thêm accent* — giữ primary, thêm đúng 1 accent mới; token primary/base giữ nguyên
    - *Redesign toàn bộ palette* — palette mới từ brand color, xây lại từ đầu, mọi color token trong phạm vi đều có thể đổi
@@ -62,7 +63,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
    - *Balanced* — transition + vài micro-interaction chính (hover, page transition)
    - *Expressive* — stagger reveal, page load có dàn dựng, micro-interaction giàu cảm xúc
    - *Utilitarian* — motion chỉ để báo state change, không bao giờ trang trí
-4. **Hệ thống elevation & shadow** — cách xây độ sâu.
+4. **Hệ thống elevation & shadow** — cách xây độ sâu. Có ảnh tham chiếu: lấy hướng sáng và nhiệt độ màu của ánh sáng.
    - *Flat/minimal* — không shadow hoặc rất nhẹ, phân tách bằng stroke/border
    - *Layered (soft + sharp)* — kết hợp ambient + directional shadow cho độ sâu tự nhiên
    - *Strong elevation* — shadow rõ nét, nhiều lớp, z-axis hierarchy rõ ràng
@@ -70,7 +71,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
 
 ## Vòng 2 — Bề mặt & Cá tính
 
-5. **Background & texture** — xử lý nền page/section.
+5. **Background & texture** — xử lý nền page/section. Có ảnh tham chiếu: lấy cảm giác chất liệu (kính, giấy, kim loại, phim) và độ hạt.
    - *Màu đặc* — tối giản, content-first
    - *Gradient nhẹ* — có chiều sâu mà không lấn át
    - *Pattern hình học/SVG* — cá tính thương hiệu, playful hoặc technical
@@ -85,7 +86,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
    - *Filled* — đậm, đặc, dễ nhận ra
    - *Hand-drawn/playful* — nét tay, weight không đều, độc đáo
    - *Geometric/minimal* — lưới nghiêm ngặt, hình học hoàn hảo, kỹ thuật
-8. **Phong cách illustration & imagery** — cách (và có hay không) biểu diễn người/khái niệm.
+8. **Phong cách illustration & imagery** — cách (và có hay không) biểu diễn người/khái niệm. Có ảnh tham chiếu: lấy cách chỉnh màu và xử lý hình ảnh của nó.
    - *Photography/realistic* — chân thực, thiên về tin cậy
    - *Abstract/geometric* — hình khối và màu, không tả thực
    - *Hand-painted/character* — illustration custom, mascot, giàu cảm xúc
@@ -102,7 +103,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
     - *Standard* (8-12px) — cân bằng, phổ biến nhất
     - *Generous* (16px+) — dễ đọc, editorial
     - *Flexible/organic* — không grid cứng, theo flow
-11. **Cấu trúc layout & breakpoint.**
+11. **Cấu trúc layout & breakpoint.** Có ảnh tham chiếu: lấy nhịp, điểm nhìn đầu tiên, khoảng trống và tương phản cỡ.
     - *12-cột chuẩn* — linh hoạt, responsive, mặc định ngành
     - *8-cột* — section táo bạo hơn, component lớn hơn
     - *Fluid/theo viewport* — gutter theo %, scale hữu cơ
@@ -115,7 +116,7 @@ Với mỗi tiêu chí, quyết theo thứ tự này và nêu rõ cái nào th�
 
 ## Vòng 4 — Hướng đi
 
-13. **Cá tính thương hiệu & tone giọng** — cách UI "nói chuyện", kể cả microcopy.
+13. **Cá tính thương hiệu & tone giọng** — cách UI "nói chuyện", kể cả microcopy. Có ảnh tham chiếu: lấy các từ tâm trạng và thời đại hoặc nền văn hóa nó gợi ra.
     - *Professional/Ruler* — có thẩm quyền, chặt chẽ, trang trọng
     - *Playful/Jester* — vui, bất ngờ, microcopy tinh nghịch
     - *Empathetic/Caregiver* — ấm áp, ngôn ngữ nâng đỡ

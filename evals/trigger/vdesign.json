@@ -54,5 +54,13 @@
   {
     "query": "write specs for the checkout feature",
     "should_trigger": false
+  },
+  {
+    "query": "redesign the hero of the existing pricing page with cinematic effects like a Seedance or Higgsfield video",
+    "should_trigger": true
+  },
+  {
+    "query": "make our current landing page feel like an AI-generated cinematic video, with camera moves and motion",
+    "should_trigger": true
   }
 ]
