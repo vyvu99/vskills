@@ -21,6 +21,7 @@ obviously fits better than any listed here.
 For each criterion, decide in this order and state which one actually drove the
 pick (never "just felt right"):
 
+0. **Reference vibe** (`SKILL.md` Phase 1, Reference vibe) — only when the user gave an image as the bar. For every criterion the vibe sheet speaks to, its observed or measured value wins over everything below. A criterion the image says nothing about is marked "no signal from image" and falls through to 1-4.
 1. **This run's Domain Research** (`SKILL.md` Phase 1, Domain Research) — a
    concrete, current finding for this exact aspect/domain beats any generic
    default below.
@@ -52,7 +53,7 @@ pick (never "just felt right"):
    - *Bold/Editorial* — distinctive, branded; representative: `Playfair Display, serif` (Playfair Display, Fraunces, Clash Display)
    - *Code/Technical* — dev-tool, creative; representative: `JetBrains Mono, monospace` (JetBrains Mono, Fira Code, Space Grotesk)
    - *Startup/Modern* — contemporary, friendly; representative: `Inter Tight, sans-serif` (Satoshi, Cabinet Grotesk, Inter Tight)
-2. **Color palette philosophy** — how the palette gets built.
+2. **Color palette philosophy** — how the palette gets built. With a reference: take the measured palette, tonal range and warmth.
    - *Keep existing tokens* — full consistency with the current codebase, no brand color changes anywhere in this run
    - *Accent colors only* — keep primary, add exactly one new brand accent; base/primary tokens stay untouched
    - *Full palette redesign* — new palette from brand colors, built from scratch, every color token in scope may change
@@ -62,7 +63,7 @@ pick (never "just felt right"):
    - *Balanced* — transitions + a few key micro-interactions (hover, page transition)
    - *Expressive* — staggered reveals, orchestrated page loads, emotional micro-interactions
    - *Utilitarian* — motion only to communicate state changes, never decorative
-4. **Elevation & shadow system** — how depth gets built.
+4. **Elevation & shadow system** — how depth gets built. With a reference: take the light direction and its color temperature.
    - *Flat/minimal* — no shadows or very subtle ones, separation via stroke/border
    - *Layered (soft + sharp)* — ambient + directional shadows combined for natural depth
    - *Strong elevation* — pronounced shadows, multiple layers, clear z-axis hierarchy
@@ -70,7 +71,7 @@ pick (never "just felt right"):
 
 ## Round 2 — Surface & Character
 
-5. **Backgrounds & texture** — page/section background treatment.
+5. **Backgrounds & texture** — page/section background treatment. With a reference: take the material feel (glass, paper, metal, film) and the grain.
    - *Solid colors* — minimalist, content-first
    - *Subtle gradients* — depth without overwhelming
    - *Geometric patterns/SVG* — brand personality, playful or technical
@@ -85,7 +86,7 @@ pick (never "just felt right"):
    - *Filled* — bold, solid, easy to spot
    - *Hand-drawn/playful* — loose strokes, varied weight, unique
    - *Geometric/minimal* — strict grid, perfect geometry, technical
-8. **Illustration & imagery style** — how (and whether) visuals represent people/concepts.
+8. **Illustration & imagery style** — how (and whether) visuals represent people/concepts. With a reference: take the color grade and treatment of its images.
    - *Photography/realistic* — authentic, trust-focused
    - *Abstract/geometric* — shapes and color, no literal representation
    - *Hand-painted/character* — custom illustration, mascot, emotional
@@ -102,7 +103,7 @@ pick (never "just felt right"):
     - *Standard* (8-12px) — balanced, most common
     - *Generous* (16px+) — readable, editorial
     - *Flexible/organic* — no strict grid, flow-based
-11. **Layout structure & breakpoints.**
+11. **Layout structure & breakpoints.** With a reference: take the rhythm, the first focal point, the negative space and the scale contrast.
     - *Standard 12-column* — flexible, responsive, industry default
     - *8-column* — bolder sections, larger components
     - *Fluid/viewport-based* — percentage gutters, organic scaling
@@ -115,7 +116,7 @@ pick (never "just felt right"):
 
 ## Round 4 — Direction
 
-13. **Brand personality & tone of voice** — how the UI "talks," including microcopy.
+13. **Brand personality & tone of voice** — how the UI "talks," including microcopy. With a reference: take the mood words and the era or culture it evokes.
     - *Professional/Ruler* — authoritative, structured, formal
     - *Playful/Jester* — fun, unexpected, cheeky microcopy
     - *Empathetic/Caregiver* — warm, supportive language

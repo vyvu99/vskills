@@ -2,7 +2,7 @@
 name: vdesign
 description: "Redesign UI/UX của một page, component, feature hoặc PR diff hiện có theo chuẩn tinh tế, hài hòa, accessible. Đọc real user và task, chạy research thiết kế hiện hành, tự quyết 18 tiêu chí phong cách/cấu trúc (không hỏi trước), rồi audit, fix và verify ở 375/768/1280px. Được sửa API-layer; không được đụng DB schema. Cờ --creative bật chế độ sáng tạo cho UI có hiệu ứng điện ảnh kiểu video do AI tạo (Seedance, Higgsfield)."
 user-invocable: true
-when_to_use: "Dùng khi user muốn redesign, nâng cấp, hiện đại hóa hoặc làm cho page, component, feature, PR hiện có đẹp và dễ dùng hơn. Không dùng để dựng UI mới từ đầu, review thiết kế chỉ-đọc, hay sửa 1 dòng CSS."
+when_to_use: "Dùng khi user muốn redesign, nâng cấp, hiện đại hóa hoặc làm cho page, component, feature, PR hiện có đẹp và dễ dùng hơn. Không dùng để dựng UI mới từ đầu, review thiết kế chỉ-đọc, hay sửa 1 dòng CSS. Cũng dùng khi user muốn hiệu ứng điện ảnh, giống video hoặc nhiều chuyển động (`--creative`)."
 argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | --creative | [Image]]"
 metadata:
   author: vyvu
@@ -28,7 +28,7 @@ Ranh giới: giữ tech stack, chỉ đổi những gì audit và brief đòi h�
 | URL hoặc `localhost:PORT/path` | Screenshot trước, rồi đọc source tương ứng |
 | Route path (vd `/clients/[id]?tab=notes`) | Resolve sang file page và component |
 | Tên component hoặc feature | Grep tìm file, rồi đọc component tree |
-| `[Image]` | Rút ra khoảng cách thiết kế và áp dụng fix. Cặp before/target (hiện trạng + mockup hoặc ảnh đối thủ) thì reference là chuẩn phải vượt; xem "Beating a reference image" ở Phase 3 |
+| `[Image]` | Rút ra khoảng cách thiết kế và áp dụng fix. Cặp before/target (hiện trạng + mockup hoặc ảnh đối thủ) thì reference là chuẩn phải vượt; xem "Beating a reference image" ở Phase 3 Có ảnh làm chuẩn thì chạy thêm Reference vibe ở Phase 1. |
 | `--pr` | `gh pr diff --name-only`, redesign mọi file UI trong đó. Cần gh (`repo-profile.md` §2); không có thì fallback `--diff` |
 | `--diff` | `git diff --name-only` cho file UI staged và unstaged |
 | `--creative` | Cờ đi kèm bất kỳ target nào: bật chế độ sáng tạo cho hiệu ứng điện ảnh (hero sequence, chuyển động máy quay, shader). Quy tắc ở `references/creative-mode.md` |
@@ -81,6 +81,19 @@ Design Brief phụ thuộc vào lần đọc Phase 0 và research bên dưới, 
 - Spawn mỗi aspect miss một subagent, tất cả trong một message. Mỗi brief phải nêu: aspect và target feature trong domain của nó; mục tiêu (pattern hiện hành có tên, không phải lời khuyên chung chung); nguồn (theo `_vskills-shared/research-sources.md`: nguồn tận mắt khó tiếp cận như case study do studio nhỏ tự viết, bài mổ xẻ sản phẩm và post-mortem, docs design system và issue tracker của sản phẩm cụ thể, sản phẩm thị trường địa phương hoặc ngành ngách, bản lưu cũ; gallery đại trà như Awwwards, Dribbble, Behance chỉ để đối chiếu, không làm nguồn chính; brief Game-inspired thì dùng bài phân tích game-UI ngách và cộng đồng modding); báo cáo gắn nhãn `niche`, `mid` hoặc `mainstream` cho từng nguồn; output (pattern có tên kèm URL nguồn thật, lưu vào `plans/reports/researcher-vdesign-bold-<slug>-<aspect>-<HHMMSS>.md`); và ranh giới (chỉ research, không sửa code, không đề xuất mở rộng scope cho `features`/`flow`).
 - Nghiên cứu top-hit, do bạn làm vì subagent không có browser: nếu có browser automation, mở 1-3 URL nguồn tốt nhất, screenshot để xem bố cục và hierarchy, rồi đọc `getComputedStyle()` trên 1-2 element nổi bật (box-shadow, radius, color, transition). Giá trị computed không bị CSS minified làm mờ. Không có browser tool thì bỏ qua; báo cáo dạng text là mức sàn.
 - Aspect lỗi thì retry 1 lần, vẫn lỗi thì ghi "unavailable" trong brief và thay bằng profile cộng sàn chất lượng. Không bao giờ quay về danh sách pattern học thuộc.
+- Kiểm từng report research trước khi dùng: mỗi dòng nguồn có URL, ngày và nhãn `niche`, `mid` hoặc `mainstream`, và ít nhất một nửa là `niche`. Không đạt thì chạy lại aspect đó một lần và nêu rõ chỗ thiếu trong prompt; vẫn thiếu thì dùng, ghi aspect đó "chủ yếu nguồn đại trà" vào file brief và nói trong báo cáo.
+
+**Reference vibe (chỉ khi user đưa ảnh làm chuẩn, kể cả cặp trước/đích).** Chạy trước Design Brief:
+1. Nhìn ảnh trước và mô tả điều bạn thấy. Có thể hỗ trợ bằng số đo: `python3 <thư mục của skill này>/scripts/measure-image.py <ảnh>` in ra bảng màu, dải tông, độ ấm lạnh, độ bão hòa, hướng sáng, tỉ lệ màu chủ đạo, độ chi tiết và độ hạt. `--tokens <ảnh>` đổi ảnh thành vai trò màu khởi điểm (kèm tỉ lệ tương phản), một giá trị bóng đổ và độ hạt để bạn dùng hoặc chỉnh. Dùng số để chỉnh lại cảm nhận, không thay cho cảm nhận. Không có Pillow hoặc không muốn chạy thì ước lượng bằng mắt và ghi các giá trị là "estimated".
+2. Viết `## Vibe sheet` vào file brief: 3-5 từ tâm trạng, các giá trị đã đo, một câu về điều ảnh khiến người xem cảm thấy, và những thứ con số không cho được: nhịp và điểm nhìn đầu tiên, cảm giác chất liệu, thời đại hoặc nền văn hóa, cách chỉnh màu hình ảnh.
+3. Design Brief sau đó trích, với mọi tiêu chí mà bản vibe có nói tới, dòng và giá trị nó lấy (ưu tiên 0 trong `references/aesthetic-customization.md`). Tiêu chí ảnh không nói gì thì ghi "không có tín hiệu từ ảnh".
+Lấy nguyên tắc từ ảnh (tông, nhịp, ánh sáng, chất liệu), không lấy bố cục hay nội dung của nó.
+
+**Cổng sáng tạo (chỉ khi có `--creative`).** Chạy sau Domain Research và trước Design Brief, không được bỏ qua: không viết code cho tới khi file brief có đủ hai mục dưới đây. Bỏ qua sẽ ra một đống hiệu ứng, đúng lỗi mà chế độ này sinh ra để tránh.
+1. `## Concept`: làm theo các bước khái niệm trước trong `references/creative-mode.md` (khái niệm một câu, 3 tham chiếu ngoài domain, 3 hướng, liệt kê và loại 5 đáp án phổ biến nhất, hướng được chọn kèm một dòng vì sao từng hướng khác thua). Lấy tham chiếu từ các report `cinematic`, `ui` và `layout`.
+2. `## Shot list`: 3-5 cảnh theo định dạng trong file đó.
+
+Sau đó Design Brief cố định Boldness ở Experimental và Motion ở Expressive, rồi suy typeface, palette và layout từ khái niệm đã chọn, không suy từ thói quen.
 
 **Design Brief.** Quyết đủ 18 tiêu chí theo thứ tự ưu tiên trong `references/aesthetic-customization.md` (Domain Research, rồi Project Profile, rồi lần đọc Real User & Purpose, rồi sàn chất lượng). Sau đó viết brief cụ thể 5-10 dòng: tên typeface thật, hướng palette, timing motion, hướng shape/icon/imagery, spacing scale, layout system, tone, mức táo bạo. Một nhãn một từ cho mỗi tiêu chí không phải brief. Lưu 18 quyết định và brief vào cùng `vdesign-brief-<slug>-<HHMMSS>.md`, kèm trạng thái từng aspect (cached, fresh, bỏ qua theo cỡ, unavailable). Phase 3 đọc lại file này thay vì tin vào trí nhớ hội thoại.
 
@@ -120,7 +133,7 @@ Sửa mọi thứ Phase 2 tìm ra. Spacing, state, đổi component, restructure
 
 **Một signature element.** Khi brief táo bạo, chốt một nước đi (kỷ luật màu, một typeface, ngôn ngữ motion, phong cách minh họa, hoặc một cử chỉ layout bất đối xứng) và giữ phần còn lại tiết chế xung quanh. Táo bạo rải mỏng đọc còn generic hơn một nước đi chốt hẳn, và nó phải mang tính cấu trúc (scale, contrast, motion làm rõ nghĩa), không bao giờ chỉ để trang trí. Lớp grain CSS/SVG dưới 10% opacity là tùy chọn texture không cần dependency.
 
-**Có `--creative`:** brief cố định Experimental, motion Expressive, và thay "một signature element" bằng một hero sequence cộng tối đa hai khoảnh khắc phụ. Bắt đầu từ các bước khái niệm trước (khái niệm một câu, 3 hướng so với đáp án phổ biến, chọn một), viết shot list vào brief trước khi code và tuân ngân sách, sàn cùng danh sách hiệu ứng trong `references/creative-mode.md`.
+**Có `--creative`:** dựng riêng cảnh hero trước và duyệt các khung then chốt của nó rồi mới làm các cảnh phụ. Mọi hiệu ứng trong code phải truy về một cảnh trong `## Shot list`; hiệu ứng không có cảnh thì bỏ. "Một signature element" trở thành một hero sequence cộng tối đa hai khoảnh khắc phụ. Ngân sách, sàn và danh sách hiệu ứng ở `references/creative-mode.md`.
 
 **Chỉ lấy pattern từ báo cáo research của lần chạy này** (`ui`, `ux`, `animation`, `layout`, `3d`, `text`). `features` và `flow` chỉ cung cấp thông tin cho brief, không phải nguồn pattern.
 
@@ -155,14 +168,14 @@ Sửa mọi thứ Phase 2 tìm ra. Spacing, state, đổi component, restructure
    [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 5)
    ```
    Danh sách rỗng cộng `document.documentElement.scrollWidth <= innerWidth` nghĩa là không overflow ngang; rồi kiểm bằng mắt rằng không có gì bị cắt, xếp sai, hay touch target dưới 44px. Target component không có route: render nó ở nơi project preview component. Không có browser hay trang chạy được: nói rõ chưa verify viewport, nêu các độ rộng, và không báo là đã verify.
-2. Target URL: so screenshot before và after ở 1280px. Input là ảnh: xác nhận code khớp ý ảnh.
+2. Target URL: so screenshot before và after ở 1280px. Input là ảnh: xác nhận code khớp ý ảnh. Có reference vibe: chụp kết quả ở 1280px rồi đặt cạnh ảnh chuẩn. Chấm từng dòng của vibe sheet (từ tâm trạng, bảng màu, ánh sáng, nhịp, chất liệu) là khớp, khớp một phần hoặc lệch, và sửa các dòng lệch một lần. Có thể chạy `measure-image.py --compare <ảnh chuẩn> <ảnh chụp> --board <out.png>` làm ý kiến thứ hai: nó nói kết quả đã lệch hướng nào (ví dụ "lạnh hơn, phẳng hơn") và tạo một bảng đặt hai ảnh cạnh nhau để mở ra xem. Các gợi ý đó không bao giờ là đạt hay trượt.
 3. Chạy format script của project, cùng typecheck hoặc lint nếu có, và sửa những gì redesign làm hỏng.
 4. **Accessibility.** Nếu có `@axe-core/playwright` hoặc `axe-core` (hoặc user cho thêm), chạy với route và in violations. Không thì in các bước kiểm thủ công cho user, vì chỉ nhìn bằng mắt không verify được accessibility.
    Có `--creative`: chụp màn hình với `prefers-reduced-motion: reduce` (phải còn đủ nội dung), chụp các khung then chốt của từng cảnh (đầu, giữa, cuối), và đo khung hình bằng cách lấy mẫu `requestAnimationFrame` trong hero sequence (mục tiêu ở `references/creative-mode.md`). Ảnh tĩnh không chứng minh được chuyển động, nên không có số đo thì báo "chưa đo hiệu năng".
-5. **Adversarial verify**, chỉ khi fix đụng cấu trúc (đổi component, restructure layout, đổi hướng), brief táo bạo, hoặc fix logic UX đụng interaction state. Spawn một subagent mới với diff, `references/audit-checklist.md` và anti-slop gate, chỉ-đọc, không thấy lập luận của bạn. Nó trả PASS hoặc danh sách vấn đề còn lại, fix làm quá phạm vi, và vi phạm slop. Lưu báo cáo vào `plans/reports/vdesign-adversarial-<slug>-<HHMMSS>.md`. Có vấn đề thì fix và chạy lại 1 lần.
-6. **Self-check** (inline): độ sâu fix tương xứng; mọi audit category áp dụng được đã xử lý hoặc đánh dấu không áp dụng; anti-slop gate thực sự được kiểm; kết quả khớp brief đã chốt; mọi ô inventory được tick hoặc đánh dấu không áp dụng kèm một lý do.
+5. **Adversarial verify**, chỉ khi fix đụng cấu trúc (đổi component, restructure layout, đổi hướng), brief táo bạo, hoặc fix logic UX đụng interaction state. Spawn một subagent mới với diff, `references/audit-checklist.md` và anti-slop gate, chỉ-đọc, không thấy lập luận của bạn. Nó trả PASS hoặc danh sách vấn đề còn lại, fix làm quá phạm vi, và vi phạm slop. Lưu báo cáo vào `plans/reports/vdesign-adversarial-<slug>-<HHMMSS>.md`. Có vấn đề thì fix và chạy lại 1 lần. Có `--creative`, đưa thêm cho nó hai mục `## Concept` và `## Shot list` và yêu cầu nó đánh trượt hiệu ứng không có cảnh, cùng hướng đã chọn mà trùng đáp án phổ biến.
+6. **Self-check** (inline): độ sâu fix tương xứng; mọi audit category áp dụng được đã xử lý hoặc đánh dấu không áp dụng; anti-slop gate thực sự được kiểm; kết quả khớp brief đã chốt; mọi ô inventory được tick hoặc đánh dấu không áp dụng kèm một lý do. Có `--creative`: file brief có `## Concept` và `## Shot list`; câu khái niệm không nhắc tên hiệu ứng nào; mọi hiệu ứng trong diff truy về một cảnh; không chọn đáp án nào trong 5 đáp án phổ biến. Có reference vibe: file brief có `## Vibe sheet` và mọi tiêu chí nó nói tới đều trích dẫn nó.
 7. **Xác nhận phơi bày nội dung**, chỉ khi có ứng viên được flag: hỏi câu gộp duy nhất từ Hard rules, rồi nối các field được chấp nhận qua API và UI trước khi báo cáo.
-8. **Báo cáo ngắn**: "Redesigned [X]. Main changes:" với 3-5 bullet, rồi một dòng nêu brief đã chốt (mức táo bạo và 1-2 tiêu chí định hình nó), trạng thái research từng aspect, kết quả viewport, và kết quả adversarial nếu có chạy. Liệt kê mọi revisit giữa chừng và mọi thứ chưa verify.
+8. **Báo cáo ngắn**: "Redesigned [X]. Main changes:" với 3-5 bullet, rồi một dòng nêu brief đã chốt (mức táo bạo và 1-2 tiêu chí định hình nó), trạng thái research từng aspect, kết quả viewport, và kết quả adversarial nếu có chạy. Liệt kê mọi revisit giữa chừng và mọi thứ chưa verify. Có `--creative`, thêm câu khái niệm và số cảnh. Có reference vibe, thêm các dòng vibe sheet khớp, khớp một phần hoặc lệch.
 
 Ghi chú Next.js: ảnh ghi đè cùng đường dẫn dưới `public/` có thể vẫn hiện bản cũ vì optimizer cache theo URL và size. Hard-refresh hoặc xóa `.next/cache/images` trước khi sửa tiếp.
 
