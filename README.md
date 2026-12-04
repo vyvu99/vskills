@@ -1,7 +1,7 @@
 # vskills
 
 [![CI](https://github.com/vyvu99/vskills/actions/workflows/ci.yml/badge.svg)](https://github.com/vyvu99/vskills/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 🌐 English | [Tiếng Việt](README.vi.md)
 
@@ -73,4 +73,4 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## License
 
-[AGPL-3.0](LICENSE). Copyright (c) 2026 vyvu.
+[MIT](LICENSE). Copyright (c) 2026 vyvu.

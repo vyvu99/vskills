@@ -41,4 +41,4 @@ If you change the job queue, also run `scripts/job-queue/check-jobq`.
 - Update both language versions of any skill or README you touch.
 - Keep project names, local paths and secrets out of skills and examples.
 
-By contributing, you agree that your work is released under the [AGPL-3.0](LICENSE) license.
+By contributing, you agree that your work is released under the [MIT](LICENSE) license.
