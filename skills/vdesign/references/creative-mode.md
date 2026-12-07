@@ -1,6 +1,6 @@
 # Creative mode (`--creative`)
 
-For a UI that should feel like a frame from a generated cinematic video (Seedance, Higgsfield and similar): camera moves, depth, light, morphing transitions, kinetic type. It is an opt-in layer on top of the normal vdesign workflow. It changes how far motion and effects may go, and it does not lower the quality floor.
+For a UI that should feel like a frame from a generated cinematic video (AI video generators and similar): camera moves, depth, light, morphing transitions, kinetic type. It is an opt-in layer on top of the normal vdesign workflow. It changes how far motion and effects may go, and it does not lower the quality floor.
 
 ## What changes versus a normal run
 
@@ -9,7 +9,7 @@ For a UI that should feel like a frame from a generated cinematic video (Seedanc
 | Boldness follows research and the real user | Boldness is fixed at *Experimental*; motion decision is *Expressive* |
 | One signature element, the rest restrained | One **hero sequence** (the opening shot) plus at most two supporting moments; everything else stays calm so the effects read |
 | Animate only `transform` and `opacity` | Also `filter`, `clip-path`, `mask`, SVG filters, `mix-blend-mode`, canvas, and shaders, but only inside the budget below |
-| GSAP, Motion, Lenis, native scroll-driven animation are fine; heavier tools ask | Same list pre-approved. WebGL / Three.js / custom shaders / paid tools: ask once for the whole set |
+| Common animation and smooth-scroll libraries and native scroll-driven animation are fine; heavier tools ask | Same list pre-approved. WebGL / 3D engine / custom shaders / paid tools: ask once for the whole set |
 | Research aspects by target size | Add the `cinematic` aspect (see SKILL.md Phase 1) |
 
 ## Concept first (how a working designer starts)
@@ -33,7 +33,7 @@ Rule of thumb: the hero shot may take up to 1.2s and must never block input; sup
 
 | Effect | How to build it | Cost / needs |
 |---|---|---|
-| Dolly / push-in | Layered scene in a `perspective` container; scale and `translateZ` the layers at different rates, scrubbed on scroll | Low. GSAP ScrollTrigger or native `animation-timeline: scroll()` |
+| Dolly / push-in | Layered scene in a `perspective` container; scale and `translateZ` the layers at different rates, scrubbed on scroll | Low. a scroll-trigger library or native `animation-timeline: scroll()` |
 | Crash zoom | Scale 1 to about 1.5 in 200-300ms with a hard ease-out, optional radial-blur overlay | Low. Keep the blur on a small overlay |
 | Whip pan | Outgoing and incoming views translate on one axis with a sharp ease; fake motion blur with a horizontal-only SVG blur or two faded ghost copies | Low-mid. View Transitions API where supported |
 | Orbit / parallax depth | Layers with different `translateZ`; `rotateX/Y` follows the pointer, only when `(pointer: fine)` | Low |
