@@ -6,18 +6,39 @@ Read this file in full at Phase 2 and go through each category — only flag iss
 
 ---
 
-#### Typography
+#### Type & Scale
+
+**Typography**
 - [ ] Clear text hierarchy: heading > subheading > body > caption > muted?
 - [ ] Font size consistent with the system (no mixing text-sm/text-xs arbitrarily)?
 - [ ] Line-height and letter-spacing appropriate?
 - [ ] Input field font size ≥ 16px (avoid zoom on mobile)?
 
-#### Color & Surfaces
+**Proportion & Scale Harmony**
+- [ ] Font sizes across the page/component derive from a single modular scale (base × ratio^n: Perfect Fourth 1.333 / Major Third 1.25 / Golden Ratio 1.618) — no arbitrary in-between sizes?
+- [ ] Spacing values (padding/margin/gap) are all multiples of the project's base grid (8px, secondary 4px) — no odd values like `p-[13px]`?
+- [ ] Distinct value count stays bounded: ≤6-7 font-size, ≤10 spacing, ≤3-4 border-radius values per page/component — flag "orphan" values used only once?
+- [ ] Icon size proportional to adjacent text — icon height ≈ line-height of the text beside it?
+- [ ] Same-variant components (all primary buttons, all inputs) share identical height/padding — no silent drift between instances? Verify via the actual shared class/style, not a per-instance visual pass.
+- [ ] Vertical rhythm: gaps between stacked elements are multiples of the base line-height, not arbitrary?
+- [ ] Icon optical alignment: the icon's visual glyph (not its container box, which often has built-in padding) is centered against the text's cap-height/x-height — a self-centered container can still look off against text?
+- [ ] Every spacing/radius value in the diff resolves to an actual declared token (Tailwind scale, CSS var) — no near-token approximation (`p-[15px]` "close enough" to `p-4`) that silently breaks the grid?
+
+#### Color & Theming
+
+**Color & Surfaces**
 - [ ] Using CSS vars/Tailwind tokens — no hardcoded hex?
 - [ ] Background/border/shadow consistent with same-type components elsewhere in the project?
 - [ ] **Contrast — measure, don't guess**: resolve actual fg/bg color values (CSS vars, Tailwind config, or literal hex/rgb), compute WCAG relative luminance (`L = 0.2126*R + 0.7152*G + 0.0722*B`, linearized sRGB) and contrast ratio `(L1+0.05)/(L2+0.05)`. Report PASS/FAIL vs 4.5:1 (normal text) / 3:1 (large text ≥18pt/14pt-bold, non-text UI per SC 1.4.11). Can't resolve statically (runtime-computed, external design system) → **"NOT MEASURED — verify manually"**, never assume PASS.
 - [ ] Do active/selected/highlighted states have a distinguishing color?
 - [ ] **Not using the component's default color** (e.g. shadcn's default blue) — must use the system's primary color (`primary`, `accent` tokens)?
+
+**Theming & Dark Mode**
+Applies only if the project has dark mode / a theme toggle. Skip this category entirely if the project is light-mode-only.
+- [ ] Contrast ratios are re-verified separately in dark mode — a pair passing in light mode is NOT assumed to pass in dark?
+- [ ] Dark mode background avoids pure `#000000` — uses a soft dark tone (e.g. `#121212`-`#1E1E1E` range) to avoid halation?
+- [ ] Shadows in dark mode use higher opacity (~40-70%) or an elevation-tint (lighter surface color per tier) instead of reusing light-mode shadow values?
+- [ ] Images/icons/illustrations adapt to dark mode (no white-box artifacts around transparent PNGs, no illegible dark-on-dark icons)?
 
 #### Depth & Elevation
 - [ ] Elevation tiers defined (3-5 named levels: base/card/elevated-card/overlay) and consistently assigned — each surface type always uses the same tier?
@@ -36,6 +57,8 @@ Read this file in full at Phase 2 and go through each category — only flag iss
 - [ ] Consistent alignment (no mixing left/center arbitrarily)?
 
 #### Components
+
+**Components**
 - [ ] Using the correct component from the UI library instead of raw HTML?
 - [ ] Clear button hierarchy: primary (filled) vs secondary (outline/ghost) vs tertiary (link/text)?
 - [ ] Consistent icons (same library, same size)?
@@ -44,17 +67,7 @@ Read this file in full at Phase 2 and go through each category — only flag iss
 - [ ] Icon usage follows a consistent semantic mapping — the same icon always means the same action/concept across the app, not swapped arbitrarily?
 - [ ] Icon-only buttons/controls have an accessible label (`aria-label` or equivalent) — not relying on the icon alone?
 
-#### Proportion & Scale Harmony
-- [ ] Font sizes across the page/component derive from a single modular scale (base × ratio^n: Perfect Fourth 1.333 / Major Third 1.25 / Golden Ratio 1.618) — no arbitrary in-between sizes?
-- [ ] Spacing values (padding/margin/gap) are all multiples of the project's base grid (8px, secondary 4px) — no odd values like `p-[13px]`?
-- [ ] Distinct value count stays bounded: ≤6-7 font-size, ≤10 spacing, ≤3-4 border-radius values per page/component — flag "orphan" values used only once?
-- [ ] Icon size proportional to adjacent text — icon height ≈ line-height of the text beside it?
-- [ ] Same-variant components (all primary buttons, all inputs) share identical height/padding — no silent drift between instances? Verify via the actual shared class/style, not a per-instance visual pass.
-- [ ] Vertical rhythm: gaps between stacked elements are multiples of the base line-height, not arbitrary?
-- [ ] Icon optical alignment: the icon's visual glyph (not its container box, which often has built-in padding) is centered against the text's cap-height/x-height — a self-centered container can still look off against text?
-- [ ] Every spacing/radius value in the diff resolves to an actual declared token (Tailwind scale, CSS var) — no near-token approximation (`p-[15px]` "close enough" to `p-4`) that silently breaks the grid?
-
-#### Third-party Self-styled Components
+**Third-party Self-styled Components**
 Applies when encountering a component with `import 'lib/styles.css'` or that injects its own CSS: rich text editor (CKEditor, TipTap, Quill), code editor (Monaco, CodeMirror), date/color picker, react-select, map component, etc.
 
 - [ ] **Double border check**: wrapper div AND the library component both drawing a border/shadow → double border; only one side should own the visual boundary.
@@ -67,6 +80,31 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 2. Scope `border: none !important; box-shadow: none !important` via the wrapper class for the lib's inner elements
 3. Wrapper manages focus state via React `useState` + `onFocus`/`onBlur`, not CSS `:has(.ck-focused)`
 
+**Scrollbar**
+- [ ] Scrollbar doesn't eat into content width → use an overlay scrollbar (`scrollbar-thin` Tailwind plugin or CSS `scrollbar-width: thin; scrollbar-color: transparent transparent` with `:hover` reveal)
+- [ ] Scrollbar background: transparent
+- [ ] Scroll-to-bottom button (if present): placed centered, near the input, not fixed to the right corner
+
+**Tooltip & Popover**
+- [ ] Tooltip style consistent across the whole project — not left as default unstyled?
+- [ ] Chart tooltips: consistent format/style, text-justify for Vietnamese content?
+- [ ] Popover: opacity animation + rounded corners matching the style system (not using shadcn defaults if the project has already customized it)?
+- [ ] Tooltip only used when truly necessary — if the UI is already clear, skip the tooltip
+
+**Badge & Tag**
+- [ ] Badge compact, not oversized relative to its content?
+- [ ] Can the badge be pinned to the card's top border when visual separation is needed?
+- [ ] Badge color uses semantic tokens (status, category), not hardcoded?
+
+**Tab & Navigation**
+- [ ] Tabs within the same page/card must match each other in style — check cross-component tab consistency?
+- [ ] Do date/time tabs match the calendar header tabs when in the same scope?
+- [ ] Sidebar inside a Sheet/Drawer: consistent with the system's main sidebar?
+
+**Sticky & Scroll Behavior**
+- [ ] Back button / header shrinks compactly when sticky on scroll?
+- [ ] Sticky header doesn't cover content below it (enough padding-top for content)?
+
 #### States (Must all be present)
 - [ ] **Loading**: skeleton or spinner within the component, not blank — skeleton shape mirrors the actual content layout (a card skeleton looks like a card, not a generic gray block); for multi-part content, reveal progressively (outline → text → images) rather than a single flat reveal
 - [ ] **Empty**: empty state has a clear message + CTA if needed
@@ -76,38 +114,9 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] **Active/Selected**: selected item has a visual indicator
 - [ ] **Disabled**: disabled button has a visually distinct look + cursor-not-allowed
 
-#### UX Efficiency & Reduced Interaction
-- [ ] Visible choice count in one view ≤5-7 (Hick's Law) — more than that → group or progressively disclose?
-- [ ] Form with >7 visible fields → split into steps or collapsible sections?
-- [ ] List/table with repeatable row actions → supports multi-select + bulk action, not only one-at-a-time?
-- [ ] Editing a single simple field (status, name) doesn't force navigation to a new page/full modal when inline-edit is viable?
-- [ ] Low-risk, reversible actions (toggle, archive) proceed directly with undo, not a confirmation dialog; only destructive/irreversible actions get a confirm step?
-- [ ] Frequently-reused values (last filter, last selection) are remembered client-side (localStorage/session) instead of resetting every time?
-- [ ] Feedback for any action appears within 400ms (Doherty Threshold) — optimistic UI update or a loading indicator, never a silent wait?
-- [ ] Dropdown/select with >10 options has a search/filter input, not a bare scroll list?
+#### Motion & Media
 
-**Scope note (UX Efficiency + Content Design & Error Prevention):** fixes here commonly only need frontend interaction state (React state/hooks, localStorage) — when a fix genuinely needs a new/changed API endpoint (e.g. a true bulk-delete endpoint), implement it directly (API/service layer is in scope, see `SKILL.md`'s hard rules) rather than faking it client-side; DB schema/migration changes stay out of scope regardless.
-
-#### Information Architecture & Scannability
-- [ ] **View-type fit**: does the chosen view type (table, card grid, kanban, timeline, master-detail, calendar, tree, etc. — picked for what the data/task calls for) match the data shape and task named in Phase 0's Real User & Purpose step, or force an awkward fit (e.g. nested data crammed into a flat table)?
-- [ ] **Generic-repetition check**: sections/cards with meaningfully different content/purpose rendered as identical generic boxes just for visual sameness — flag the genericness itself (not a safe default) and restructure each section's layout to fit its actual content.
-- [ ] A field Phase 0's task actually needs is missing from the view because it was never fetched at all (not just fetched-but-unrendered — see Sparse/under-filled below)? Trace whether it already exists upstream (DB column, service-layer data) — if so, wire it through the API/service layer (never invent it client-side) and surface it, subject to Phase 4's content-exposure confirmation; if it doesn't exist upstream either, flag it as a product/backend dependency instead.
-- [ ] Above-the-fold content on a dense page/dashboard prioritizes the highest-value info top-left (F-pattern) — critical KPI/action isn't buried below the fold?
-- [ ] Dense data table row height matches the actual user: comfortable default (~48-52px, fewer rows/viewport) for mixed/occasional users, compact option (~28-32px) for power-user/analyst contexts — not picked arbitrarily?
-- [ ] A list/table with many items provides a way to scan key info without opening each row individually (column choice, summary badges) — not forcing per-row drill-down for basic comparison?
-- [ ] Progressive disclosure used for dense dashboards: overview first, drill-down for detail, not everything rendered at once?
-- [ ] **Sparse/under-filled check**: does the view read as empty/thin relative to its whitespace when the underlying data/props/API response already carries fields that aren't currently rendered, or when the backing DB schema carries a field never even fetched? Compile these as content-exposure candidates — never invent data to fill space — for Phase 4's single batched confirmation before wiring them into the API/service layer and the UI (see `SKILL.md` Hard rules).
-
-#### Accessibility (WCAG 2.2)
-- [ ] **2.4.11 Focus Not Obscured**: is a focused element ever fully hidden behind a sticky header/cookie banner/other overlay?
-- [ ] **2.5.7 Dragging Movements**: does every drag-and-drop interaction have a click/tap alternative (not drag-only)?
-- [ ] **3.3.8 Accessible Authentication**: does the login flow avoid blocking password paste, and avoid requiring a cognitive puzzle with no alternative?
-- [ ] Tab order follows the visual/logical reading order, not accidental DOM-insertion order?
-- [ ] A skip-to-content link is the first focusable element on pages with repeated navigation/headers?
-- [ ] Composite widgets (tabs, menus, comboboxes) support arrow-key navigation within the widget (roving tabindex) per WAI-ARIA APG, not just Tab-only navigation?
-- [ ] Escape key closes the topmost modal/popover as a standard convention?
-
-#### Animation & Motion
+**Animation & Motion**
 - [ ] Animation only where it has **meaning**: hover reveal, state transition, page enter
 - [ ] Do not animate opacity of **child components** — only the container wrapper
 - [ ] When hiding a component but needing to keep its state → use `opacity-0 w-0` / `visibility: hidden`, **do not unmount**
@@ -115,7 +124,7 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] Animation duration: subtle (150-300ms), not too flashy for a B2B app
 - [ ] Has a `prefers-reduced-motion` guard if using CSS animation
 
-#### Media & Images (banner, hero character, background art, video)
+**Media & Images (banner, hero character, background art, video)**
 - [ ] Full-bleed image with `object-contain` → container must set `aspect-ratio` matching the image's actual W/H (measure via PIL/`sips -g pixelWidth -g pixelHeight`, don't guess) — a mismatched ratio letterboxes the image even at full width
 - [ ] For full-bleed with acceptable minor cropping instead of computing aspect-ratio → use `object-cover` with `mask-image: linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)` to fade the edges and hide the hard crop marks
 - [ ] Illustration must "grow" without taking sibling (text/button) layout space → `position: absolute`, but still reserve room for adjacent text via `max-width: calc(100% - Npx)` or matching padding, to avoid overlap
@@ -127,14 +136,40 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] **Hero video** (when present): `muted autoplay loop playsinline` + static poster fallback (JPEG); swap to static image on mobile (`max-width: 768px`) to protect LCP.
 - [ ] **Responsive art direction** (when mobile/desktop need different compositions, not just a scaled-down size): use `<picture>` + media-query `<source>` for different crops, not one image stretched/shrunk by CSS alone.
 
-#### Form/Wizard Specific
+#### UX & Information
+
+**UX Efficiency & Reduced Interaction**
+- [ ] Visible choice count in one view ≤5-7 (Hick's Law) — more than that → group or progressively disclose?
+- [ ] Form with >7 visible fields → split into steps or collapsible sections?
+- [ ] List/table with repeatable row actions → supports multi-select + bulk action, not only one-at-a-time?
+- [ ] Editing a single simple field (status, name) doesn't force navigation to a new page/full modal when inline-edit is viable?
+- [ ] Low-risk, reversible actions (toggle, archive) proceed directly with undo, not a confirmation dialog; only destructive/irreversible actions get a confirm step?
+- [ ] Frequently-reused values (last filter, last selection) are remembered client-side (localStorage/session) instead of resetting every time?
+- [ ] Feedback for any action appears within 400ms (Doherty Threshold) — optimistic UI update or a loading indicator, never a silent wait?
+- [ ] Dropdown/select with >10 options has a search/filter input, not a bare scroll list?
+
+**Scope note (UX Efficiency + Content Design & Error Prevention):** fixes here commonly only need frontend interaction state (React state/hooks, localStorage) — when a fix genuinely needs a new/changed API endpoint (e.g. a true bulk-delete endpoint), implement it directly (API/service layer is in scope, see `SKILL.md`'s hard rules) rather than faking it client-side; DB schema/migration changes stay out of scope regardless.
+
+**Information Architecture & Scannability**
+- [ ] **View-type fit**: does the chosen view type (table, card grid, kanban, timeline, master-detail, calendar, tree, etc. — picked for what the data/task calls for) match the data shape and task named in Phase 0's Real User & Purpose step, or force an awkward fit (e.g. nested data crammed into a flat table)?
+- [ ] **Generic-repetition check**: sections/cards with meaningfully different content/purpose rendered as identical generic boxes just for visual sameness — flag the genericness itself (not a safe default) and restructure each section's layout to fit its actual content.
+- [ ] A field Phase 0's task actually needs is missing from the view because it was never fetched at all (not just fetched-but-unrendered — see Sparse/under-filled below)? Trace whether it already exists upstream (DB column, service-layer data) — if so, wire it through the API/service layer (never invent it client-side) and surface it, subject to Phase 4's content-exposure confirmation; if it doesn't exist upstream either, flag it as a product/backend dependency instead.
+- [ ] Above-the-fold content on a dense page/dashboard prioritizes the highest-value info top-left (F-pattern) — critical KPI/action isn't buried below the fold?
+- [ ] Dense data table row height matches the actual user: comfortable default (~48-52px, fewer rows/viewport) for mixed/occasional users, compact option (~28-32px) for power-user/analyst contexts — not picked arbitrarily?
+- [ ] A list/table with many items provides a way to scan key info without opening each row individually (column choice, summary badges) — not forcing per-row drill-down for basic comparison?
+- [ ] Progressive disclosure used for dense dashboards: overview first, drill-down for detail, not everything rendered at once?
+- [ ] **Sparse/under-filled check**: does the view read as empty/thin relative to its whitespace when the underlying data/props/API response already carries fields that aren't currently rendered, or when the backing DB schema carries a field never even fetched? Compile these as content-exposure candidates — never invent data to fill space — for Phase 4's single batched confirmation before wiring them into the API/service layer and the UI (see `SKILL.md` Hard rules).
+
+#### Forms & Content
+
+**Form/Wizard Specific**
 - [ ] Stepper: compact height, no wasted vertical space
 - [ ] Form layout: label + input aligned consistently
 - [ ] Validation error: shown right below the field, not only at the top
 - [ ] Multi-step wizard: clear progress indicator
 - [ ] Reference: use the Project Profile's "Good reference UI" entry as the gold standard for form/wizard patterns — absent → the best-executed form already in the project
 
-#### Content Design & Error Prevention
+**Content Design & Error Prevention**
 - [ ] Button labels are outcome-specific (verb + object, e.g. "Create report") — not generic ("Submit", "OK") when a more specific label is available?
 - [ ] Error messages state what's wrong AND what to do next — not just "Invalid input"?
 - [ ] Validation timing: don't validate on every keystroke — validate on blur first, then (if failed) re-validate on change until fixed?
@@ -152,6 +187,15 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] Pagination UI sufficient?
 - [ ] Action column: shown on hover or always visible?
 - [ ] Responsive: less important columns hidden on mobile?
+
+#### Accessibility (WCAG 2.2)
+- [ ] **2.4.11 Focus Not Obscured**: is a focused element ever fully hidden behind a sticky header/cookie banner/other overlay?
+- [ ] **2.5.7 Dragging Movements**: does every drag-and-drop interaction have a click/tap alternative (not drag-only)?
+- [ ] **3.3.8 Accessible Authentication**: does the login flow avoid blocking password paste, and avoid requiring a cognitive puzzle with no alternative?
+- [ ] Tab order follows the visual/logical reading order, not accidental DOM-insertion order?
+- [ ] A skip-to-content link is the first focusable element on pages with repeated navigation/headers?
+- [ ] Composite widgets (tabs, menus, comboboxes) support arrow-key navigation within the widget (roving tabindex) per WAI-ARIA APG, not just Tab-only navigation?
+- [ ] Escape key closes the topmost modal/popover as a standard convention?
 
 #### Mobile & Responsive
 
@@ -200,35 +244,3 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] Section padding: `py-6 sm:py-8 lg:py-12` — mobile usually needs less whitespace than desktop
 - [ ] Card padding: `p-4 sm:p-5 lg:p-6` — don't fix large padding for every viewport
 - [ ] Grid gap: `gap-3 sm:gap-4 lg:gap-6`
-
-#### Theming & Dark Mode
-Applies only if the project has dark mode / a theme toggle. Skip this category entirely if the project is light-mode-only.
-- [ ] Contrast ratios are re-verified separately in dark mode — a pair passing in light mode is NOT assumed to pass in dark?
-- [ ] Dark mode background avoids pure `#000000` — uses a soft dark tone (e.g. `#121212`-`#1E1E1E` range) to avoid halation?
-- [ ] Shadows in dark mode use higher opacity (~40-70%) or an elevation-tint (lighter surface color per tier) instead of reusing light-mode shadow values?
-- [ ] Images/icons/illustrations adapt to dark mode (no white-box artifacts around transparent PNGs, no illegible dark-on-dark icons)?
-
-#### Scrollbar
-- [ ] Scrollbar doesn't eat into content width → use an overlay scrollbar (`scrollbar-thin` Tailwind plugin or CSS `scrollbar-width: thin; scrollbar-color: transparent transparent` with `:hover` reveal)
-- [ ] Scrollbar background: transparent
-- [ ] Scroll-to-bottom button (if present): placed centered, near the input, not fixed to the right corner
-
-#### Tooltip & Popover
-- [ ] Tooltip style consistent across the whole project — not left as default unstyled?
-- [ ] Chart tooltips: consistent format/style, text-justify for Vietnamese content?
-- [ ] Popover: opacity animation + rounded corners matching the style system (not using shadcn defaults if the project has already customized it)?
-- [ ] Tooltip only used when truly necessary — if the UI is already clear, skip the tooltip
-
-#### Badge & Tag
-- [ ] Badge compact, not oversized relative to its content?
-- [ ] Can the badge be pinned to the card's top border when visual separation is needed?
-- [ ] Badge color uses semantic tokens (status, category), not hardcoded?
-
-#### Tab & Navigation
-- [ ] Tabs within the same page/card must match each other in style — check cross-component tab consistency?
-- [ ] Do date/time tabs match the calendar header tabs when in the same scope?
-- [ ] Sidebar inside a Sheet/Drawer: consistent with the system's main sidebar?
-
-#### Sticky & Scroll Behavior
-- [ ] Back button / header shrinks compactly when sticky on scroll?
-- [ ] Sticky header doesn't cover content below it (enough padding-top for content)?

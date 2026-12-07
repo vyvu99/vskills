@@ -6,18 +6,39 @@
 
 ---
 
-#### Typography
+#### Typography & Tỷ lệ
+
+**Typography**
 - [ ] Hierarchy chữ rõ ràng: heading > subheading > body > caption > muted?
 - [ ] Font size nhất quán với hệ thống (không trộn text-sm/text-xs tùy tiện)?
 - [ ] Line-height và letter-spacing hợp lý?
 - [ ] Font size của input field ≥ 16px (tránh bị zoom trên mobile)?
 
-#### Color & Surfaces
+**Hài hòa Tỷ lệ (Proportion & Scale Harmony)**
+- [ ] Font-size toàn trang/component bám theo 1 modular scale duy nhất (base × ratio^n: Perfect Fourth 1.333 / Major Third 1.25 / Golden Ratio 1.618) — không có size chen giữa tùy tiện?
+- [ ] Giá trị spacing (padding/margin/gap) đều là bội số của base grid dự án (8px, phụ 4px) — không có giá trị lẻ kiểu `p-[13px]`?
+- [ ] Số lượng giá trị khác nhau giữ trong giới hạn: ≤6-7 font-size, ≤10 spacing, ≤3-4 border-radius trên 1 trang/component — flag giá trị "orphan" chỉ dùng đúng 1 lần?
+- [ ] Kích thước icon tỷ lệ với chữ liền kề — icon-height ≈ line-height của chữ bên cạnh?
+- [ ] Component cùng variant (mọi button primary, mọi input) có cùng height/padding — không lệch âm thầm giữa các instance? Verify qua class/style dùng chung thật sự, không chỉ nhìn qua bằng mắt.
+- [ ] Vertical rhythm: khoảng cách giữa các block xếp chồng là bội số của base line-height, không tùy tiện?
+- [ ] Căn chỉnh optical của icon: glyph thị giác của icon (không phải container box, thường có padding sẵn) được căn giữa theo cap-height/x-height của text bên cạnh — container tự căn giữa vẫn có thể nhìn lệch so với text?
+- [ ] Mọi giá trị spacing/radius trong diff resolve về đúng token đã khai báo (Tailwind scale, CSS var) — không dùng giá trị "gần đúng" token (`p-[15px]` "gần bằng" `p-4`) làm vỡ lưới âm thầm?
+
+#### Màu & Theming
+
+**Color & Surfaces**
 - [ ] Dùng CSS vars/Tailwind tokens — không hardcode hex?
 - [ ] Background/border/shadow nhất quán với các component cùng loại ở nơi khác trong project?
 - [ ] **Contrast — đo, không đoán**: lấy giá trị màu fg/bg thực tế (CSS vars, Tailwind config, hoặc hex/rgb literal), tính relative luminance theo WCAG (`L = 0.2126*R + 0.7152*G + 0.0722*B`, sRGB đã linearize) và contrast ratio `(L1+0.05)/(L2+0.05)`. Báo PASS/FAIL đối chiếu 4.5:1 (text thường) / 3:1 (text lớn ≥18pt/14pt-bold, UI non-text theo SC 1.4.11). Không resolve được bằng static analysis (tính runtime, design system ngoài) → **"KHÔNG ĐO ĐƯỢC — cần verify thủ công"**, không ngầm coi là PASS.
 - [ ] State active/selected/highlighted có màu phân biệt rõ chưa?
 - [ ] **KHÔNG dùng màu mặc định của component** (ví dụ màu xanh mặc định của shadcn) — phải dùng màu primary của hệ thống (`primary`, `accent` tokens)?
+
+**Theming & Dark Mode**
+Chỉ áp dụng nếu project có dark mode / theme toggle. Bỏ qua hẳn category này nếu project chỉ có light-mode.
+- [ ] Contrast ratio được re-verify riêng cho dark mode — cặp màu pass ở light mode KHÔNG được mặc định coi là pass ở dark?
+- [ ] Background dark mode tránh dùng `#000000` thuần — dùng tông tối mềm (vd khoảng `#121212`-`#1E1E1E`) để tránh hiện tượng halation?
+- [ ] Shadow ở dark mode dùng opacity cao hơn (~40-70%) hoặc elevation-tint (màu surface sáng hơn theo tier) thay vì tái dùng giá trị shadow của light mode?
+- [ ] Ảnh/icon/illustration có thích ứng dark mode (không có viền trắng quanh PNG trong suốt, không có icon tối-trên-tối khó đọc)?
 
 #### Chiều sâu & Elevation (Depth & Elevation)
 - [ ] Elevation tier được định nghĩa rõ (3-5 level có tên: base/card/elevated-card/overlay) và gán nhất quán — mỗi loại surface luôn dùng đúng 1 tier?
@@ -36,6 +57,8 @@
 - [ ] Alignment nhất quán (không trộn left/center tùy tiện)?
 
 #### Components
+
+**Components**
 - [ ] Dùng đúng component từ UI library thay vì raw HTML?
 - [ ] Phân cấp button rõ ràng: primary (filled) vs secondary (outline/ghost) vs tertiary (link/text)?
 - [ ] Icon nhất quán (cùng library, cùng size)?
@@ -44,17 +67,7 @@
 - [ ] Icon dùng theo mapping ngữ nghĩa nhất quán — cùng 1 icon luôn mang đúng 1 ý nghĩa/action xuyên suốt app, không đổi tùy tiện?
 - [ ] Button/control chỉ dùng icon (icon-only) có accessible label (`aria-label` hoặc tương đương) — không chỉ dựa vào bản thân icon?
 
-#### Hài hòa Tỷ lệ (Proportion & Scale Harmony)
-- [ ] Font-size toàn trang/component bám theo 1 modular scale duy nhất (base × ratio^n: Perfect Fourth 1.333 / Major Third 1.25 / Golden Ratio 1.618) — không có size chen giữa tùy tiện?
-- [ ] Giá trị spacing (padding/margin/gap) đều là bội số của base grid dự án (8px, phụ 4px) — không có giá trị lẻ kiểu `p-[13px]`?
-- [ ] Số lượng giá trị khác nhau giữ trong giới hạn: ≤6-7 font-size, ≤10 spacing, ≤3-4 border-radius trên 1 trang/component — flag giá trị "orphan" chỉ dùng đúng 1 lần?
-- [ ] Kích thước icon tỷ lệ với chữ liền kề — icon-height ≈ line-height của chữ bên cạnh?
-- [ ] Component cùng variant (mọi button primary, mọi input) có cùng height/padding — không lệch âm thầm giữa các instance? Verify qua class/style dùng chung thật sự, không chỉ nhìn qua bằng mắt.
-- [ ] Vertical rhythm: khoảng cách giữa các block xếp chồng là bội số của base line-height, không tùy tiện?
-- [ ] Căn chỉnh optical của icon: glyph thị giác của icon (không phải container box, thường có padding sẵn) được căn giữa theo cap-height/x-height của text bên cạnh — container tự căn giữa vẫn có thể nhìn lệch so với text?
-- [ ] Mọi giá trị spacing/radius trong diff resolve về đúng token đã khai báo (Tailwind scale, CSS var) — không dùng giá trị "gần đúng" token (`p-[15px]` "gần bằng" `p-4`) làm vỡ lưới âm thầm?
-
-#### Component tự style của bên thứ ba (Third-party Self-styled Components)
+**Component tự style của bên thứ ba (Third-party Self-styled Components)**
 Áp dụng khi gặp component có `import 'lib/styles.css'` hoặc tự inject CSS riêng: rich text editor (CKEditor, TipTap, Quill), code editor (Monaco, CodeMirror), date/color picker, react-select, map component, v.v.
 
 - [ ] **Kiểm tra double border**: wrapper div VÀ component thư viện cùng tự vẽ border/shadow → double border; chỉ một bên được sở hữu ranh giới thị giác.
@@ -67,6 +80,31 @@
 2. Scope `border: none !important; box-shadow: none !important` qua class wrapper cho các element bên trong lib
 3. Wrapper quản lý focus state qua React `useState` + `onFocus`/`onBlur`, không dùng CSS `:has(.ck-focused)`
 
+**Scrollbar**
+- [ ] Scrollbar không ăn vào chiều rộng content → dùng overlay scrollbar (plugin Tailwind `scrollbar-thin` hoặc CSS `scrollbar-width: thin; scrollbar-color: transparent transparent` kèm hiện ra khi `:hover`)
+- [ ] Background scrollbar: transparent
+- [ ] Nút scroll-to-bottom (nếu có): đặt canh giữa, gần input, không fixed ở góc phải
+
+**Tooltip & Popover**
+- [ ] Style tooltip nhất quán toàn project — không để mặc định chưa style?
+- [ ] Tooltip của chart: format/style nhất quán, có text-justify cho nội dung tiếng Việt?
+- [ ] Popover: có animation opacity + bo góc khớp hệ thống style (không dùng mặc định của shadcn nếu project đã customize)?
+- [ ] Tooltip chỉ dùng khi thực sự cần — nếu UI đã đủ rõ ràng, bỏ tooltip
+
+**Badge & Tag**
+- [ ] Badge gọn, không quá khổ so với nội dung?
+- [ ] Badge có thể ghim lên viền trên của card khi cần tách biệt thị giác không?
+- [ ] Màu badge dùng semantic token (status, category), không hardcode?
+
+**Tab & Navigation**
+- [ ] Các tab trong cùng page/card phải khớp style với nhau — kiểm tra tính nhất quán tab xuyên component?
+- [ ] Tab ngày/giờ có khớp với tab header của calendar khi cùng scope không?
+- [ ] Sidebar trong Sheet/Drawer: có nhất quán với sidebar chính của hệ thống không?
+
+**Sticky & Scroll Behavior**
+- [ ] Nút back / header có thu gọn gọn gàng khi sticky lúc scroll không?
+- [ ] Sticky header có che mất content bên dưới không (đủ padding-top cho content)?
+
 #### States (Phải có đủ)
 - [ ] **Loading**: skeleton hoặc spinner trong component, không được để trắng — hình dạng skeleton phải phản ánh đúng layout content thật (skeleton của card phải giống card, không phải khối xám chung chung); với content nhiều phần, reveal dần theo tiến trình (outline → text → ảnh) thay vì reveal 1 lần
 - [ ] **Empty**: empty state có message rõ ràng + CTA nếu cần
@@ -76,38 +114,9 @@
 - [ ] **Active/Selected**: item được chọn có chỉ báo thị giác
 - [ ] **Disabled**: button disabled có look phân biệt rõ + cursor-not-allowed
 
-#### UX Efficiency & Giảm Thao Tác (UX Efficiency & Reduced Interaction)
-- [ ] Số lựa chọn hiển thị cùng lúc ≤5-7 (Hick's Law) — nhiều hơn thì group lại hoặc progressive disclosure?
-- [ ] Form hiển thị cùng lúc >7 field → chia step hoặc collapsible section?
-- [ ] List/table có action lặp lại theo hàng → hỗ trợ multi-select + bulk action, không chỉ từng-cái-một?
-- [ ] Sửa 1 field đơn giản (status, tên) không bắt buộc điều hướng sang trang/modal riêng nếu inline-edit khả thi?
-- [ ] Action rủi ro thấp, reversible (toggle, archive) → làm luôn + undo, không cần confirm dialog; chỉ action phá hủy/không hoàn tác mới cần bước confirm?
-- [ ] Giá trị hay dùng lại (filter cuối, lựa chọn cuối) được nhớ ở client-side (localStorage/session) thay vì reset mỗi lần?
-- [ ] Feedback cho mọi action xuất hiện trong vòng 400ms (Doherty Threshold) — optimistic update hoặc loading indicator, không bao giờ chờ im lặng?
-- [ ] Dropdown/select có >10 option thì có ô search/filter, không phải cuộn tay?
+#### Motion & Media
 
-**Ghi chú phạm vi (UX Efficiency + Content Design & Error Prevention):** fix ở đây thường chỉ cần frontend interaction state (React state/hooks, localStorage) — khi fix thực sự cần 1 API endpoint mới/đổi (vd: bulk-delete endpoint thật), làm thẳng (API/service layer trong phạm vi được phép, xem Hard rules của `SKILL.vi.md`) thay vì giả lập client-side; DB schema/migration vẫn ngoài phạm vi dù trường hợp nào.
-
-#### Kiến Trúc Thông Tin & Khả Năng Quét (Information Architecture & Scannability)
-- [ ] **View-type có phù hợp**: view type đang chọn (table, card grid, kanban, timeline, master-detail, calendar, tree, v.v. — chọn theo đúng data/task thật sự cần) có khớp với shape data và task đã nêu ở bước Real User & Purpose của Phase 0, hay đang ép gượng gạo (vd data lồng nhau nhồi vào bảng phẳng)?
-- [ ] **Kiểm tra lặp-chung-chung**: section/card mang nội dung/mục đích khác nhau bị render thành khối chung chung giống hệt nhau chỉ vì đồng nhất thị giác — đánh dấu sự chung chung đó (không phải mặc định an toàn) và đổi cấu trúc mỗi section cho khớp nội dung thật.
-- [ ] Có field mà task ở Phase 0 thật sự cần nhưng lại thiếu hoàn toàn khỏi view vì chưa từng được fetch (khác với đã fetch nhưng chưa render — xem mục sparse/trống trải bên dưới)? Trace xem field đó đã tồn tại ở tầng trên chưa (cột DB, data ở service layer) — nếu có, nối xuyên qua API/service layer (không bịa ra ở client) rồi hiển thị, theo đúng bước xác nhận lộ-nội-dung ở Phase 4; nếu tầng trên cũng chưa có, đánh dấu là product/backend dependency.
-- [ ] Content above-the-fold trên trang/dashboard dày đặc ưu tiên thông tin giá trị cao nhất ở top-left (F-pattern) — KPI/action quan trọng không bị chôn dưới fold?
-- [ ] Chiều cao row của bảng dữ liệu dày đặc khớp với đối tượng dùng thật: mặc định comfortable (~48-52px, ít row/viewport hơn) cho user hỗn hợp/thỉnh thoảng dùng, option compact (~28-32px) cho power-user/analyst — không chọn tùy tiện?
-- [ ] List/table nhiều item có cách quét thông tin chính mà không cần mở từng row (chọn cột, badge tóm tắt) — không ép phải drill-down từng row để so sánh cơ bản?
-- [ ] Dashboard dày đặc dùng progressive disclosure: overview trước, drill-down chi tiết sau, không render hết mọi thứ cùng lúc?
-- [ ] **Kiểm tra sparse/trống trải**: view có đọc ra trống/thiếu so với whitespace của nó khi data/props/API response bên dưới đã có field chưa render, hoặc khi DB schema có field chưa từng được fetch? Gom các field này thành danh sách ứng viên lộ-nội-dung — không bao giờ bịa data để lấp chỗ trống — để Phase 4 xác nhận gộp 1 lần trước khi nối vào API/service layer và UI (xem Hard rules của `SKILL.vi.md`).
-
-#### Accessibility (WCAG 2.2)
-- [ ] **2.4.11 Focus Not Obscured**: element đang focus có bao giờ bị che khuất hoàn toàn sau sticky header/cookie banner/overlay khác không?
-- [ ] **2.5.7 Dragging Movements**: mọi tương tác drag-and-drop có phương án thay thế bằng click/tap không (không chỉ drag)?
-- [ ] **3.3.8 Accessible Authentication**: flow đăng nhập có tránh chặn paste password, và tránh yêu cầu giải câu đố nhận thức mà không có phương án thay thế không?
-- [ ] Tab order khớp thứ tự đọc thị giác/logic, không phải thứ tự DOM-insertion tình cờ?
-- [ ] Có skip-to-content link là element focusable đầu tiên trên trang có navigation/header lặp lại?
-- [ ] Composite widget (tabs, menu, combobox) hỗ trợ điều hướng arrow-key trong nội bộ widget (roving tabindex) theo WAI-ARIA APG, không chỉ Tab đơn thuần?
-- [ ] Escape đóng modal/popover đang ở trên cùng, đúng convention chuẩn?
-
-#### Animation & Motion
+**Animation & Motion**
 - [ ] Animation chỉ dùng khi có **ý nghĩa**: hover reveal, chuyển state, vào trang
 - [ ] Không animate opacity của **component con** — chỉ animate container bọc ngoài
 - [ ] Khi ẩn component nhưng cần giữ state → dùng `opacity-0 w-0` / `visibility: hidden`, **KHÔNG unmount**
@@ -115,7 +124,7 @@
 - [ ] Thời lượng animation: tinh tế (150-300ms), không quá lòe loẹt cho app B2B
 - [ ] Có guard `prefers-reduced-motion` nếu dùng CSS animation
 
-#### Media & Ảnh (banner, hero character, background art, video)
+**Media & Ảnh (banner, hero character, background art, video)**
 - [ ] Ảnh full-bleed dùng `object-contain` → container BẮT BUỘC set `aspect-ratio` khớp đúng tỉ lệ W/H thực tế của ảnh (đo qua PIL/`sips -g pixelWidth -g pixelHeight`, không đoán) — tỉ lệ lệch sẽ letterbox ảnh dù width đã full
 - [ ] Với full-bleed chấp nhận crop nhẹ thay vì tính aspect-ratio → dùng `object-cover` với `mask-image: linear-gradient(to bottom, transparent, black 10%, black 90%, transparent)` để fade cạnh và giấu vết crop cứng
 - [ ] Illustration cần "phình to" mà không chiếm layout space của sibling (text/button) → `position: absolute`, nhưng vẫn phải dành chỗ cho text bên cạnh qua `max-width: calc(100% - Npx)` hoặc padding khớp, tránh đè lên text
@@ -127,14 +136,40 @@
 - [ ] **Hero video** (nếu có): `muted autoplay loop playsinline` + poster tĩnh fallback (JPEG); swap sang ảnh tĩnh trên mobile (`max-width: 768px`) để bảo vệ LCP.
 - [ ] **Responsive art direction** (khi mobile/desktop cần bố cục khác nhau, không chỉ là scale nhỏ lại): dùng `<picture>` + `<source>` theo media-query để crop khác nhau, không phải một ảnh bị co giãn bằng CSS.
 
-#### Riêng cho Form/Wizard
+#### UX & Thông tin
+
+**UX Efficiency & Giảm Thao Tác (UX Efficiency & Reduced Interaction)**
+- [ ] Số lựa chọn hiển thị cùng lúc ≤5-7 (Hick's Law) — nhiều hơn thì group lại hoặc progressive disclosure?
+- [ ] Form hiển thị cùng lúc >7 field → chia step hoặc collapsible section?
+- [ ] List/table có action lặp lại theo hàng → hỗ trợ multi-select + bulk action, không chỉ từng-cái-một?
+- [ ] Sửa 1 field đơn giản (status, tên) không bắt buộc điều hướng sang trang/modal riêng nếu inline-edit khả thi?
+- [ ] Action rủi ro thấp, reversible (toggle, archive) → làm luôn + undo, không cần confirm dialog; chỉ action phá hủy/không hoàn tác mới cần bước confirm?
+- [ ] Giá trị hay dùng lại (filter cuối, lựa chọn cuối) được nhớ ở client-side (localStorage/session) thay vì reset mỗi lần?
+- [ ] Feedback cho mọi action xuất hiện trong vòng 400ms (Doherty Threshold) — optimistic update hoặc loading indicator, không bao giờ chờ im lặng?
+- [ ] Dropdown/select có >10 option thì có ô search/filter, không phải cuộn tay?
+
+**Ghi chú phạm vi (UX Efficiency + Content Design & Error Prevention):** fix ở đây thường chỉ cần frontend interaction state (React state/hooks, localStorage) — khi fix thực sự cần 1 API endpoint mới/đổi (vd: bulk-delete endpoint thật), làm thẳng (API/service layer trong phạm vi được phép, xem Hard rules của `SKILL.vi.md`) thay vì giả lập client-side; DB schema/migration vẫn ngoài phạm vi dù trường hợp nào.
+
+**Kiến Trúc Thông Tin & Khả Năng Quét (Information Architecture & Scannability)**
+- [ ] **View-type có phù hợp**: view type đang chọn (table, card grid, kanban, timeline, master-detail, calendar, tree, v.v. — chọn theo đúng data/task thật sự cần) có khớp với shape data và task đã nêu ở bước Real User & Purpose của Phase 0, hay đang ép gượng gạo (vd data lồng nhau nhồi vào bảng phẳng)?
+- [ ] **Kiểm tra lặp-chung-chung**: section/card mang nội dung/mục đích khác nhau bị render thành khối chung chung giống hệt nhau chỉ vì đồng nhất thị giác — đánh dấu sự chung chung đó (không phải mặc định an toàn) và đổi cấu trúc mỗi section cho khớp nội dung thật.
+- [ ] Có field mà task ở Phase 0 thật sự cần nhưng lại thiếu hoàn toàn khỏi view vì chưa từng được fetch (khác với đã fetch nhưng chưa render — xem mục sparse/trống trải bên dưới)? Trace xem field đó đã tồn tại ở tầng trên chưa (cột DB, data ở service layer) — nếu có, nối xuyên qua API/service layer (không bịa ra ở client) rồi hiển thị, theo đúng bước xác nhận lộ-nội-dung ở Phase 4; nếu tầng trên cũng chưa có, đánh dấu là product/backend dependency.
+- [ ] Content above-the-fold trên trang/dashboard dày đặc ưu tiên thông tin giá trị cao nhất ở top-left (F-pattern) — KPI/action quan trọng không bị chôn dưới fold?
+- [ ] Chiều cao row của bảng dữ liệu dày đặc khớp với đối tượng dùng thật: mặc định comfortable (~48-52px, ít row/viewport hơn) cho user hỗn hợp/thỉnh thoảng dùng, option compact (~28-32px) cho power-user/analyst — không chọn tùy tiện?
+- [ ] List/table nhiều item có cách quét thông tin chính mà không cần mở từng row (chọn cột, badge tóm tắt) — không ép phải drill-down từng row để so sánh cơ bản?
+- [ ] Dashboard dày đặc dùng progressive disclosure: overview trước, drill-down chi tiết sau, không render hết mọi thứ cùng lúc?
+- [ ] **Kiểm tra sparse/trống trải**: view có đọc ra trống/thiếu so với whitespace của nó khi data/props/API response bên dưới đã có field chưa render, hoặc khi DB schema có field chưa từng được fetch? Gom các field này thành danh sách ứng viên lộ-nội-dung — không bao giờ bịa data để lấp chỗ trống — để Phase 4 xác nhận gộp 1 lần trước khi nối vào API/service layer và UI (xem Hard rules của `SKILL.vi.md`).
+
+#### Form & Nội dung
+
+**Riêng cho Form/Wizard**
 - [ ] Stepper: chiều cao gọn, không lãng phí không gian dọc
 - [ ] Layout form: label + input canh đều nhất quán
 - [ ] Validation error: hiện ngay dưới field, không chỉ ở trên đầu
 - [ ] Wizard nhiều bước: chỉ báo tiến trình rõ ràng
 - [ ] Tham chiếu: dùng mục "Good reference UI" trong Project Profile làm chuẩn vàng cho pattern form/wizard — không có → form được làm tốt nhất đã có sẵn trong project
 
-#### Content Design & Phòng Ngừa Lỗi (Content Design & Error Prevention)
+**Content Design & Phòng Ngừa Lỗi (Content Design & Error Prevention)**
 - [ ] Label button nêu rõ outcome cụ thể (verb + object, vd "Tạo báo cáo") — không dùng label chung chung ("Submit", "OK") khi có thể cụ thể hơn?
 - [ ] Error message nêu rõ cái gì sai VÀ bước tiếp theo cần làm — không chỉ nói "Dữ liệu không hợp lệ"?
 - [ ] Validation timing: không validate mỗi lần gõ phím — validate khi blur trước, sau đó (nếu lỗi) mới re-validate liên tục theo change cho tới khi hết lỗi?
@@ -152,6 +187,15 @@
 - [ ] Pagination UI đủ dùng chưa?
 - [ ] Action column: hiện khi hover hay luôn hiển thị?
 - [ ] Responsive: các cột ít quan trọng có ẩn trên mobile không?
+
+#### Accessibility (WCAG 2.2)
+- [ ] **2.4.11 Focus Not Obscured**: element đang focus có bao giờ bị che khuất hoàn toàn sau sticky header/cookie banner/overlay khác không?
+- [ ] **2.5.7 Dragging Movements**: mọi tương tác drag-and-drop có phương án thay thế bằng click/tap không (không chỉ drag)?
+- [ ] **3.3.8 Accessible Authentication**: flow đăng nhập có tránh chặn paste password, và tránh yêu cầu giải câu đố nhận thức mà không có phương án thay thế không?
+- [ ] Tab order khớp thứ tự đọc thị giác/logic, không phải thứ tự DOM-insertion tình cờ?
+- [ ] Có skip-to-content link là element focusable đầu tiên trên trang có navigation/header lặp lại?
+- [ ] Composite widget (tabs, menu, combobox) hỗ trợ điều hướng arrow-key trong nội bộ widget (roving tabindex) theo WAI-ARIA APG, không chỉ Tab đơn thuần?
+- [ ] Escape đóng modal/popover đang ở trên cùng, đúng convention chuẩn?
 
 #### Mobile & Responsive
 
@@ -200,35 +244,3 @@
 - [ ] Padding section: `py-6 sm:py-8 lg:py-12` — mobile thường cần ít whitespace hơn desktop
 - [ ] Padding card: `p-4 sm:p-5 lg:p-6` — không cố định padding lớn cho mọi viewport
 - [ ] Grid gap: `gap-3 sm:gap-4 lg:gap-6`
-
-#### Theming & Dark Mode
-Chỉ áp dụng nếu project có dark mode / theme toggle. Bỏ qua hẳn category này nếu project chỉ có light-mode.
-- [ ] Contrast ratio được re-verify riêng cho dark mode — cặp màu pass ở light mode KHÔNG được mặc định coi là pass ở dark?
-- [ ] Background dark mode tránh dùng `#000000` thuần — dùng tông tối mềm (vd khoảng `#121212`-`#1E1E1E`) để tránh hiện tượng halation?
-- [ ] Shadow ở dark mode dùng opacity cao hơn (~40-70%) hoặc elevation-tint (màu surface sáng hơn theo tier) thay vì tái dùng giá trị shadow của light mode?
-- [ ] Ảnh/icon/illustration có thích ứng dark mode (không có viền trắng quanh PNG trong suốt, không có icon tối-trên-tối khó đọc)?
-
-#### Scrollbar
-- [ ] Scrollbar không ăn vào chiều rộng content → dùng overlay scrollbar (plugin Tailwind `scrollbar-thin` hoặc CSS `scrollbar-width: thin; scrollbar-color: transparent transparent` kèm hiện ra khi `:hover`)
-- [ ] Background scrollbar: transparent
-- [ ] Nút scroll-to-bottom (nếu có): đặt canh giữa, gần input, không fixed ở góc phải
-
-#### Tooltip & Popover
-- [ ] Style tooltip nhất quán toàn project — không để mặc định chưa style?
-- [ ] Tooltip của chart: format/style nhất quán, có text-justify cho nội dung tiếng Việt?
-- [ ] Popover: có animation opacity + bo góc khớp hệ thống style (không dùng mặc định của shadcn nếu project đã customize)?
-- [ ] Tooltip chỉ dùng khi thực sự cần — nếu UI đã đủ rõ ràng, bỏ tooltip
-
-#### Badge & Tag
-- [ ] Badge gọn, không quá khổ so với nội dung?
-- [ ] Badge có thể ghim lên viền trên của card khi cần tách biệt thị giác không?
-- [ ] Màu badge dùng semantic token (status, category), không hardcode?
-
-#### Tab & Navigation
-- [ ] Các tab trong cùng page/card phải khớp style với nhau — kiểm tra tính nhất quán tab xuyên component?
-- [ ] Tab ngày/giờ có khớp với tab header của calendar khi cùng scope không?
-- [ ] Sidebar trong Sheet/Drawer: có nhất quán với sidebar chính của hệ thống không?
-
-#### Sticky & Scroll Behavior
-- [ ] Nút back / header có thu gọn gọn gàng khi sticky lúc scroll không?
-- [ ] Sticky header có che mất content bên dưới không (đủ padding-top cho content)?

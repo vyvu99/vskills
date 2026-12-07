@@ -1,6 +1,6 @@
 # Chế độ sáng tạo (`--creative`)
 
-Dành cho UI cần cảm giác như một khung hình trong video điện ảnh do AI tạo (Seedance, Higgsfield và tương tự): chuyển động máy quay, chiều sâu, ánh sáng, chuyển cảnh biến hình, chữ chuyển động. Đây là lớp tùy chọn đặt trên quy trình vdesign bình thường. Nó nới giới hạn của chuyển động và hiệu ứng, không hạ sàn chất lượng.
+Dành cho UI cần cảm giác như một khung hình trong video điện ảnh do AI tạo (trình tạo video AI và tương tự): chuyển động máy quay, chiều sâu, ánh sáng, chuyển cảnh biến hình, chữ chuyển động. Đây là lớp tùy chọn đặt trên quy trình vdesign bình thường. Nó nới giới hạn của chuyển động và hiệu ứng, không hạ sàn chất lượng.
 
 ## Khác gì so với chạy thường
 
@@ -9,7 +9,7 @@ Dành cho UI cần cảm giác như một khung hình trong video điện ảnh 
 | Độ táo bạo theo research và người dùng thật | Độ táo bạo cố định *Experimental*; quyết định motion là *Expressive* |
 | Một signature element, phần còn lại tiết chế | Một **hero sequence** (cảnh mở đầu) cộng tối đa hai khoảnh khắc phụ; phần còn lại giữ yên để hiệu ứng nổi bật |
 | Chỉ animate `transform` và `opacity` | Thêm `filter`, `clip-path`, `mask`, SVG filter, `mix-blend-mode`, canvas và shader, nhưng chỉ trong ngân sách bên dưới |
-| GSAP, Motion, Lenis, scroll-driven animation gốc dùng được; công cụ nặng hơn phải hỏi | Cùng danh sách được duyệt sẵn. WebGL / Three.js / shader tự viết / công cụ trả phí: hỏi một lần cho cả bộ |
+| Các thư viện animation và cuộn mượt phổ biến cùng scroll-driven animation gốc dùng được; công cụ nặng hơn phải hỏi | Cùng danh sách được duyệt sẵn. WebGL / 3D engine / shader tự viết / công cụ trả phí: hỏi một lần cho cả bộ |
 | Aspect research theo cỡ target | Thêm aspect `cinematic` (xem SKILL.md Phase 1) |
 
 ## Khái niệm trước (cách một designer chuyên nghiệp bắt đầu)
@@ -33,7 +33,7 @@ Nguyên tắc: cảnh hero được kéo tới 1.2s và không bao giờ chặn 
 
 | Hiệu ứng | Cách làm | Chi phí / cần gì |
 |---|---|---|
-| Dolly / đẩy máy vào | Cảnh nhiều lớp trong container `perspective`; scale và `translateZ` các lớp với tốc độ khác nhau, gắn theo cuộn trang | Thấp. GSAP ScrollTrigger hoặc `animation-timeline: scroll()` gốc |
+| Dolly / đẩy máy vào | Cảnh nhiều lớp trong container `perspective`; scale và `translateZ` các lớp với tốc độ khác nhau, gắn theo cuộn trang | Thấp. thư viện scroll-trigger hoặc `animation-timeline: scroll()` gốc |
 | Crash zoom | Scale 1 lên khoảng 1.5 trong 200-300ms, ease-out gắt, có thể thêm lớp radial blur | Thấp. Chỉ blur trên lớp phủ nhỏ |
 | Whip pan | View ra và view vào trượt trên một trục với ease gắt; giả motion blur bằng SVG blur chỉ theo chiều ngang hoặc hai bản mờ phía sau | Thấp-vừa. Dùng View Transitions API nơi được hỗ trợ |
 | Orbit / parallax chiều sâu | Các lớp có `translateZ` khác nhau; `rotateX/Y` theo con trỏ, chỉ khi `(pointer: fine)` | Thấp |
