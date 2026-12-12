@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Dùng cho một lượt quét mở có deadline mà không có danh sách task cố định: 'audit toàn hệ thống tới sáng', 'brainstorm mọi góc trong 2 giờ', 'làm dần backlog khi tôi đi vắng', 'kiểm tra toàn hệ thống tới sáng', hoặc để implement quyết định của user cho các phát hiện đã ghi từ lượt trước (--resume). Không dùng cho một task đơn lẻ đã rõ."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 > **CLI khác:** tên công cụ ở đây là của Claude Code. Đọc `AskUserQuestion` là "hỏi thẳng người dùng", `TodoWrite` là danh sách việc của CLI bạn, `Skill tool` là nạp một skill khác đã cài, `subagent` là tính năng giao việc của CLI (hoặc tự làm), `CLAUDE.md` là `AGENTS.md` / `GEMINI.md`, `$ARGUMENTS` là chữ người dùng gõ sau tên skill. `_vskills-shared/` là thư mục nằm cạnh thư mục skill này.
 
@@ -37,6 +37,7 @@ $ARGUMENTS
 4. Lấy tiến độ trước đó từ project memory và các báo cáo cũ, để không khám phá lại việc đã xong.
 5. Tạo state file `{reports}/vsweep-<slug>-state.md` (`{reports}` là thư mục reports của project, ví dụ `plans/reports/`) trước khi giao việc. Nó chứa giờ bắt đầu và `DEADLINE` (lấy từ `date`, không bao giờ ước lượng), coverage map (một checkbox mỗi vùng), ba quyết định ở bước 2, mục **User decisions (sticky)** trích nguyên văn lời user (không đảo ngược nếu chưa hỏi), và các phát hiện đã chốt. Đọc lại sau mỗi lần context bị nén, và trỏ prompt giao việc vào nó thay vì gõ lại ngữ cảnh.
 6. Bật stop guard: `mkdir -p ~/.claude && printf '%s\n%s\n' "<state file path>" "$(( $(date +%s) + <seconds> ))" > ~/.claude/vsweep-active`. Việc này vô hại nếu hook chưa được cài, vì nó chỉ là một file. `stop-guard.sh` đọc đúng hai dòng này (đường dẫn state, epoch của deadline).
+7. Viết file prompt `{reports}/vsweep-<slug>-prompt.md`: mọi yêu cầu user đã đưa cho việc này, bằng ngôn ngữ của họ, gộp và biên tập để người không có bối cảnh đọc là làm được. Không thêm điều họ không yêu cầu; giới hạn bạn tự đặt để ở một mục riêng, ghi rõ. User thêm hay đổi yêu cầu thì cập nhật ngay trong lượt đó. Các lượt làm lại (Giai đoạn 4) chạy từ file này.
 
 ## Giai đoạn 1 — Chọn vùng tiếp theo
 
@@ -50,7 +51,7 @@ Nếu chưa rõ vùng nào giá trị nhất, chạy một subagent rẻ chỉ �
 
 ## Giai đoạn 2 — Giao việc
 
-Mặc định một subagent chạy tại một thời điểm. Các mục độc lập chỉ đọc, không có tài nguyên live dùng chung, có thể chạy song song tối đa 3 cái (nhiều hơn thì khâu phân loại thành nút cổ chai và tải tăng), mỗi cái có file báo cáo riêng và chủ đề không chồng lấn. Agent mới không biết gì về cuộc trò chuyện này, nên brief nào cũng gồm:
+Mặc định chạy song song: giao cùng lúc mọi mục độc lập không dùng chung tài nguyên live, tối đa 3 cái đang chạy (nhiều hơn thì khâu phân loại thành nút cổ chai và tải tăng); chỉ chạy một cái khi các mục phụ thuộc nhau hoặc dùng chung tài nguyên live. Mỗi cái có file báo cáo riêng và chủ đề không chồng lấn. Agent mới không biết gì về cuộc trò chuyện này, nên brief nào cũng gồm:
 - Mục tiêu và đúng một vùng.
 - Credential hay tài liệu nó cần, và danh sách ngắn "đã xác nhận, đừng khám phá lại" từ các vòng trước.
 - Các quy tắc cố định ở trên, nguyên văn, và: dừng chứ đừng thử lại mù quáng nếu một service sập.
@@ -64,7 +65,7 @@ Mặc định một subagent chạy tại một thời điểm. Các mục độ
 Đọc báo cáo bằng văn bản, rồi xếp mỗi phát hiện vào đúng một nhóm:
 - **Làm ngay**: an toàn, sửa tận gốc, khớp pattern đã có ở chỗ khác. Thêm hoặc chạy check lẽ ra fail trước thay đổi, rồi chạy lại.
 - **Làm ngay và kiểm chứng thật**: như trên, nhưng đọc tĩnh chưa đủ làm bằng chứng (quy tắc truy cập, đổi hành vi hay UI, con số phụ thuộc dữ liệu live). Chạy thử hai chiều: ca đang hỏng giờ chạy đúng và ca đang đúng vẫn còn đúng.
-- **Ghi thành quyết định chờ user**: một đánh đổi, ranh giới phạm vi, yêu cầu không rõ từ code hay spec, "cố ý hay là thiếu sót". Ghi kịch bản cụ thể, nguyên nhân gốc và 2-3 phương án có tên, rồi tiếp tục quét.
+- **Ghi thành quyết định chờ user**: một đánh đổi, ranh giới phạm vi, yêu cầu không rõ từ code hay spec, "cố ý hay là thiếu sót". Ghi kịch bản cụ thể, nguyên nhân gốc và 2-3 phương án có tên, bằng lời thường để user đọc một lần là hiểu theo `_vskills-shared/plain-writing.md`, rồi tiếp tục quét.
 - **Đã biết**: trùng lặp. Ghi chú và đi tiếp.
 
 Báo cáo nói "chưa xác nhận" hay "không tái hiện được" tự nó là một phát hiện; mang sự không chắc chắn đó đi tiếp. Trước khi ghi lại bất cứ gì, tự kiểm chứng một khẳng định then chốt mỗi báo cáo (grep file, mở nguồn được trích, tính lại con số). Rồi cập nhật state file: các phát hiện đã chốt, chỉnh sửa cho báo cáo trước, câu hỏi mới cho user.
@@ -79,7 +80,16 @@ Một skill không ép được lượt chạy tiếp tục, nên hãy giữ nó
 - Gọi tool cho bước kế tiếp ngay trong cùng lượt thay vì viết "tiếp theo tôi sẽ X" rồi kết thúc lượt.
 - Kết thúc lượt chỉ ổn khi có ít nhất một agent đang chạy (nó xong sẽ đánh thức bạn) hoặc bạn đang chờ quyết định của user. Không có gì đang chạy mà deadline còn mở nghĩa là giao việc ngay.
 - Tin nhắn của user giữa chừng được trả lời một hai dòng, rồi vòng lặp tiếp tục ngay trong lượt đó.
-- Phủ xong sớm: làm các lượt chiều sâu, không độn cho đủ giờ (red-team mọi báo cáo, đối soát con số, góc nhìn mới trên vùng đã phủ). Nếu giá trị biên rõ ràng thấp, hỏi có nên dừng sớm không.
+- Phủ xong sớm mà còn giờ: không dừng và không độn. Bắt đầu một lượt mới (mục dưới).
+
+### Làm lại nhiều lượt
+
+Khi mọi mục đã xong mà chưa tới deadline, làm lại toàn bộ yêu cầu từ file prompt, hết lượt này tới lượt khác, cho tới deadline.
+- Giao cho agent mới (không fork), đầu vào chỉ có file prompt và chính đối tượng công việc. Dặn họ không đọc memory, state file, báo cáo cũ hay lịch sử, và không tìm lại phiên trước. Nếu CLI vẫn tự chèn memory hay chỉ dẫn project, nói rõ lượt đó không mù hoàn toàn.
+- Không đưa danh sách "đã xác nhận" vào brief của các lượt này: mục đích là để họ tự kết luận.
+- Bạn tự đối chiếu với các lượt trước: chỉ giữ điều mới hoặc điều mâu thuẫn, và ghi số lượt vào state file.
+- Quy tắc cố định vẫn áp dụng. Lượt sau không làm lại thay đổi đã làm, và không mở lại quyết định của user.
+- Hai lượt liền không có gì mới: nói trong một dòng rồi đi tiếp bằng góc nhìn các lượt trước chưa dùng. Chỉ dừng sớm khi user bảo.
 - Stop guard: `stop-guard.sh` cạnh file này là Stop hook tùy chọn. Khi `~/.claude/vsweep-active` tồn tại và deadline còn phía trước, nó nhắc một lần mỗi lần dừng, fail-open, và cho phép lần dừng thứ hai nên không bao giờ lặp. Bật bằng cách thêm hook trong comment ở đầu script vào `~/.claude/settings.json`. Hủy một lượt chạy bằng `rm ~/.claude/vsweep-active`.
 
 ## Giai đoạn 5 — Kiểm chứng cuối
@@ -89,7 +99,7 @@ Trước bản tổng kết khi dừng, kiểm lại mọi thứ đã đụng t�
 ## Giai đoạn 6 — Dừng và bàn giao
 
 1. Xóa `~/.claude/vsweep-active` nếu còn, rồi chạy một lượt kiểm tra tổng thể trên mọi thứ đã đổi (liệt kê status hoặc diff) và xác nhận mỗi file bị đụng truy được về một thay đổi giải thích được.
-2. Đưa một bản tổng kết hợp nhất ngay trong cuộc trò chuyện, không tạo file mới trừ khi project yêu cầu: cái gì đã chốt và kiểm chứng thế nào, cái gì chưa kiểm chứng, mâu thuẫn tìm thấy, mọi thứ sửa tiện tay, và một bảng quyết định cho user xếp theo mức độ chặn công việc (kèm các phương án có tên). Theo quy ước báo cáo của project nếu có.
+2. Đưa một bản tổng kết hợp nhất ngay trong cuộc trò chuyện, không tạo file mới trừ khi project yêu cầu: cái gì đã chốt và kiểm chứng thế nào, cái gì chưa kiểm chứng, mâu thuẫn tìm thấy, mọi thứ sửa tiện tay, và một bảng quyết định cho user xếp theo mức độ chặn công việc (kèm các phương án có tên). Viết theo `_vskills-shared/plain-writing.md` và theo quy ước báo cáo của project nếu có.
 3. Chỉ thông báo user nếu có gì cần họ quyết khi quay lại, không phải một tin "xong" thường lệ.
 
 In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`.
