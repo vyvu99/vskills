@@ -1,6 +1,6 @@
 # Format REPORT.md
 
-Phase 3 ghi `.code-review/REPORT.md` theo dạng này. Phase 4.5 và Phase 5 append vào nó. Giữ nguyên tên section; fix mode parse các dòng `Status:`.
+Phase 3 ghi `.code-review/REPORT.md` theo dạng này. Phase 4.5 và Phase 5 append vào nó. Giữ nguyên tên section; fix mode parse các dòng `Status:`. Các ô chữ tự do (Title, Issue, ghi chú Fix) viết theo `_vskills-shared/plain-writing.md`: nói ai bị ảnh hưởng và chuyện gì xảy ra, bằng câu người không chuyên đọc theo được.
 
 ```
 CODE REVIEW SUMMARY
@@ -61,6 +61,6 @@ CONFIDENCE NOTES
   {Any file a subagent could not read, missing dependency, uncovered scope, degraded step, or dropped finding}
 ```
 
-`REVIEW CONFIDENCE` là HIGH khi mọi group đều do subagent review và các spot-check đều đứng vững, MEDIUM khi có group phải quay về main agent hoặc có finding bị bỏ, LOW khi một bước như lint scan hoặc việc đọc dependency không khả dụng và diff lớn.
+`REVIEW CONFIDENCE` có ba mức. HIGH khi mọi group đều do subagent review và các spot-check đều đứng vững. MEDIUM khi có group phải quay về main agent hoặc có finding bị bỏ. LOW khi một bước như lint scan hoặc việc đọc dependency không chạy được và diff lớn.
 
-Report của trường hợp rỗng-sau-khi-lọc chỉ giữ header block, `TOTAL ISSUES: 0` và ghi chú một dòng từ `context-gathering.md`.
+Khi lọc xong mà không còn file nào để review, report chỉ giữ header block, `TOTAL ISSUES: 0` và ghi chú một dòng lấy từ `context-gathering.md`.

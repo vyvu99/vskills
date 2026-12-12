@@ -6,7 +6,7 @@ when_to_use: "Dùng khi user muốn tài liệu hướng dẫn sử dụng, sổ
 argument-hint: "[sản phẩm, tính năng hoặc luồng] [các đối tượng và vai vận hành cần có] [hướng dẫn có sẵn cần sửa]"
 metadata:
   author: vyvu
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 > **CLI khác:** tên công cụ ở đây là của Claude Code. Đọc `AskUserQuestion` là "hỏi thẳng người dùng", `TodoWrite` là danh sách việc của CLI bạn, `Skill tool` là nạp một skill khác đã cài, `subagent` là tính năng giao việc của CLI (hoặc tự làm), `CLAUDE.md` là `AGENTS.md` / `GEMINI.md`, `$ARGUMENTS` là chữ người dùng gõ sau tên skill. `_vskills-shared/` là thư mục nằm cạnh thư mục skill này.
 
@@ -41,7 +41,7 @@ Thử từng đoạn với người đọc chưa biết gì: "tại sao tôi là
 1. **Mỗi đối tượng một hướng dẫn, không phải mỗi chủ đề một tệp.** User có hai đối tượng thì nhận đúng hai hướng dẫn (ví dụ một cho giáo viên, một cho chuyên gia). Tờ tra nhanh, thẻ khẩn cấp, bảng thuật ngữ, bảng tra cứu, lịch đào tạo và phụ lục nằm **bên trong** hướng dẫn của đối tượng đó, thành phần hoặc trang cuối. Không rải tài liệu của một đối tượng ra nhiều tệp. Tài liệu chỉ cho người tổ chức (việc khách hàng phải quyết, ghi chú nội bộ) đi vào một ghi chú nội bộ riêng, không đưa vào hướng dẫn.
 2. **Liệt kê vai vận hành, không chỉ vai tài khoản.** Xác minh từ nguồn thật (quy tắc truy cập trong code, bảng quyền, menu, tài khoản seed hay demo) sản phẩm có những vai nào. Rồi liệt kê vai người ta thực sự đóng ở nơi khách hàng (ví dụ giáo viên chủ nhiệm và giáo viên bộ môn; chuyên gia chính và chuyên gia phụ). Khi sản phẩm có ít vai hơn cách khách hàng làm việc, vẫn chia hướng dẫn theo vai vận hành và nói thẳng phần nào là sự thật của sản phẩm, phần nào là quy ước đề xuất để khách hàng xác nhận (đánh dấu để họ xác nhận). Không bịa tính năng sản phẩm cho khớp vai vận hành.
 3. Chỉ giữ đối tượng và vai user yêu cầu. Bản sửa bỏ một vai thì bỏ nguyên phần của vai đó, đánh số lại, và bỏ mọi nhắc tới ở chỗ khác.
-4. Dùng hướng dẫn cũ làm nền sự thật khi có, nhưng kiểm lại từng khẳng định với nguồn; hướng dẫn cũ có thể lỗi thời hoặc sai. Giữ nguyên bản cũ và ghi bản mới cạnh nó với hậu tố.
+4. Dùng hướng dẫn cũ làm nền sự thật khi có, nhưng kiểm lại từng khẳng định với nguồn; hướng dẫn cũ có thể lỗi thời hoặc sai. Giữ nguyên bản cũ và ghi bản mới cạnh nó với hậu tố. Khi hướng dẫn đã có, trước hết liệt kê sản phẩm đã thêm hay bỏ gì kể từ lần sửa cuối (git log từ ngày đó, menu, route, quy tắc truy cập), rồi thêm chỗ thiếu, bỏ chỗ không còn và sửa chỗ đã đổi, trước khi chỉnh câu chữ.
 
 ## Bước 2 - Thu thập sự thật
 
@@ -87,12 +87,13 @@ Cấu trúc của một hướng dẫn:
 3. **Mỗi bước một ý.** Đoạn dài quá khoảng năm dòng thì tách. Bảng dùng cho dữ liệu tra cứu (trường, lựa chọn, trạng thái, giới hạn, thời hạn).
 4. **Ngắn và rõ.** Một bước khoảng năm mươi tới chín mươi từ. Hiểu được nhờ thứ tự câu rõ ràng chứ không nhờ dài: bỏ mọi thứ không giúp người đọc làm hay hiểu, và chuyển chi tiết tra cứu vào bảng.
 5. **Đặt sơ đồ đúng chỗ dùng** và trỏ lại ở đầu mỗi chặng.
-6. **Kiểm độ dài:** nhắm tới hướng dẫn một người đọc xong trong một lần ngồi. Khi một hướng dẫn vượt khoảng ba mươi trang in, cắt chữ trước (lặp, giải thích dài), rồi đề nghị chuyển phần tra cứu xuống cuối; không tạo thêm tệp khi chưa có câu trả lời của user.
-7. **Văn xuôi, không biểu mẫu.** Không viết dòng dạng `Nhãn: nội dung` hay câu dẫn in nghiêng (Vì sao:, Làm gì:, Xong thì:, Ai làm:, Đến lúc này:) để tổ chức một bước, một chặng hay một khối vai. Khối vai cũng là đoạn văn ngắn. In đậm chỉ dành cho tiêu đề bước và câu hỏi. Bảng chỉ để tra cứu, không để chia nhỏ một câu chuyện.
-8. Giải thích mỗi chữ lạ ngay lần đầu xuất hiện, trong một câu ngay cạnh.
-9. **Viết như sổ tay quy trình chuyên nghiệp, không kể chuyện.** Không nhân vật có tên, không ví dụ tình huống bịa, không chia cảnh. Thứ tự: mục đích và đối tượng đọc; các vai và việc mỗi vai được làm; cần chuẩn bị gì trước khi bắt đầu; mỗi tác vụ một quy trình đánh số theo đúng thứ tự thật, mỗi bước là một hành động trong sản phẩm kèm kết quả người đọc phải thấy, và nơi sản phẩm không làm được thì nói rõ việc phải làm bằng người; rồi tra nhanh, quy định, xử lý sự cố, thuật ngữ và căn cứ. Quy trình khẩn đặt trước và đánh dấu. Lý do hay căn cứ pháp lý nằm trong một câu của bước, không thành trường có nhãn. Việc làm bằng người và thao tác bấm ở câu riêng.
-10. **Câu đơn giản.** Một câu một ý, khoảng hai mươi từ trở xuống; một đoạn tối đa bốn câu; một đoạn đưa vào tối đa một chữ mới, giải thích ngay trong câu đó; không giải thích bằng ngoặc lồng nhau; điều khách hàng còn phải xác nhận không rải trong câu chuyện mà gom một bảng ở cuối (thẻ in là nơi duy nhất giữ chỗ trống để điền).
-11. **List ngắn khi user yêu cầu.** Khi user muốn list ngắn thay vì văn xuôi, một bước là tiêu đề rồi hai tới bốn gạch, mỗi gạch một câu ngắn (cần gì, vì sao, chọn hay nhập gì, sau đó ra sao), không nhãn, không trường kiểu dấu hai chấm.
+6. **Ngân sách độ dài.** Một hướng dẫn giữ quanh 7.000 tới 8.000 từ và một bước quanh 50 tới 90 từ (tối đa 100). Thêm tính năng mới vào hướng dẫn đã có thì phải trả giá bằng cách cắt phần lặp ở chỗ khác, và bước nhồi nhiều ý thì tách thành bước thứ hai. Tách bằng hậu tố chữ cái (bước 5 và bước 5b) để số bước cũ và mọi chỗ "xem bước N" vẫn đúng; ảnh ở lại với bước chứa thao tác của nó. Chuyển chi tiết tra cứu (nhiều tên nút, danh sách ô) vào bảng tra nhanh, và mỗi bước giữ tối đa ba hoặc bốn tên trên màn hình.
+7. **Kiểm độ dài:** nhắm tới hướng dẫn một người đọc xong trong một lần ngồi. Khi một hướng dẫn vượt khoảng ba mươi trang in, cắt chữ trước (lặp, giải thích dài), rồi đề nghị chuyển phần tra cứu xuống cuối; không tạo thêm tệp khi chưa có câu trả lời của user.
+8. **Văn xuôi, không biểu mẫu.** Không viết dòng dạng `Nhãn: nội dung` hay câu dẫn in nghiêng (Vì sao:, Làm gì:, Xong thì:, Ai làm:, Đến lúc này:) để tổ chức một bước, một chặng hay một khối vai. Khối vai cũng là đoạn văn ngắn. In đậm chỉ dành cho tiêu đề bước và câu hỏi. Bảng chỉ để tra cứu, không để chia nhỏ một câu chuyện.
+9. Giải thích mỗi chữ lạ ngay lần đầu xuất hiện, trong một câu ngay cạnh.
+10. **Viết như sổ tay quy trình chuyên nghiệp, không kể chuyện.** Không nhân vật có tên, không ví dụ tình huống bịa, không chia cảnh. Thứ tự: mục đích và đối tượng đọc; các vai và việc mỗi vai được làm; cần chuẩn bị gì trước khi bắt đầu; mỗi tác vụ một quy trình đánh số theo đúng thứ tự thật, mỗi bước là một hành động trong sản phẩm kèm kết quả người đọc phải thấy, và nơi sản phẩm không làm được thì nói rõ việc phải làm bằng người; rồi tra nhanh, quy định, xử lý sự cố, thuật ngữ và căn cứ. Quy trình khẩn đặt trước và đánh dấu. Lý do hay căn cứ pháp lý nằm trong một câu của bước, không thành trường có nhãn. Việc làm bằng người và thao tác bấm ở câu riêng.
+11. **Câu đơn giản.** Một câu một ý, khoảng hai mươi từ trở xuống; một đoạn tối đa bốn câu; một đoạn đưa vào tối đa một chữ mới, giải thích ngay trong câu đó; không giải thích bằng ngoặc lồng nhau; điều khách hàng còn phải xác nhận không rải trong câu chuyện mà gom một bảng ở cuối (thẻ in là nơi duy nhất giữ chỗ trống để điền).
+12. **List ngắn khi user yêu cầu.** Khi user muốn list ngắn thay vì văn xuôi, một bước là tiêu đề rồi hai tới bốn gạch, mỗi gạch một câu ngắn (cần gì, vì sao, chọn hay nhập gì, sau đó ra sao), không nhãn, không trường kiểu dấu hai chấm.
 
 ## Bước 6 - Giọng văn và nội dung
 
@@ -108,6 +109,7 @@ Cấu trúc của một hướng dẫn:
 - **Ngắn nhưng không cộc lốc.** Ngắn không có nghĩa là cụt. Mỗi câu có chủ ngữ rõ và động từ đầy đủ, các câu nối nhau bằng từ nối ngắn ("Khi", "Nếu", "Sau đó", "Nhờ vậy"). Tránh câu cụt, chuỗi mệnh lệnh không nối, ô bảng chỉ một từ, gạch đầu dòng chỉ là cụm danh từ. Một bước gồm hai đến bốn câu trọn vẹn: hành động, kết quả hoặc điều cần để ý, và lý do nếu cần. Sửa cộc lốc bằng cách hoàn chỉnh câu và cắt chỗ lặp ở nơi khác, để hướng dẫn không dài thêm quá vài phần trăm. Xấu: "Tắt ô này, mở ca ở bước 10." Tốt hơn: "Chuyên gia tắt ô này rồi mở ca ở bước 10."
 - **Chỉ đứng ở góc nhìn người đọc.** Nói người đọc thấy gì trên màn hình, làm gì và thấy kết quả ra sao. Không kể sản phẩm làm gì hay phản ứng thế nào bên trong ("hệ thống gửi", "đếm", "gắn cờ", "tự động ...", ai nhận gì và vì sao, trạng thái hay bộ đếm nội bộ). Chỉ nhắc phản ứng của sản phẩm khi người đọc cần nó để quyết định việc mình làm, và khi đó nói bằng kết quả họ thấy ("có thông báo trong hệ thống"), không nói bằng cơ chế.
 - **Từ chỉ người trong nghề mới hiểu.** Thay từ của giao diện hay lập trình bằng cách người đọc sẽ nói thành lời. Cái chuông là "thông báo trong hệ thống", không bao giờ viết "chuông"; tương tự với huy hiệu, toast, popup, dropdown, công tắc, cờ, kích hoạt, phiên, token và mọi từ giống vậy. Giữ nguyên tên nút, thẻ và nhãn như màn hình hiện, đặt trong dấu backtick, vì người đọc phải khớp được. Trước khi giao, liệt kê mọi từ như vậy trong hướng dẫn và sửa hết, không chỉ chỗ đã được chỉ ra.
+- **Nói ai làm gì, bằng lời nói thường ngày.** Gọi đúng người hay vai làm việc đó thay vì chỗ trống như "người có mặt"; nối hai vế một ý bằng câu đầy đủ, không dùng cặp khẩu hiệu như "X đi trước, Y đi sau"; và nói người đọc làm gì thay vì lặp lại chữ của skill này ("ngoài hệ thống" thành "gọi điện, nói trực tiếp, không qua máy tính"). Quy tắc đầy đủ và danh sách kiểm nằm ở `_vskills-shared/plain-writing.md`.
 
 ## Bước 7 - Kiểm tra rồi bàn giao
 
@@ -121,6 +123,12 @@ Cấu trúc của một hướng dẫn:
 
 ## Bài học sau khi viết lại một hướng dẫn năm lần
 
+- Khi một người đọc chỉ ra một câu khó hiểu, đó là mẫu của vấn đề rộng hơn. Soát từng câu của cả hướng dẫn theo `_vskills-shared/plain-writing.md`, từng phần một, thay vì chỉ tìm cụm đã bị chỉ ra; và cho user xem phần mở đầu của một mục khẩn trước khi viết lại phần còn lại.
+- Thêm tính năng mà không cắt làm hai sổ tay phình tới khoảng 10.000 từ với bước dài 120 từ; cắt sau đó tốn thêm một lượt. Áp ngân sách độ dài ngay khi thêm, không để sau.
+- Cắt cho ngắn không được làm câu cộc: mỗi câu giữ chủ ngữ, động từ đầy đủ và từ nối ngắn, và đọc thử kiểm cả độ dài lẫn giọng văn.
+- Hướng dẫn dành cho Google Docs được giao dưới dạng `.docx` có nhúng ảnh để user tải lên. Kết nối trợ lý thường không sửa được Google Docs do nó không tạo và không mang nổi tệp vài megabyte, nên nói ngay và đưa đường dẫn tệp thay vì thử lại.
+- Kiểm ứng dụng đã chạy chưa trước khi lên kế hoạch chụp ảnh và nhờ user bật; không tự bật hay build lại. Màn cần dữ liệu mẫu thì dựng qua chính sản phẩm trên bản local và ghi dữ liệu đã tạo vào README của script.
+- Sau khi chụp ảnh, đối chiếu tên nút và menu trong chữ với màn hình thật; tên trong chữ thường lệch nhãn thật.
 - Người đọc chê hình thức trước nội dung. Dòng có nhãn bị coi là máy móc, nhân vật và cảnh bịa bị coi là thừa với người làm nghề, văn xuôi dài bị coi là khó đọc. Sổ tay quy trình đánh số, mỗi bước có một dòng kết quả, là dạng cán bộ chấp nhận; bắt đầu từ đó thay vì tìm ra bằng cách loại dần.
 - Đổi hình thức mà không đụng tới sự thật: giữ nguyên số bước, tên nút, ảnh và bảng căn cứ, để mọi chỗ tham chiếu ("xem bước 12") còn đúng sau khi viết lại.
 - Đặt quy trình khẩn ngay sau bảng vai trò, đánh dấu rõ, việc làm bằng người đi trước, thao tác bấm đi sau.

@@ -88,10 +88,10 @@ Chỉ làm sau khi user xác nhận hết edge case. Điền section `## Experie
 ```
 ### Experience Specs
 
-- **What the user sees:** UI cụ thể cho từng state
+- **What the user sees:** màn hình hiện gì ở từng thời điểm
 - **What the user does:** các hành động theo từng bước
 - **Feedback:** user thấy gì ngay sau mỗi hành động
-- **States:** mỗi trạng thái dữ liệu hiển thị ra sao (pending, completed, error...)
+- **States:** màn hình hiện gì khi dữ liệu đang chờ, đã xong hoặc bị lỗi
 - **Mobile vs Desktop:** khác biệt, nếu có
 ```
 
@@ -151,7 +151,7 @@ Cột `ID` dùng lại sơ đồ Type-Number của Edge Cases (`UI-1`, `FLOW-3`)
 
 ## Rules
 
-- **Ngôn ngữ:** section `## Ngôn ngữ` / `## Language` trong `CLAUDE.md` của project, rồi `~/.claude/CLAUDE.md`, không thì tiếng Anh (`repo-profile.md` §4). Ngôn ngữ đơn giản mà người không rành kỹ thuật theo được: thuật ngữ kỹ thuật bất khả kháng thì giải thích ngay trong ngoặc đơn.
+- **Ngôn ngữ:** section `## Ngôn ngữ` / `## Language` trong `CLAUDE.md` của project, rồi `~/.claude/CLAUDE.md`, không thì tiếng Anh (`repo-profile.md` §4). Ngôn ngữ đơn giản mà người không rành kỹ thuật theo được, viết theo `_vskills-shared/plain-writing.md`. Thuật ngữ kỹ thuật bất khả kháng thì giải thích bằng một câu ngắn riêng ngay lần đầu xuất hiện, không đặt trong ngoặc.
 - **Không code identifier trong file specs**, kể cả file kiểu reference-matrix. Bằng chứng kỹ thuật nằm trong file `plans/reports/*-recon.md`; specs chỉ mang ý nghĩa của sự thật đó với user hoặc role thật.
 - **Không marker trạng thái triển khai** trên bất kỳ Decision, Edge Case hay dòng bảng nào. Spec nêu hành vi mong muốn bất kể đã build đến đâu; code có khớp hay không là việc so sánh PASS/FAIL/MISSING của `vplan`, và ghi ngược vào spec sẽ làm nó cũ ngay khi code đổi.
 - **Không yêu cầu so sánh:** bỏ field Compare và tập trung vào khoảng cách giữa hành vi hiện tại và kỳ vọng.

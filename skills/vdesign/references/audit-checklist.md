@@ -177,6 +177,7 @@ Applies when encountering a component with `import 'lib/styles.css'` or that inj
 - [ ] Input masking/constraints prevent invalid entry where feasible (e.g. date picker blocks invalid dates) rather than relying solely on after-the-fact validation?
 - [ ] Empty-state and success-message copy gives context + a clear next action, not just a status statement?
 - [ ] Destructive/high-stakes action labels are specific about consequence (e.g. "Delete 12 records" not just "Delete")?
+- [ ] Any text the end user reads on screen follows `_vskills-shared/plain-writing.md`: a named subject, no slogan pairs, no product-team jargon, sentences of about 25 words or fewer?
 
 **Scope:** validation-timing and input-masking items follow the same scope note as UX Efficiency above.
 

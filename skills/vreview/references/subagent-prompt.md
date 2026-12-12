@@ -59,7 +59,7 @@ STATS:
   Current code:
     {paste the exact problematic code, with line numbers}
   Issue: {specific description, explain why it's a bug}
-  Impact: {who's affected, which flow breaks}
+  Impact: {who is affected and what goes wrong for them}
   Suggested fix:
     {paste specific fix code}
 

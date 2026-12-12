@@ -90,12 +90,12 @@ Resolve the VCS profile first (`repo-profile.md` §2; if the file is absent assu
 **PR:**
 - The caller said "commit only, no PR" (for example a pipeline that opens one PR for many tasks) -> commit, then stop: no push, no PR, no issue edit.
 - Follow `.github/pull_request_template.md` exactly when it exists, otherwise Summary / Changes / Test plan. Title in English, concise.
-- Description language: `repo-profile.md` §4. Write it for non-engineers: user and business impact, no code jargon.
+- Description language: `repo-profile.md` §4. Write it for non-engineers: user and business impact, no code jargon, in plain sentences per `_vskills-shared/plain-writing.md`.
 - Full gh mode -> `gh pr create --base <base from Step 2>`. Degraded or local-only -> push the branch, print the §2 vcook message and the composed title and body for the user to paste. Compose the body in both modes.
 - Linked issue (from the plan or `--issue`): put `Closes #<issue>` at the top of the PR body; in full gh mode also append the PR link to the issue body with `gh issue edit`, otherwise tell the user to add it by hand.
 
 ## Next steps
 
-Print the final result as described in `_vskills-shared/result-format.md`. In Mode A the body is one row per case (ID, changed file, evidence, result); while any row is FAIL or UNVERIFIED, report the work as partial, never done, and list those cases in the PR body when a PR is opened.
+Print the final result as described in `_vskills-shared/result-format.md`, and word every question to the user by `_vskills-shared/plain-writing.md`. In Mode A the body is one row per case (ID, changed file, evidence, result); while any row is FAIL or UNVERIFIED, report the work as partial, never done, and list those cases in the PR body when a PR is opened.
 
 Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7.

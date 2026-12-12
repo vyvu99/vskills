@@ -21,7 +21,7 @@ Sau khi bị gián đoạn, dựng lại tiến độ từ `git status`, `git di
 
 ## Bước 1 - Delegate việc read-only
 
-Delegate cho subagent khi việc read-only vừa độc lập vừa rộng: đọc plan cùng nhiều vùng code, research docs thư viện, hoặc review nhiều nhóm file riêng biệt đối chiếu CLAUDE.md. Tự làm khi chỉ tra 1-2 file, vì subagent bắt đầu với context rỗng và tốn một brief cùng một bản tóm tắt.
+Ưu tiên chạy song song: tách các việc độc lập và giao cho subagent khi việc read-only rộng: đọc plan cùng nhiều vùng code, research docs thư viện, hoặc review nhiều nhóm file riêng biệt đối chiếu CLAUDE.md. Tự làm khi chỉ tra 1-2 file, vì subagent bắt đầu với context rỗng và tốn một brief cùng một bản tóm tắt.
 
 - Subagent độc lập đặt trong cùng 1 message để chạy song song; chia batch theo `_vskills-shared/repo-profile.md` §10.
 - Brief nêu mục tiêu, file hoặc vùng trong phạm vi, việc subagent chỉ được đọc, và file báo cáo `{work_context}/plans/reports/<agent-type>-<HHMMSS>-<slug>.md` mà subagent ghi trước khi trả lời (§6). Đọc lại file đó thay vì tin vào câu trả lời.
@@ -90,12 +90,12 @@ Xác định VCS profile trước (`repo-profile.md` §2; nếu thiếu file th�
 **PR:**
 - Caller nói "chỉ commit, không PR" (ví dụ pipeline mở 1 PR cho nhiều task) -> commit rồi dừng: không push, không PR, không sửa issue.
 - Theo đúng `.github/pull_request_template.md` nếu có, không thì Summary / Changes / Test plan. Title tiếng Anh, ngắn gọn.
-- Ngôn ngữ description: `repo-profile.md` §4. Viết cho người không phải engineer: tác động tới user và business, không jargon code.
+- Ngôn ngữ description: `repo-profile.md` §4. Viết cho người không phải engineer: tác động tới user và business, không jargon code, câu xuôi theo `_vskills-shared/plain-writing.md`.
 - Full gh mode -> `gh pr create --base <base từ Bước 2>`. Degraded hoặc local-only -> push branch, in message vcook của §2 và title cùng body đã soạn để user dán. Soạn body ở cả hai chế độ.
 - Issue liên quan (từ plan hoặc `--issue`): đặt `Closes #<issue>` ở đầu body PR; ở full gh mode thêm link PR vào cuối body issue bằng `gh issue edit`, không thì báo user tự thêm.
 
 ## Next steps
 
-In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`. Ở Mode A phần thân là mỗi case một dòng (ID, file đã sửa, bằng chứng, kết quả); còn dòng nào FAIL hoặc UNVERIFIED thì báo là xong một phần, không bao giờ báo xong, và nêu các case đó trong mô tả PR nếu có mở PR.
+In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`, và viết mọi câu hỏi gửi user theo `_vskills-shared/plain-writing.md`. Ở Mode A phần thân là mỗi case một dòng (ID, file đã sửa, bằng chứng, kết quả); còn dòng nào FAIL hoặc UNVERIFIED thì báo là xong một phần, không bao giờ báo xong, và nêu các case đó trong mô tả PR nếu có mở PR.
 
 Theo quy ước Next Steps trong `_vskills-shared/repo-profile.md` §7.

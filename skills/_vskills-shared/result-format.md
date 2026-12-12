@@ -11,7 +11,7 @@ How a skill prints its final result in the terminal. Replies are drawn by prisma
 5. **What was checked**: a separate `> [!NOTE]` only when the result is long or something unrun is worth worrying about: what was really run and seen, what was not run and why. Reading code only is said as such. Do not repeat what the verdict already said.
 6. **Decisions for the user**: a `> [!IMPORTANT]` box only when one is needed. Each item: the options as bullets with their consequences, then a bold `Recommendation` line with one reason and "say `go` to take it". Silence is not consent: stop and wait.
 7. Commands the user may run go in a fenced block with a language tag, never inline code. File paths are written as plain `path/to/file.ts` so they stay clickable.
-8. **Plain language**: short sentences, result first, one idea each; name a thing in everyday words before any technical name; put file paths and function names in code after the plain description, never as the subject of a sentence.
+8. **Plain language**: short sentences, result first, one idea each; name a thing in everyday words before any technical name; put file paths and function names in code after the plain description, never as the subject of a sentence. See `plain-writing.md` for the full rules.
 
 When the user asks for a session summary or hands the work over, print a `kanban` with three columns (done, open, dropped), one line and a short reason per card, then two or three plain sentences on what matters most.
 

@@ -8,7 +8,7 @@ Detection order:
 1. `packageManager` field in root `package.json` (corepack format `"pnpm@9.1.0"`) → take the part before `@`.
 2. No such field → lockfile: `pnpm-lock.yaml`→pnpm, `yarn.lock`→yarn, `bun.lock` or `bun.lockb`→bun, `package-lock.json`→npm.
 3. Multiple lockfiles present → prefer the `packageManager` field; if that is also absent, use `AskUserQuestion` with this exact shape instead of improvising phrasing:
-   - `question`: "Multiple lockfiles found (<comma-separated list, e.g. pnpm-lock.yaml, package-lock.json>) — which package manager should I treat as authoritative?"
+   - `question`: "I found more than one lockfile (<comma-separated list, e.g. pnpm-lock.yaml, package-lock.json>). Which package manager does this project use?"
    - `header`: "Package manager"
    - `options`: one per lockfile found, `label` = the package manager name (pnpm/yarn/npm/bun), `description` = the lockfile it maps to
    - `multiSelect`: false
@@ -61,9 +61,9 @@ Degraded-mode contract:
 - Name the remote **host** only in any message, never the full remote URL — a remote can embed credentials (`https://user:token@host/...`).
 
 Per-skill degraded messages:
-- **vcook** (PR creation; the commit, push and PR themselves are authorized by running /vcook, unless a project or user `CLAUDE.md` forbids them): `⚠️ gh unavailable / non-GitHub remote — commits are pushed, open the PR manually on your host. Suggested title: <title>. Body below.` then print the body.
-- **vtickets** (sub-issue linking): `⚠️ Sub-issue linking uses GitHub's addSubIssue GraphQL mutation, which has no equivalent on other hosts — create the epic + sub-issues manually and link them by hand.` then print the ready-to-paste issue bodies.
-- **vdesign / vreview** (PR diff / PR-ref resolution): `⚠️ Can't resolve PR refs without gh — pass a branch name instead; branch/diff modes work without gh.`
+- **vcook** (PR creation; the commit, push and PR themselves are authorized by running /vcook, unless a project or user `CLAUDE.md` forbids them): `⚠️ The GitHub tool (gh) is missing, or the remote is not GitHub. Your commits are pushed. Open the pull request yourself on your host. Suggested title: <title>. The body follows.` then print the body.
+- **vtickets** (sub-issue linking): `⚠️ Linking sub-issues to a parent issue only works on GitHub. Create the parent issue and the sub-issues yourself and link them by hand.` then print the ready-to-paste issue bodies.
+- **vdesign / vreview** (PR diff / PR-ref resolution): `⚠️ I can't look up a pull request without the GitHub tool (gh). Give me a branch name instead; branch and diff reviews work without it.`
 
 ## §3 — Primary language + framework
 
