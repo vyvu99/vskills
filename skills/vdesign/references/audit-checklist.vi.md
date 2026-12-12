@@ -177,6 +177,7 @@ Chỉ áp dụng nếu project có dark mode / theme toggle. Bỏ qua hẳn cate
 - [ ] Input masking/constraint ngăn nhập sai ngay từ đầu khi khả thi (vd: date picker chặn ngày không hợp lệ) thay vì chỉ dựa vào validate sau khi đã nhập?
 - [ ] Copy của empty-state và success-message có context + hành động tiếp theo rõ ràng, không chỉ nêu trạng thái?
 - [ ] Label của action phá hủy/rủi ro cao nêu rõ hậu quả cụ thể (vd "Xóa 12 bản ghi" thay vì chỉ "Xóa")?
+- [ ] Chữ người dùng cuối đọc trên màn hình có theo `_vskills-shared/plain-writing.md` không: có chủ ngữ rõ, không cặp khẩu hiệu, không từ riêng của đội sản phẩm, câu không quá khoảng 25 từ?
 
 **Scope:** các item về validation-timing và input-masking dùng chung ghi chú phạm vi với UX Efficiency ở trên.
 

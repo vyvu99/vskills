@@ -73,7 +73,7 @@ Dùng kết quả đầu tiên của chuỗi sau, check rẻ nhất trước:
 
 ## Bước 4 — Nội dung issue
 
-Epic và sub-issue dùng ngôn ngữ thường, không có tên file, hàm, bảng hay biến, vì người đọc là người làm sản phẩm. Ngôn ngữ body theo `repo-profile.md` §4; title luôn là tiếng Anh. Body sub-issue không có marker.
+Epic và sub-issue dùng ngôn ngữ thường, không có tên file, hàm, bảng hay biến, vì người đọc là người làm sản phẩm; viết theo `_vskills-shared/plain-writing.md`. Ngôn ngữ body theo `repo-profile.md` §4; title luôn là tiếng Anh. Body sub-issue không có marker.
 
 ```md
 ## Current problem

@@ -38,10 +38,10 @@ Nếu `$ARGUMENTS` rỗng, hỏi tên hoặc version của migration.
 Đây là thao tác phá hủy trên database thật, nên tên migration rõ ràng hay câu "cứ làm đi" không thay được bước xác nhận. Hiển thị:
 - Migration (tên hoặc version, đường dẫn file) và đích (tên database, container, host).
 - Lệnh hoặc SQL chính xác sẽ chạy.
-- Chỉ schema được hoàn tác. Nếu file migration có `INSERT`/`UPDATE`/`DELETE` trên dòng đã có, nói rõ dữ liệu không được khôi phục và yêu cầu xác nhận lần hai.
-- Một bản backup làm trước (`pg_dump`, `mysqldump`, hoặc copy file `.sqlite`) vào đường dẫn tạm, hiển thị đường dẫn đó, trừ khi user nói không cần.
+- Nói rõ rằng chỉ cấu trúc bảng (schema) được hoàn tác. Nếu file migration có `INSERT`/`UPDATE`/`DELETE` trên dòng đã có, nói rõ dữ liệu không được khôi phục và yêu cầu xác nhận lần hai.
+- Bản sao lưu làm trước (`pg_dump`, `mysqldump`, hoặc copy file `.sqlite`) vào đường dẫn tạm, kèm đường dẫn đó, trừ khi user nói không cần.
 
-Yêu cầu user gõ đúng tên database. Việc này bắt được trường hợp host qua được check local nhưng sai database. Nếu tên database hoặc role chứa `prod`, `live` hay `production`, cảnh báo và không im lặng đi tiếp. Chờ câu trả lời rồi mới sang Bước 4.
+Yêu cầu user gõ đúng tên database. Việc này bắt được trường hợp host qua được check local nhưng sai database. Nếu tên database hoặc role chứa `prod`, `live` hay `production`, cảnh báo và không im lặng đi tiếp. Chờ câu trả lời rồi mới sang Bước 4. Viết lời xác nhận này theo `_vskills-shared/plain-writing.md`: nói bằng lời thường điều gì sẽ mất, rồi mới đưa lệnh.
 
 ## Bước 4 — Rollback schema
 

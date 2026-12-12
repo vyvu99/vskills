@@ -61,7 +61,7 @@ Trước khi fix bất kỳ item nào (lint violation, CRITICAL, WARNING, cross-
 
 - a. Report ghi "verify with product" hoặc "needs business-logic confirmation", hoặc fix phụ thuộc một quyết định business chưa rõ.
 - b. Fix cần database migration (thêm, đổi hoặc xóa column, constraint hay enum value).
-- c. Fix chạm shared package (được từ 2 app trở lên dưới `apps/` import).
+- c. Fix chạm shared package (từ 2 app trở lên dưới `apps/` cùng import).
 - d. Fix chạy `UPDATE` hoặc `DELETE` trên data hiện có, nặng ngang một migration.
 
 ## SDK generation

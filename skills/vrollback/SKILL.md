@@ -41,7 +41,7 @@ This is a destructive operation on a real database, so a clear migration name or
 - That only the schema is reverted. If the migration file has `INSERT`/`UPDATE`/`DELETE` on existing rows, say the data is not restored and require a second confirmation.
 - A backup taken first (`pg_dump`, `mysqldump`, or a copy of the `.sqlite` file) to a temp path, with that path shown, unless the user says it is not needed.
 
-Ask the user to type the exact database name. This catches a host that passes the local check but is the wrong database. If the database or role name contains `prod`, `live` or `production`, flag it and do not proceed silently. Wait for the answer before Step 4.
+Ask the user to type the exact database name. This catches a host that passes the local check but is the wrong database. If the database or role name contains `prod`, `live` or `production`, flag it and do not proceed silently. Wait for the answer before Step 4. Write this confirmation by `_vskills-shared/plain-writing.md`: say in everyday words what will be lost, then give the command.
 
 ## Step 4 — Roll back the schema
 

@@ -73,7 +73,7 @@ Use the first hit of this chain, cheapest check first:
 
 ## Step 4 — Issue content
 
-Epic and sub-issues use plain language with no file, function, table or variable names, since the readers are product people. Body language follows `repo-profile.md` §4; titles stay English. Sub-issue bodies have no marker.
+Epic and sub-issues use plain language with no file, function, table or variable names, since the readers are product people; write them by the rules in `_vskills-shared/plain-writing.md`. Body language follows `repo-profile.md` §4; titles stay English. Sub-issue bodies have no marker.
 
 ```md
 ## Current problem

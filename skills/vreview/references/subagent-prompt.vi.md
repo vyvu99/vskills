@@ -59,7 +59,7 @@ STATS:
   Current code:
     {paste đúng đoạn code có vấn đề, kèm số dòng}
   Issue: {mô tả cụ thể, giải thích tại sao đây là bug}
-  Impact: {ai bị ảnh hưởng, flow nào bị hỏng}
+  Impact: {ai bị ảnh hưởng và họ gặp chuyện gì}
   Suggested fix:
     {paste code fix cụ thể}
 

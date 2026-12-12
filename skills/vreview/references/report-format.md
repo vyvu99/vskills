@@ -1,6 +1,6 @@
 # REPORT.md Format
 
-Phase 3 writes `.code-review/REPORT.md` in this shape. Phase 4.5 and Phase 5 append to it. Keep the section names; fix mode parses the `Status:` lines.
+Phase 3 writes `.code-review/REPORT.md` in this shape. Phase 4.5 and Phase 5 append to it. Keep the section names; fix mode parses the `Status:` lines. Write the free-text fields (Title, Issue, Fix notes) by the rules in `_vskills-shared/plain-writing.md`: say who is affected and what goes wrong, in sentences a non-expert can follow.
 
 ```
 CODE REVIEW SUMMARY

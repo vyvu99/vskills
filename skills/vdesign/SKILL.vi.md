@@ -12,7 +12,7 @@ metadata:
 
 # vdesign — Redesign UI/UX
 
-Nâng một UI hiện có lên chuẩn thực thi cao. Hướng đi (táo bạo hay tiết chế, gần hệ hiện tại hay chủ ý rời đi) được quyết mới mỗi lần từ research và real user, task thật; không bao giờ theo thói quen và không bao giờ hỏi trước.
+Nâng một UI hiện có lên chuẩn thực thi cao. Hướng đi (táo bạo hay tiết chế, gần hệ hiện tại hay chủ ý rời đi) được quyết lại từ đầu mỗi lần, dựa trên research, người dùng thật và việc thật của họ; không bao giờ theo thói quen và không bao giờ hỏi trước.
 
 `vdesign <target>` là mode duy nhất. Nó audit-driven: sửa mọi thứ audit tìm ra, từ spacing lên tới đổi hướng thị giác. Ranh giới: giữ tech stack, chỉ đổi những gì audit và brief đòi hỏi, và không bao giờ đổi DB schema hay chạy migration. Đổi API/service layer nằm trong phạm vi khi redesign cần, vì một view tốt hơn thường cần một field mà API chưa từng trả về.
 
@@ -20,12 +20,12 @@ Nâng một UI hiện có lên chuẩn thực thi cao. Hướng đi (táo bạo 
 
 ## Nguyên tắc
 
-1. **Bằng chứng thắng thói quen.** Mọi lựa chọn định hình diện mạo (typeface, màu, motion, layout, khái niệm, nước đi đặc trưng) phải truy về một nguồn: finding research (URL và ngày), bước đọc real user và task, project profile, hoặc file gu của user. Cảm nhận "cái gì đẹp" của chính model không phải nguồn. Lựa chọn không có nguồn được ghi "mặc định, không có bằng chứng" và chỉ được là lựa chọn bảo thủ. Nước đi đặc trưng không có nguồn thì fail lần chạy.
+1. **Bằng chứng quan trọng hơn thói quen.** Mọi lựa chọn định hình diện mạo (typeface, màu, motion, layout, khái niệm, nước đi đặc trưng) phải truy về một nguồn: finding research (URL và ngày), bước đọc real user và task, project profile, hoặc file gu của user. Việc model tự thấy cái gì đẹp không tính là nguồn. Lựa chọn không có nguồn được ghi "mặc định, không có bằng chứng" và chỉ được là lựa chọn bảo thủ. Nước đi đặc trưng không có nguồn thì lần chạy bị coi là trượt.
 2. **Research tránh đại trà.** Nguồn là nguồn ngách hoặc trực tiếp (xem Domain Research). Trang đại trà chỉ để xác nhận finding, không bao giờ tự nó là bằng chứng, và không bao giờ cung cấp nước đi đặc trưng.
 3. **Luật là mặc định, không phải giới hạn.** Mọi điều về phong cách trong skill này và các reference (danh sách lựa chọn, con số, tỉ lệ, ví dụ) là mặc định. Brief được lệch khỏi bất kỳ điều nào kèm một dòng lý do, vì luật không bao giờ được phá sẽ làm mọi kết quả thành cùng một trang. Cố định: accessibility, an toàn, và các hard rule bên dưới.
-4. **Cái gì được nêu tên đều chỉ là ví dụ.** Mọi sản phẩm, thư viện, font hay site được nêu tên trong skill này chỉ minh họa một loại. Không chọn cái gì vì nó được nêu ở đây; chọn vì research ủng hộ.
-5. **Tham chiếu là một mẫu, không phải khuôn.** Lấy nguyên tắc và giá trị đo được mà bằng chứng ủng hộ; không bao giờ chép layout, không bao giờ chép tài sản.
-6. **Gu và ý tưởng gốc thuộc về user.** Model research, đề xuất và dựng được. Nó không đảm bảo được độ độc đáo, nên user phán xét khái niệm và cảnh đầu tiên.
+4. **Mọi tên được nêu chỉ là ví dụ.** Mọi sản phẩm, thư viện, font hay site được nêu tên trong skill này chỉ minh họa một loại. Không chọn cái gì vì nó được nêu ở đây; chọn vì research ủng hộ.
+5. **Tham chiếu để học theo, không để chép.** Lấy nguyên tắc và giá trị đo được mà bằng chứng ủng hộ; không bao giờ chép layout, không bao giờ chép tài sản.
+6. **Gu và ý tưởng gốc thuộc về user.** Model làm được các việc research, đề xuất và dựng. Nhưng model không đảm bảo được độ độc đáo, nên user là người phán xét khái niệm và cảnh đầu tiên.
 
 ---
 
@@ -192,7 +192,7 @@ Không bao giờ tải hay chép ảnh, tranh, font hoặc mã từ site tham ch
 5. **Adversarial verify**, chỉ khi fix đụng cấu trúc (đổi component, restructure layout, đổi hướng), brief táo bạo, hoặc fix UX-logic đụng interaction state. Spawn một subagent mới với diff, `references/audit-checklist.md` và anti-slop gate, chỉ đọc, không có lập luận của bạn. Nó trả PASS hoặc danh sách vấn đề còn lại, fix lố tay và vi phạm slop; nó cũng trượt mọi nước đi đặc trưng hay khái niệm không có nguồn trong brief. Lưu report vào `plans/reports/vdesign-adversarial-<slug>-<HHMMSS>.md`. Fix và chạy lại một lần nếu nó tìm ra vấn đề. Có `--creative` hoặc chuẩn showpiece, đưa thêm `## Concept` và `## Shot list` và yêu cầu nó trượt hiệu ứng không có cảnh, cùng hướng trùng đáp án phổ biến.
 6. **Self-check** (inline): độ sâu fix tương xứng; mọi nhóm audit áp dụng được đã xử lý hoặc đánh dấu không áp dụng; anti-slop gate thực sự được kiểm; kết quả khớp brief đã chốt; mọi ô inventory được tick hoặc đánh dấu không áp dụng kèm một lý do; mọi lựa chọn sáng tạo trong brief có nguồn hoặc được ghi là mặc định. Có `--creative` hoặc chuẩn showpiece: `## Concept` và `## Shot list` tồn tại, câu khái niệm không nhắc tên hiệu ứng nào, mọi hiệu ứng truy về một cảnh, không chọn đáp án nào trong 5 đáp án phổ biến. Có tham chiếu: `## Vibe sheet` tồn tại và mọi nhóm nó nói tới đều trích dẫn nó; với site thêm `## Craft readout` và `## Asset gap`. Có tài sản: `## Asset register` đầy đủ và không placeholder nào bị báo là xong.
 7. **Xác nhận phơi bày nội dung**, chỉ khi có ứng viên được flag: hỏi câu gộp duy nhất của hard rule, rồi nối các field được duyệt qua API và UI trước khi báo cáo.
-8. **Báo cáo ngắn**: "Redesigned [X]. Main changes:" với 3-5 bullet, rồi một dòng nêu brief đã chốt (mức táo bạo và 1-2 nhóm định hình nó), trạng thái research mỗi aspect, kết quả viewport, và kết quả adversarial khi nó chạy. Liệt kê mọi lần xem lại giữa chừng, mọi placeholder còn lại và mọi thứ chưa verify. Có `--creative` hoặc chuẩn showpiece, thêm câu khái niệm, số cảnh, ý tưởng, tài sản và gu thứ nào đến từ user và thứ nào từ model, và nói thẳng rằng độ độc đáo không được đảm bảo. Có tham chiếu, thêm dòng vibe-sheet nào khớp, khớp một phần hay trượt.
+8. **Báo cáo ngắn** (câu chữ theo `_vskills-shared/plain-writing.md`): "Đã redesign [X]. Thay đổi chính:" với 3-5 bullet, rồi một dòng nêu brief đã chốt (mức táo bạo và 1-2 nhóm định hình nó), trạng thái research mỗi aspect, kết quả viewport, và kết quả adversarial khi nó chạy. Liệt kê mọi lần xem lại giữa chừng, mọi placeholder còn lại và mọi thứ chưa verify. Có `--creative` hoặc chuẩn showpiece, thêm câu khái niệm, số cảnh, ý tưởng, tài sản và gu thứ nào đến từ user và thứ nào từ model, và nói thẳng rằng độ độc đáo không được đảm bảo. Có tham chiếu, thêm dòng vibe-sheet nào khớp, khớp một phần hay trượt.
 
 Ghi chú về trình tối ưu ảnh: ảnh bị ghi đè cùng đường dẫn dưới thư mục tĩnh có thể vẫn hiện bản cũ vì trình tối ưu cache theo URL và kích thước. Hard-refresh hoặc xóa cache trình tối ưu trước khi sửa tiếp.
 

@@ -88,10 +88,10 @@ Only after the user confirms no more edge cases. Fill the `## Experience Specs` 
 ```
 ### Experience Specs
 
-- **What the user sees:** the concrete UI for each state
+- **What the user sees:** what is on the screen at each point
 - **What the user does:** step-by-step actions
 - **Feedback:** what the user sees right after each action
-- **States:** what each data state looks like on screen (pending, completed, error...)
+- **States:** what the screen shows when the data is waiting, done or failed
 - **Mobile vs Desktop:** differences, if any
 ```
 
@@ -151,7 +151,7 @@ The `ID` column reuses the Type-Number scheme of Edge Cases (`UI-1`, `FLOW-3`); 
 
 ## Rules
 
-- **Language:** project `CLAUDE.md` `## Ngôn ngữ` / `## Language` section, then `~/.claude/CLAUDE.md`, else English (`repo-profile.md` §4). Plain language a non-technical reader follows: explain any unavoidable technical term in parentheses right after it.
+- **Language:** project `CLAUDE.md` `## Ngôn ngữ` / `## Language` section, then `~/.claude/CLAUDE.md`, else English (`repo-profile.md` §4). Plain language a non-technical reader follows, written by the rules in `_vskills-shared/plain-writing.md`: give any unavoidable technical term its own short sentence the first time it appears, not a bracket.
 - **No code identifiers in the specs file**, not even in a reference-matrix style file. Technical evidence stays in the `plans/reports/*-recon.md` file; the specs carry only what a fact means for a real user or role.
 - **No implementation-status marker** on any Decision, Edge Case or table row. A spec states intended behavior regardless of how much is built; whether code matches is `vplan`'s PASS/FAIL/MISSING comparison, and writing it back would make the spec stale as soon as the code changes.
 - **No comparison requested:** drop the Compare field and focus on the gap between current behavior and expectation.

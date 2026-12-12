@@ -115,7 +115,7 @@ dependencies: []
 - <potential issue + mitigation>
 ```
 
-Stamp commit cho người đọc, hoặc `vcook` chạy plan sau này, biết các tham chiếu file:line có thể cũ đến đâu; `vcook` re-verify các case PASS khi stamp lệch HEAD.
+Commit được ghi vào đầu plan để người đọc, hoặc `vcook` khi chạy plan sau này, biết các tham chiếu file:line có thể đã cũ đến đâu. Khi commit đó lệch HEAD, `vcook` kiểm lại các case PASS.
 
 **Rule ngoài skeleton:**
 
@@ -123,7 +123,7 @@ Stamp commit cho người đọc, hoặc `vcook` chạy plan sau này, biết c�
 2. Mỗi Implementation Step có đủ ba phần, vì step mơ hồ buộc người implement phải đoán:
    - **File:** đường dẫn chính xác.
    - **Logic:** điều kiện, nhánh hoặc field cụ thể thay đổi, không bao giờ viết "update logic".
-   - **Validate:** có test framework thì nêu test cụ thể (có sẵn hoặc mới), fail trước khi đổi và pass sau; không có thì nêu lệnh hoặc bước cụ thể cùng quan sát chính xác xác nhận thành công, không viết "check the UI".
+   - **Validate:** có test framework thì nêu test cụ thể (có sẵn hoặc mới), phải fail trước khi đổi và pass sau. Không có thì nêu lệnh hoặc bước cụ thể, kèm điều chính xác phải thấy để biết đã thành công; không viết "check the UI".
 3. Migration nằm ở phase đầu, để mọi phase sau xây trên schema đã hoàn chỉnh. Chỉ tách migration thành phase riêng khi nó độc lập (không chung table hay key) với migration của Phase 1, và nói rõ lý do. Phase sau cần thêm thay đổi schema thì quay lại sửa Phase 1.
 4. Case Summary bao mọi case từ Bước 2 và 3: Case ID, Status, Handling Phase (số phase, hoặc "—" cho PASS không cần đổi) và Effort (giá trị `effort` của phase đó, "—" cho PASS). Effort là bucket S/M/L thô, không bao giờ là số giờ hay ngày hứa hẹn.
 5. Status của phase chỉ nằm trong bảng Phases của `plan.md`, nên không thể lệch với bản sao trong phase file. Điền Risks / Rollback cho mọi phase: trạng thái để lại nếu fail giữa chừng và cách hoàn tác.
@@ -141,6 +141,6 @@ Sau đó đề xuất bằng `AskUserQuestion`: (a) implement ngay bằng `vcook
 
 ## Next steps
 
-In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`.
+In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`, câu chữ theo `_vskills-shared/plain-writing.md`.
 
-Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7.
+Theo quy ước Next Steps trong `_vskills-shared/repo-profile.md` §7.

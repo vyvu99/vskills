@@ -1,6 +1,7 @@
 # Webapp interactive step — shared convention
 Use when a skill (`vreview --fix`, `vspecs`, ...) needs to ask the user through a visual UI
 (color/font/motion, or bulk diff review) instead of text-only `AskUserQuestion`.
+Everything the user reads on the page (`title`, `label`, `description`, option `label`, button text) is plain sentences a non-expert understands at once, per `plain-writing.md`.
 The server and frontend live in `~/.claude/vskills-web/` (linked from the repo's `web/` by `install.sh`; see the `README.md` there for manual runs and debugging).
 
 ## (a) The 3 field types + sample JSON
@@ -9,7 +10,7 @@ A template is sent with `POST /api/step`:
 
 ```json
 {
-  "title": "Aesthetic Customization — Round 1",
+  "title": "Choose the look, round 1",
   "fields": [ /* array of fields, see the 3 types below */ ]
 }
 ```
@@ -49,8 +50,8 @@ The returned value is the `option.value` of the chosen option.
 {
   "id": "typography",
   "type": "select",
-  "label": "Typography",
-  "description": "Pick one font pair to represent this criterion.",
+  "label": "Fonts",
+  "description": "Choose the pair of fonts that fits best.",
   "options": [
     { "label": "IBM Plex Sans / Source Sans 3", "value": "IBM Plex Sans, sans-serif", "renderHint": "font-sample" },
     { "label": "Playfair Display / Fraunces", "value": "Playfair Display, serif", "renderHint": "font-sample" }
@@ -101,7 +102,7 @@ The returned value is an array of `{ id, action, freeText? }` in **exactly the s
 {
   "id": "suggestions",
   "type": "diff-review-list",
-  "label": "Review suggestions",
+  "label": "Go through each suggestion",
   "items": [
     {
       "id": "SUGGESTION-1",
@@ -171,11 +172,11 @@ Ask exactly once before the step that needs the webapp (don't ask again each rou
 the step loops several times within one skill run):
 
 ```
-question: "This step has several choices that need to be SEEN (color/font) or reviewed in bulk. Use the interactive webapp, or keep asking through chat as before?"
-header: "Interaction mode"
+question: "This step has choices you need to see, such as colors and fonts, or many changes to look through. Open a page in your browser for it, or keep answering here in the chat?"
+header: "How to answer"
 options:
-  - label: "Use the interactive webapp (Recommended)"
-    description: "Opens a page with real color swatches and fonts, or a bulk diff review — answer once, much faster than many chat rounds"
-  - label: "Keep asking through chat (AskUserQuestion)"
-    description: "Don't open the webapp; keep asking step by step in chat as now"
+  - label: "Open the page in my browser (Recommended)"
+    description: "Shows real color samples and fonts, or all the changes in one list. You answer once instead of over many messages."
+  - label: "Keep answering in the chat"
+    description: "No page opens. I ask one question at a time here, as before."
 ```
