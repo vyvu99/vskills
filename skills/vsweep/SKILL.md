@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Use for an open-ended pass with a deadline and no fixed task list: 'audit the whole system until morning', 'brainstorm every angle for 2 hours', 'work through the backlog while I'm away', 'kiểm tra toàn hệ thống tới sáng', or to implement the user's decisions on a previous sweep's logged findings (--resume). Not for a single well-defined task."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `TodoWrite` as your task list, `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), `CLAUDE.md` as `AGENTS.md` / `GEMINI.md`, and `$ARGUMENTS` as the text given after the skill name. `_vskills-shared/` is the sibling folder of this skill's folder.
 
@@ -37,6 +37,7 @@ $ARGUMENTS
 4. Pull prior progress from project memory and past reports, so finished work is not rediscovered.
 5. Create the state file `{reports}/vsweep-<slug>-state.md` (`{reports}` is the project's reports directory, e.g. `plans/reports/`) before dispatching. It holds the start time and `DEADLINE` (from `date`, never estimated), the coverage map (a checkbox per area), the three decisions from step 2, a **User decisions (sticky)** section quoting the user verbatim (never reversed without asking), and the settled findings. Re-read it after any context compaction, and point dispatch prompts at it instead of retyping context.
 6. Arm the stop guard: `mkdir -p ~/.claude && printf '%s\n%s\n' "<state file path>" "$(( $(date +%s) + <seconds> ))" > ~/.claude/vsweep-active`. This is harmless if the hook is not installed, because it is only a file. `stop-guard.sh` reads exactly these two lines (state path, deadline epoch).
+7. Write the prompt file `{reports}/vsweep-<slug>-prompt.md`: every request the user has made for this work, in their language, merged and edited so a reader with no context can act on it. Add nothing they did not ask for; limits you set yourself go in a separate, clearly labelled section. Update it in the same turn whenever the user adds or changes a request. Repeat passes (Phase 4) run from this file.
 
 ## Phase 1 — Pick the next area
 
@@ -64,7 +65,7 @@ Do not poll a running agent with short waits: its completion resumes this sessio
 Read the written report, then put each finding in exactly one bucket:
 - **Do now**: safe, root-cause, matches a pattern already established elsewhere. Add or run the check that would have failed before the change, and rerun it.
 - **Do now and verify for real**: as above, but a static read is not proof (access rules, a behavior or UI change, a number that depends on live data). Exercise it in both directions: the broken case now works and the working case still does.
-- **Log as pending decision**: a trade-off, a scope boundary, a requirement unclear from the code or spec, "intentional or a gap". Record the concrete scenario, the root cause and 2-3 named options, and keep sweeping.
+- **Log as pending decision**: a trade-off, a scope boundary, a requirement unclear from the code or spec, "intentional or a gap". Record the concrete scenario, the root cause and 2-3 named options, in plain words the user can read cold per `_vskills-shared/plain-writing.md`, and keep sweeping.
 - **Already known**: a duplicate. Note it and move on.
 
 A report that says "unconfirmed" or "could not reproduce" is a finding in itself; carry the uncertainty forward. Before recording anything, verify one load-bearing claim per report yourself (grep the file, open the cited source, recompute the figure). Then update the state file: settled findings, corrections to earlier reports, new questions for the user.
@@ -79,7 +80,16 @@ A skill cannot force a turn to continue, so keep it moving:
 - Make the tool call for the next step in the same turn instead of writing "next I will X" and ending the turn.
 - Ending a turn is fine only when at least one agent is in flight (its completion wakes you) or you wait on a user decision. Nothing in flight and deadline open means dispatch now.
 - A user message mid-run gets a one or two line answer, then the loop continues in the same turn.
-- Coverage finished early: do depth passes, not padding (red-team all reports, reconcile numbers, a new lens on covered ground). If the marginal value is clearly low, ask whether to stop early.
+- Coverage finished early and time remains: do not stop and do not pad. Start a new pass (next section).
+
+### Repeat passes
+
+When every item is done and the deadline is ahead, run the whole request again from the prompt file, pass after pass, until the deadline.
+- Dispatch fresh agents (never a fork) whose only inputs are the prompt file and the work itself. Tell them not to read memory, the state file, earlier reports or history, and not to search past sessions. If the CLI injects memory or project instructions anyway, say the pass was not fully blind.
+- Leave the "already confirmed" list out of these briefs: the point is to reach conclusions without it.
+- Compare with earlier passes yourself: keep only what is new or contradicts them, and record the pass number in the state file.
+- The standing rules still apply. A later pass never redoes a change already made and never reopens the user's decisions.
+- Two passes in a row with nothing new: say so in one line and continue with a lens the earlier passes did not use. Stop early only when the user says so.
 - Stop guard: `stop-guard.sh` next to this file is an opt-in Stop hook. While `~/.claude/vsweep-active` exists and the deadline is ahead, it nudges once per stop, fails open, and allows the second stop so it never loops. Enable it by adding the hook from the comment at the top of the script to `~/.claude/settings.json`. Cancel a run with `rm ~/.claude/vsweep-active`.
 
 ## Phase 5 — Final verification
@@ -89,7 +99,7 @@ Before the stop summary, re-verify everything touched together, not each item al
 ## Phase 6 — Stop and hand off
 
 1. Remove `~/.claude/vsweep-active` if still present, then run one sanity pass over everything changed (a status or diff listing) and confirm each touched file traces to an explainable change.
-2. Give one consolidated summary in the conversation, not a new file unless the project requires one: what is settled and how it was verified, what is unverified, contradictions found, anything fixed incidentally, and one decision table for the user ordered by what blocks the work (each with its named options). Follow the project's reporting conventions if it has them.
+2. Give one consolidated summary in the conversation, not a new file unless the project requires one: what is settled and how it was verified, what is unverified, contradictions found, anything fixed incidentally, and one decision table for the user ordered by what blocks the work (each with its named options). Write it by `_vskills-shared/plain-writing.md` and follow the project's reporting conventions if it has them.
 3. Notify the user only if something needs their decision on return, not for a routine "done".
 
 Print the final result in the terminal following `_vskills-shared/result-format.md`.
