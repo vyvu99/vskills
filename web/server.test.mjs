@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import { createServer } from './server.mjs';
+import { createServer, MAX_BODY_BYTES } from './server.mjs';
 
 async function withServer(opts, run) {
   const server = createServer(opts);
@@ -195,5 +195,13 @@ test('rejects a foreign Origin or Host, and an answer without the step id', asyn
     assert.equal((await postJson(base, '/api/answer', { forged: true })).status, 403);
     assert.equal((await postAnswer(base, { real: true })).status, 200);
     assert.deepEqual(await (await step).json(), { real: true });
+  });
+});
+
+test('POST /api/step rejects an oversized body with 413 and does not block', async () => {
+  await withServer({}, async (base) => {
+    const res = await postJson(base, '/api/step', { title: 'x'.repeat(MAX_BODY_BYTES) });
+    assert.equal(res.status, 413);
+    assert.equal(await (await fetch(`${base}/api/current`)).json(), null);
   });
 });

@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Dùng cho yêu cầu như review branch của tôi, review PR #123, review thư mục này, hoặc /vreview. Mặc định review branch hiện tại, gồm cả thay đổi chưa commit. Chỉ thêm `--fix` khi user đã gõ: fix report theo thứ tự ưu tiên, hoặc fix một report directory có sẵn nếu đó là argument duy nhất. Chữ fix hay resolve trong câu yêu cầu không tính là `--fix`."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 > **CLI khác:** tên công cụ ở đây là của Claude Code. Đọc `AskUserQuestion` là "hỏi thẳng người dùng", `Skill tool` là nạp một skill khác đã cài, `subagent` là tính năng giao việc của CLI (hoặc tự làm), còn `CLAUDE_SKILL_DIR` là thư mục chứa file này.
 

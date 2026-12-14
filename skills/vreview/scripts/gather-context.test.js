@@ -412,3 +412,19 @@ test('closed PR and missing gh stop instead of reviewing something else', () => 
   fs.writeFileSync(path.join(HOME, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   assert.match(r.review('#7').stderr, /branch name/);
 });
+
+test('lints files with shell characters in the name, skips names that break the TSV report', () => {
+  const r = repo();
+  const lintDir = path.join(HOME, '.claude/scripts/lint-rules');
+  fs.mkdirSync(lintDir, { recursive: true });
+  fs.writeFileSync(path.join(lintDir, 'run.sh'), `node -e 'const v = process.argv.slice(1).map((file) => ({ file, line: 1 }));
+require("fs").writeFileSync(process.env.SCRIPT_SCAN_OUTPUT, JSON.stringify({ violations: [{ rule: "r", violations: v }] }))' -- "$@"\n`);
+  const linted = ['a$b.js', 'q"uote.js', 'back`tick.js', 'sl\\ash.js'];
+  for (const name of [...linted, 'ta\tb.js']) r.write(name, 'x\n');
+  const out = ok(r.review());
+  fs.rmSync(lintDir, { recursive: true });
+  const context = r.read('CONTEXT.txt');
+  const found = JSON.parse(r.read('SCRIPT_SCAN.json')).violations.map((v) => v.file);
+  assert.deepStrictEqual(found.sort(), [...linted].sort());
+  assert.match(context + out, /lint skipped for 1 file\(s\) with a tab or line break/);
+});

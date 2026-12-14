@@ -228,8 +228,8 @@ function changedFiles(target, pathspecs, exclude) {
   const counts = new Map();
   const num = git(['diff', '--numstat', '-z', '-M', ...range]).split('\0');
   for (let i = 0; i < num.length - 1; i++) {
-    const [added, deleted, name] = num[i].split('\t');
-    const file = name || num[(i += 2)];
+    const [added, deleted, ...name] = num[i].split('\t');
+    const file = name.join('\t') || num[(i += 2)];
     counts.set(file, { added, deleted });
   }
   const files = [];
@@ -297,9 +297,9 @@ function lint(target, files, notes) {
   let names = files.filter((f) => f.code !== 'D' && /\.[cm]?[tj]sx?$/.test(f.file)).map((f) => f.file);
   if (!names.length) return [];
   if (!fs.existsSync(script)) { notes.push('lint scan unavailable (no lint-rules script)'); return []; }
-  // merge-reports.js ghép tên file vào lệnh shell, nên tên chứa ký tự shell nguy hiểm không được đưa vào.
-  const unsafe = names.filter((n) => /["$`\\\n]/.test(n));
-  if (unsafe.length) notes.push(`lint skipped for ${unsafe.length} file(s) with shell characters in the name`);
+  // Rule trả kết quả dạng TSV theo dòng: tên chứa tab hoặc xuống dòng làm hỏng bản ghi và file trông như sạch.
+  const unsafe = names.filter((n) => /[\t\n\r]/.test(n));
+  if (unsafe.length) notes.push(`lint skipped for ${unsafe.length} file(s) with a tab or line break in the name`);
   names = names.filter((n) => !unsafe.includes(n)).map((n) => (n.startsWith('-') ? `./${n}` : n));
   if (!names.length) return [];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vreview-lint-'));

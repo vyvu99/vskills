@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Use for requests like review my branch, review PR #123, review this directory, or /vreview. Reviews the current branch including uncommitted changes by default. Add `--fix` only when the user typed it: it fixes the report in priority order, or fixes an existing report directory given as the only argument. Words like fix or resolve in a request do not count as `--fix`."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), and `CLAUDE_SKILL_DIR` as the folder holding this file.
 

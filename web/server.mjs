@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const SERVICE_NAME = 'vskills-webapp';
 export const DEFAULT_STEP_TIMEOUT_MS = 30 * 60 * 1000;
+export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 
 function sendJson(res, status, body) {
@@ -14,7 +15,13 @@ function sendJson(res, status, body) {
 
 async function readJsonBody(req) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  // keep draining past the limit: leaving the loop early destroys the socket before the 413 is sent
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+  }
+  if (size > MAX_BODY_BYTES) throw Object.assign(new Error('request body too large'), { status: 413 });
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
@@ -170,7 +177,7 @@ export function createServer({ stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS } = {}) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('not found');
     } catch (err) {
-      sendJson(res, 400, { error: err.message });
+      sendJson(res, err.status ?? 400, { error: err.message });
     }
   });
 }

@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -24,3 +28,4 @@ jobs:
       - run: ./scripts/lint-rules/tests/run.sh
       - run: ./scripts/job-queue/check-jobq
       - run: node --test web/server.test.mjs
+      - run: node --test skills/vreview/scripts/gather-context.test.js

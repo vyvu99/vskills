@@ -62,6 +62,7 @@ flowchart LR
 - **Throttling by real measurements.** A command that has run for more than 10 seconds is counted by its measured CPU and RAM (no more estimates), so a command lighter than predicted frees room for others, and a heavier one tightens the limit. Newly started commands still use the estimate to be conservative.
 - **Startup cooldown.** After admitting a command, `jobq` waits 3 seconds (`JOBQ_COOLDOWN_SEC`) before admitting the next, so the first one has time to reach its full resource usage and a burst of commands does not all jam up together.
 - **Swap brake.** If swap grows by 256MB (`JOBQ_SWAP_GROWTH_MB`) between two samples taken 5 to 60 seconds apart, `jobq` stops admitting new commands for 30 seconds (`JOBQ_SWAP_BRAKE_SEC`).
+- **Linux.** The paging check, the swap brake and the relaxed limits while you are away rely on macOS tools, so they are off on Linux. CPU and free-RAM limits work on both.
 - **Child environment.** `nice 10` and `taskpolicy -b` (macOS), `NODE_OPTIONS` capping the heap at 3GB, and `JOBQ_WORKERS` (also `UV_THREADPOOL_SIZE`) for child scripts to use as their default worker count: 90% of the cores divided by the number of commands running at the same moment, so a command running alone uses nearly all cores and finishes fast, while a crowd of commands each get few workers and do not fight over the CPU.
 - **Nested calls.** If a child command calls `jobq` again, it runs directly, since the slot is already held.
 

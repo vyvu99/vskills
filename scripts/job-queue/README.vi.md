@@ -62,6 +62,7 @@ flowchart LR
 - **Điều tiết theo số đo thật.** Lệnh đã chạy quá 10 giây được tính theo CPU và RAM đo thật (không dùng ước lượng nữa), nên lệnh nhẹ hơn dự đoán thì nhường chỗ cho lệnh khác, lệnh nặng hơn dự đoán thì chặn bớt. Lệnh mới chạy vẫn tính theo ước lượng cho thận trọng.
 - **Chờ khởi động.** Sau khi nhận một lệnh, `jobq` đợi 3 giây (`JOBQ_COOLDOWN_SEC`) rồi mới nhận lệnh tiếp, để lệnh kia kịp dùng đủ tài nguyên, tránh nhận một loạt lệnh cùng lúc rồi cùng nghẽn.
 - **Phanh theo swap.** Swap tăng từ 256MB (`JOBQ_SWAP_GROWTH_MB`) giữa hai lần đo cách nhau 5 đến 60 giây thì ngừng nhận lệnh mới 30 giây (`JOBQ_SWAP_BRAKE_SEC`).
+- **Linux.** Kiểm tra đẩy RAM ra đĩa, phanh theo swap và việc nới hạn mức khi bạn rời máy đều dựa vào công cụ của macOS, nên trên Linux chúng không chạy. Giới hạn CPU và RAM trống chạy trên cả hai.
 - **Môi trường của lệnh con.** `nice 10` và `taskpolicy -b` (macOS), `NODE_OPTIONS` giới hạn heap 3GB, và `JOBQ_WORKERS` (cùng `UV_THREADPOOL_SIZE`) để script con lấy làm số worker mặc định: 90% số nhân chia cho số lệnh đang chạy cùng lúc, nên lệnh chạy một mình dùng gần hết nhân để xong nhanh, còn đông lệnh thì mỗi lệnh ít worker và không chen nhau CPU.
 - **Gọi lồng nhau.** Lệnh con gọi `jobq` lần nữa thì chạy thẳng, vì đã giữ chỗ.
 
