@@ -7,7 +7,8 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 | Component | Purpose |
 |---|---|
 | `jobq` | Queues commands, limits CPU/RAM/concurrency, enforces timeouts, measures weight, writes data for the web page |
-| `jobq-guard` | Claude Code hook that blocks heavy commands run directly instead of through `jobq` |
+| `jobq-guard` | Claude Code hook that reminds Claude to queue heavy commands; it never blocks |
+| `jobq-stop-guard` | Optional Claude Code hook that keeps Claude working while a background job is still running |
 | `template.sh` + `lint-script` | Shared template for every test/check script, plus the template linter |
 | `stepper` | Runs heavy scripts step by step; on failure it stops, and a rerun resumes from the failed step |
 | `dashboard.html` | Static page for monitoring the queue, opened with `jobq web` |
@@ -80,21 +81,22 @@ The page fits one screen with no scrolling. Titled cards sit right under the top
 
 ## The `jobq-guard` hook
 
-Blocks heavy commands that do not go through `jobq run`, including wrapped forms: `time`, `VAR=1`, `npx`, `pnpm -r exec`, `bash -c "..."`, chained commands `a && b`.
+Advisory only. When a command looks heavy and does not go through `jobq run`, the hook adds a one-line reminder to Claude's context (`additionalContext`) and lets the command run. It always exits 0: `jobq` does the load limiting, so a missed command costs a slow machine while a wrong block would leave the agent stuck.
 
-- **Package scripts:** `pnpm|npm|yarn|bun` with `test`, `check`, `typecheck`, `build`, `lint`, `format`, `e2e`, `verify`, `generate`, `sdk:generate`, `test:*`, `build:*`...
-- **JS/TS tools:** `tsc`, `vitest`, `jest`, `playwright`, `cypress`, `eslint`, `prettier`, `turbo`, `nx`, `webpack`, `esbuild`, `next|ng|astro|nuxt build`, `wrangler deploy`...
-- **Other languages:** `cargo`, `go`, `pytest`, `mvn`, `gradle`, `dotnet`, `swift`, `flutter`, `pod install`, `xcodebuild`.
-- **System and media:** `make`, `just test`, `docker build`, `ffmpeg`, `magick`, `sips`, `lighthouse`, `k6`.
-- **Custom scripts:** names `check-*`, `test-*`, `e2e-*`, `bench-*` invoked via an interpreter or a path.
+- **Heavy:** package scripts (`test`, `check`, `typecheck`, `build`, `lint`, `e2e`, `verify`), JS/TS tools (`tsc`, `vitest`, `jest`, `playwright`, `eslint`, `turbo`, `next build`...), `cargo`, `go`, `pytest`, `gradle`, `docker build`, `ffmpeg`, `check-*.sh`... Wrappers such as `timeout`, `nohup`, `npx`, `pnpm -C dir` or a full path are looked through. The list is in `heavy()` inside the hook.
+- **Other reminders:** run `jobq` in the background (`JOBQ_FG=1` silences it), one heavy command per `jobq run`, give `turbo` a `--filter`, and do not treat `jobq status` as a reason to stop pushing. `JOBQ_WHOLE=1` silences the split reminders.
 
-**Automatic batching:** `jobq run -- vitest run` (also `jest`, `playwright`, optionally behind `npx`/`pnpm exec`) with no shard/filter/grep flag and no file argument is split by `jobq` itself into `NCPU/2` shards (2-6), each pushed as its own `jobq run -- ... --shard=i/N`; output is merged per shard and the exit code is the largest one. Put `JOBQ_WHOLE=1` before the command to run it whole. `turbo` without `--filter`/`--affected` is still blocked by the hook with a reminder to split. Commands wrapped in a package script (`pnpm test`) hide the runner, so those are neither sharded nor blocked.
+**Automatic batching** is done by `jobq` itself: `jobq run -- vitest run` (also `jest`, `playwright`, optionally behind `npx`/`pnpm exec`) with no shard/filter/grep flag and no file argument is split into `NCPU/2` shards (2-6); output is merged per shard and the exit code is the largest one. Put `JOBQ_WHOLE=1` before the command to run it whole.
 
-**One command per `jobq run`:** chaining 2+ heavy commands with `;` or `&&` inside one `jobq run -- sh -c "tsc; node test"` is blocked: the queue sees a single job, so the steps run one after another and `jobq status` always shows "chạy 1". Push each command as its own background `jobq run` (use `stepper` when they depend on each other); to chain anyway, put `JOBQ_WHOLE=1` before the command.
+To remove the hook, delete its entry from `hooks.PreToolUse`.
 
-The queue is never "full": Claude just pushes every independent command in and `jobq` orders them by load and RAM; when Claude looks at `jobq status` or `jobq stats`, the hook reminds it not to use them as a reason to stop pushing commands. A command that already has `jobq run` or `stepper` must run in the background (`run_in_background: true`); otherwise the hook blocks it with a reminder to do other work while waiting; if you need the result right away, put `JOBQ_FG=1` before the command. Allowed through: `pnpm install`, `npm ci`, `pnpm dev`, `wrangler dev`, `git`, `echo`, `grep`, `tar`, `rsync` and every command already wrapped in `jobq run`. Text inside quotes and heredoc bodies is ignored; an unclosed single quote is taken literally, since a false block beats a miss.
+## The `jobq-stop-guard` hook
 
-To add a new heavy command: edit `NAMES`, `SCRIPTS` or `SCRIPTFILES` in `jobq-guard`, then add a line to the test-case table in `check-jobq`. To remove the hook: delete the last entry of `hooks.PreToolUse`.
+When Claude is about to stop while a `jobq` job started under the session folder is still running, this hook blocks the stop once and asks it to finish the work that does not depend on the result. Each job is mentioned once per session. It checks nothing else. Add it to the `hooks.Stop` array:
+
+```json
+{ "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-stop-guard", "timeout": 10 }] }
+```
 
 ## Writing a new test/check script
 
@@ -118,7 +120,7 @@ A failing step stops there; after fixing, rerun the same command to resume from 
 
 ## Common problems
 
-- **Exit `124`:** the command timed out. `jobq` prints "QUÁ HẠN ... hãy CHIA NHỎ lệnh" (timed out ... split the command) and records that line in the history, along with the command name and the last 20 output lines so you can see how far it got. Split the command into shorter batches (`jobq split N -- <file...>` or `--shard=i/N`) and push each batch; do not raise `-t`.
+- **Exit `124`:** the command timed out. `jobq` prints "TIMED OUT ... SPLIT IT" and records that line in the history, along with the command name and the last 20 output lines so you can see how far it got. Split the command into shorter batches (`jobq split N -- <file...>` or `--shard=i/N`) and push each batch; do not raise `-t`.
 - **Exit `125`:** `jobq` refused to run because the last 3 runs of this exact command averaged more than half the time limit (timed-out runs are recorded in the history too) or peaked above a quarter of the machine's RAM. Split the command into smaller batches and run each one; if you really need the whole run, put `JOBQ_WHOLE=1` before the command.
 - **Only one command runs even though the limit is higher:** the machine is overloaded, low on RAM, swap is growing fast, or the command just admitted is still in its 3-second startup cooldown. `jobq status` shows CPU use, free RAM and how many more commands it can take right now (computed live from free CPU and RAM and the weight of the next waiting command, so it changes with the machine).
 - **A child command spawns many workers on its own:** `jobq` cannot limit that, so you must still pass `--concurrency=2`, `--maxWorkers=2`, `--workers=2` to turbo/vitest/jest/playwright.

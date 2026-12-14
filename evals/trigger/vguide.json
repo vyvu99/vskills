@@ -1,0 +1,12 @@
+[
+  { "query": "write a user guide for the orders screens", "should_trigger": true },
+  { "query": "I need a handbook for the warehouse staff who will use this order system", "should_trigger": true },
+  { "query": "make a step-by-step manual for people who have never used the app", "should_trigger": true },
+  { "query": "turn the orders feature into a walkthrough for support agents", "should_trigger": true },
+  { "query": "revise the existing user guide so it is split by role", "should_trigger": true },
+  { "query": "write the release notes for this version", "should_trigger": false },
+  { "query": "document the orders API for developers", "should_trigger": false },
+  { "query": "write specs for the refund feature", "should_trigger": false },
+  { "query": "explain what this function does", "should_trigger": false },
+  { "query": "summarize what was fixed this week", "should_trigger": false }
+]

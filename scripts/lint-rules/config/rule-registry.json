@@ -95,10 +95,6 @@
     "category": "backend", "severity": "warning", "confidence": "high",
     "message": "JOIN operation — cần comment WHY không dùng sequential queries"
   },
-  "lib-no-container-resolve": {
-    "category": "backend", "severity": "error", "confidence": "high",
-    "message": "`container.resolve()` trong lib file — nhận dependency qua parameter"
-  },
   "dev-bypass-no-prod-guard": {
     "category": "security", "severity": "error", "confidence": "medium",
     "message": "Dev-bypass flag `SKIP_*`/`USE_LOCAL_*` không có `NODE_ENV !== 'production'` guard"
@@ -167,7 +163,7 @@
   },
   "jsx-raw-form-field-boilerplate": {
     "category": "ui", "severity": "warning", "confidence": "high",
-    "message": "Raw `<FormField><FormControl>` boilerplate — dùng `Form*` wrapper từ @etaro/ui"
+    "message": "Raw `<FormField><FormControl>` boilerplate — dùng `Form*` wrapper của UI library trong project"
   },
   "backend-logger-error-wrapped-candidate": {
     "category": "logging", "severity": "warning", "confidence": "candidate",
@@ -228,11 +224,6 @@
     "category": "backend", "severity": "error", "confidence": "high",
     "scope": "repository\\.(ts|tsx)$",
     "message": "`.delete().where(eq(table.id, ...))` không có org scope filter — multi-tenant IDOR: bất kỳ org nào có thể xóa record của org khác"
-  },
-  "be-orgrole-empty-string-fallback": {
-    "category": "backend", "severity": "error", "confidence": "high",
-    "scope": "route\\.(ts|tsx)$",
-    "message": "`c.get('orgRole') ?? ''` empty string fallback bypass auth — empty string không match role nào nhưng không throw, request tiếp tục với role rỗng"
   },
   "fe-duplicate-query-key-factory": {
     "category": "frontend", "severity": "error", "confidence": "high",

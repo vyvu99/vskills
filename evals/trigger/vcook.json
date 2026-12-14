@@ -1,0 +1,6 @@
+[
+  { "query": "add a farewell function next to greet", "should_trigger": false },
+  { "query": "implement the plan in plans/orders-search", "should_trigger": false },
+  { "query": "fix the failing login test", "should_trigger": false },
+  { "query": "build the orders search feature end to end", "should_trigger": false }
+]

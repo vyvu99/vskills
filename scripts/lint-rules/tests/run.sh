@@ -1,68 +1,55 @@
 #!/usr/bin/env bash
-# Fixture test runner for scripts/lint-rules/rules/*-candidate.sh
+# Fixture tests for every rule in rules/ (and local/rules/ when present).
 #
-# For each scripts/lint-rules/tests/<rule-id>/ dir: invokes the matching
-# rules/<rule-id>.sh directly against its bad.<ext> fixture (expect >=1 hit)
-# and good.<ext> fixture (expect 0 hits). Bypasses production run.sh's
-# filter_files_by_scope gate on purpose — this tests rule *logic* in
-# isolation; fixture filenames are chosen per-rule to satisfy that rule's
-# own filename gate, so the same condition production would check is still
-# exercised (just not through filter_files_by_scope itself).
+# tests/<rule-id>/ holds fixtures whose path relative to that folder starts with
+# "bad" (each must give >=1 hit) or "good" (each must give 0 hits). A rule with
+# no bad fixture fails the run: a rule that can never fire looks exactly like a
+# passing one. The registry scope is checked against the bad paths too, because
+# run.sh drops files that do not match it before the rule ever sees them.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RULES_DIR="$SCRIPT_DIR/../rules"
-FAIL=0
+ROOT="$SCRIPT_DIR/.."
+FAIL=0; CHECKED=0
 
-# Runs one rule script against one fixture file (cwd = fixture's dir so
-# filename-gate regexes in the rule see the same relative path production
-# would pass) and prints PASS/FAIL based on hit count vs expectation.
-check_fixture() {
-  local rule_id="$1" kind="$2" rule_script="$3" fixture_dir="$4" fixture_name="$5" expect="$6"
-  local hits
-  hits=$(cd "$fixture_dir" && bash "$rule_script" "$fixture_name" 2>/dev/null | grep -c .)
-  if { [[ "$expect" == "some" && "$hits" -ge 1 ]] || [[ "$expect" == "none" && "$hits" -eq 0 ]]; }; then
-    printf 'PASS  %s [%s]  (%s hit(s))\n' "$rule_id" "$kind" "$hits"
-  else
-    local expected_desc="0 hits"; [[ "$expect" == "some" ]] && expected_desc=">=1 hit"
-    printf 'FAIL  %s [%s]  expected %s, got %s hit(s)\n' "$rule_id" "$kind" "$expected_desc" "$hits"
-    FAIL=1
-  fi
+fail() { echo "FAIL  $1"; FAIL=1; }
+
+run_set() { # rules_dir tests_dir registry
+  local rules_dir="$1" tests_dir="$2" registry="$3" script rule dir f hits bad scope root sandbox
+  local scopes
+  scopes=$(node -e 'const r=require(process.argv[1]);for(const k in r)console.log(k+"\t"+(r[k].scope||""))' "$registry") || { fail "cannot read $registry"; return; }
+  for script in "$rules_dir"/*.sh; do
+    rule="$(basename "$script" .sh)"; dir="$tests_dir/$rule"; bad=0; CHECKED=$((CHECKED + 1))
+    scope=$(awk -F'\t' -v id="$rule" '$1 == id { print $2 }' <<< "$scopes")
+    [ -d "$dir" ] || { fail "$rule: no fixtures in $dir"; continue; }
+    root="$dir"; sandbox=""
+    if [ "$rule" = shared-constant-maybe-redefined-candidate ]; then
+      # this rule reads packages/shared from the git toplevel, so it needs a throwaway repo
+      sandbox=$(mktemp -d); git -C "$sandbox" init -q; mkdir -p "$sandbox/packages/shared/src"
+      cp "$dir/shared-constants.ts" "$sandbox/packages/shared/src/constants.ts"
+      cp "$dir"/bad* "$dir"/good* "$sandbox/"; root="$sandbox"
+    fi
+    while IFS= read -r f; do
+      f="${f#./}"
+      hits=$(cd "$root" && bash "$script" "$f") || fail "$rule: exit $? on $f"
+      hits=$(grep -c . <<< "$hits")
+      case "$f" in
+        bad*) bad=1
+          [ "$hits" -ge 1 ] || fail "$rule: no hit on $f"
+          [ -z "$scope" ] || grep -qE -- "$scope" <<< "/$f" || fail "$rule: registry scope $scope drops $f" ;;
+        good*) [ "$hits" -eq 0 ] || fail "$rule: $hits hit(s) on $f" ;;
+      esac
+    done < <(cd "$root" && find . -type f)
+    [ "$bad" -eq 1 ] || fail "$rule: no bad fixture"
+    [ -z "$sandbox" ] || rm -rf "$sandbox"
+  done
 }
 
-for dir in "$SCRIPT_DIR"/*/; do
-  rule_id="$(basename "$dir")"
-  rule_script="$RULES_DIR/$rule_id.sh"
-  if [[ ! -f "$rule_script" ]]; then
-    echo "SKIP  $rule_id (no matching rule script at $rule_script)"
-    FAIL=1
-    continue
-  fi
+run_set "$ROOT/rules" "$SCRIPT_DIR" "$ROOT/config/rule-registry.json"
+[ -d "$ROOT/local/rules" ] && run_set "$ROOT/local/rules" "$ROOT/local/tests" "$ROOT/local/rule-registry.json"
 
-  bad_file=$(find "$dir" -maxdepth 1 -type f -name 'bad*' | head -1)
-  good_file=$(find "$dir" -maxdepth 1 -type f -name 'good*' | head -1)
-  bad_name=$(basename "$bad_file")
-  good_name=$(basename "$good_file")
+# the runner itself (scope, missing files, untracked files, exit codes)
+bash "$SCRIPT_DIR/runner.sh" || FAIL=1
 
-  if [[ "$rule_id" == "shared-constant-maybe-redefined-candidate" ]]; then
-    # This rule resolves packages/shared relative to `git rev-parse
-    # --show-toplevel` at invocation time, not the scanned file — so it
-    # must run inside a throwaway git repo with a fake shared package,
-    # or it silently no-ops (0 hits) regardless of fixture content.
-    sandbox=$(mktemp -d)
-    git -C "$sandbox" init -q
-    mkdir -p "$sandbox/packages/shared/src" "$sandbox/app"
-    cp "$dir/shared-constants.ts" "$sandbox/packages/shared/src/constants.ts"
-    cp "$bad_file" "$sandbox/app/$bad_name"
-    cp "$good_file" "$sandbox/app/$good_name"
-    check_fixture "$rule_id" bad "$rule_script" "$sandbox/app" "$bad_name" some
-    check_fixture "$rule_id" good "$rule_script" "$sandbox/app" "$good_name" none
-    rm -rf "$sandbox"
-    continue
-  fi
-
-  check_fixture "$rule_id" bad "$rule_script" "$dir" "$bad_name" some
-  check_fixture "$rule_id" good "$rule_script" "$dir" "$good_name" none
-done
-
+[ "$FAIL" -eq 0 ] && echo "PASS: lint-rules ($CHECKED rules)"
 exit $FAIL

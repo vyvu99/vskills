@@ -7,13 +7,13 @@ disable-model-invocation: true
 when_to_use: "Use when the user wants to undo one migration on a local dev database and clear its migration-history record. Never for staging or production."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `TodoWrite` as your task list, `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), `CLAUDE.md` as `AGENTS.md` / `GEMINI.md`, and `$ARGUMENTS` as the text given after the skill name. `_vskills-shared/` is the sibling folder of this skill's folder.
 
 # vrollback
 
-Reverts one migration's schema on the local database and removes its tracking row. Destructive, so it runs only on a local or dev database, only after the user confirms (Step 3), and only for the one migration asked for. Do not touch other migrations or application data.
+Removes one migration from the local database, schema and tracking row. Destructive, so it runs only on a local or dev database, only after the user confirms (Step 3), and only for the one migration asked for. Data is touched only by path A, which the user picks knowing it wipes the database. The user's rules and hooks win over this skill: show a blocked command and run it only with their consent.
 
 ```
 $ARGUMENTS
@@ -24,7 +24,7 @@ If `$ARGUMENTS` is empty, ask for the migration name or version.
 ## Step 1 — Detect the environment
 
 1. Framework: check `package.json` for `drizzle-orm`/`drizzle-kit`, `@prisma/client`/`prisma`, `knex`, `typeorm`, or a custom script under `scripts/migrate*`. Find its config: `drizzle.config.ts`, `prisma/schema.prisma` and `prisma.config.ts`, `knexfile.*`, `ormconfig.json`/`data-source.ts`.
-2. Target database: read the connection string from `.env` or the config and extract the host. The host must be `localhost`, `127.0.0.1` or a local container. Anything else, or a connection string you cannot read: stop and warn the user. Read the host from the value the migration command will really use (the loaded `.env` variable or the running container's published address), not from an example or commented-out line. This refusal is absolute because a rollback on a shared database is not recoverable by this skill.
+2. Target database: never read `.env` into the conversation. Run one command that loads it the way the migration command does and prints only host, port and database name, e.g. `node --env-file=.env -e 'const u=new URL(process.env.DATABASE_URL);console.log(u.hostname,u.port,u.pathname)'`. The host must be `localhost`, `127.0.0.1` or a local container; anything else, or a value you cannot read: stop and warn the user. A local port held by `ssh`, a cloud SQL proxy or `kubectl` (`lsof -nP -iTCP:<port> -sTCP:LISTEN`) is a tunnel: stop. This refusal is absolute because a rollback on a shared database is not recoverable by this skill.
 3. Docker: `docker ps` for a container matching the database type. Several matches: ask which. None: the database runs natively or is a SQLite file, so run commands directly without `docker exec`.
 
 ## Step 2 — Find the migration and confirm it was applied
@@ -35,37 +35,37 @@ If `$ARGUMENTS` is empty, ask for the migration name or version.
 
 ## Step 3 — Confirm with the user (always, even if they ask to skip it)
 
-This is a destructive operation on a real database, so a clear migration name or a "just do it" does not replace the confirmation. Show:
-- The migration (name or version, file path) and the target (database name, container, host).
-- The exact command or SQL that will run.
-- That only the schema is reverted. If the migration file has `INSERT`/`UPDATE`/`DELETE` on existing rows, say the data is not restored and require a second confirmation.
-- A backup taken first (`pg_dump`, `mysqldump`, or a copy of the `.sqlite` file) to a temp path, with that path shown, unless the user says it is not needed.
+This is a destructive operation on a real database, so a clear migration name or a "just do it" does not replace the confirmation. Offer two paths:
+- **A, reset and replay** (recommended when the dev data can be thrown away): wipe the database, re-apply the migrations before the target, seed.
+- **B, reverse SQL** (keeps the data): undo only this migration.
+
+Show the migration (name or version, file path), the target (database name, container, host), the tracking row, the exact commands or SQL, and the backup folder `~/.vrollback/<db>-<YYYYMMDD-HHMMSS>/`. Path B: if the migration has `INSERT`/`UPDATE`/`DELETE` on existing rows, say the data is not restored and require a second confirmation.
 
 Ask the user to type the exact database name. This catches a host that passes the local check but is the wrong database. If the database or role name contains `prod`, `live` or `production`, flag it and do not proceed silently. Wait for the answer before Step 4. Write this confirmation by `_vskills-shared/plain-writing.md`: say in everyday words what will be lost, then give the command.
 
-## Step 4 — Roll back the schema
+After the confirmation and before any change, back up into that folder (`pg_dump`, `mysqldump`, or a copy of the `.sqlite` file). A failed or empty backup stops the run; skip the backup only if the user says so.
 
-Tool-specific flags change between versions, so check the installed version's docs when a command fails.
-- Prisma has no down command. Generate one with `prisma migrate diff --from-schema prisma/schema.prisma --to-migrations prisma/migrations --script > down.sql`, show `down.sql`, then `prisma db execute --file ./down.sql`. Do not use `prisma migrate resolve --rolled-back`: it only applies to failed migrations and errors with P3012 on an applied one. Prisma's own recommended path (revert the schema and generate a forward migration) keeps history, which contradicts "as if it never ran", so it is not used here.
-- Knex: `knex migrate:down <name>`, not `migrate:rollback`, which reverts the whole last batch.
-- TypeORM: `typeorm migration:revert` reverts only the last executed migration. If the target is not the last, use the manual SQL path.
-- Drizzle and raw SQL have no automatic down. Prefer a tool-generated inverse: if the previous `schema.ts` is in git history, check it out to a temp path and run `drizzle-kit generate` against it. Otherwise read the up file, write the inverse SQL (`DROP TABLE` for `CREATE TABLE`, and so on) and show it before running.
-- On Postgres and SQLite wrap the SQL in `BEGIN; ... COMMIT;` so a failure leaves no half-reverted schema. MySQL DDL is not transactional, so say that and rely on the backup.
+## Step 4 — Path A: reset and replay
+
+1. Move the target migration and every later one into the backup folder. Drizzle before v1: copy `meta/` there first, then remove their entries from `meta/_journal.json` and their snapshots.
+2. Prisma: `prisma migrate reset --force`; if it refuses because an agent is running it, show the user its message and follow their answer. Other tools: drop and recreate the database (SQLite: delete the file), then run the tool's migrate command.
+3. Seed with the project's seed command (Prisma 7: `prisma db seed`, reset no longer does it).
+4. Move the later migrations back (Drizzle: with their journal entries and snapshots), even if a step failed. They stay pending; apply them only if the user says so.
+
+## Step 5 — Path B: reverse SQL
+
+- Knex: `knex migrate:down <name>`, not `migrate:rollback`, which reverts the whole last batch. TypeORM: `typeorm migration:revert` only when the target is the last one executed. Both remove their own tracking row, so skip the DELETE.
+- Everything else: read the up file, write the inverse SQL (`DROP TABLE` for `CREATE TABLE`, and so on) and show it. No statements in it: stop, because deleting the row would leave history and schema disagreeing. Do not use `prisma migrate resolve --rolled-back`: it only applies to failed migrations.
+- On Postgres and SQLite put the SQL and the DELETE of the tracking row in one `BEGIN; ... COMMIT;`, so both happen or neither. MySQL DDL is not transactional, so say that and delete the row only after the SQL succeeds.
+- Drizzle: `drizzle."__drizzle_migrations"`, match `name` if the column exists, else `created_at` = the entry's `when` in `meta/_journal.json`. Before v1 only entries newer than the newest row are applied, so a removed older migration does not come back by itself.
+- Prisma: `"_prisma_migrations"`, match `migration_name`. TypeORM and raw SQL: the tracking table's name or version column.
 - Run it through `docker exec` into the Step 1 container, or directly for a native database or SQLite.
 
-## Step 5 — Delete the tracking row
-
-After the schema rollback succeeds, SELECT the row, show it to the user, then DELETE it. Never delete blind. Without this the history and the schema disagree and the next `migrate` re-applies the migration.
-- Drizzle (Postgres): `DELETE FROM drizzle."__drizzle_migrations" WHERE hash = '<hash>'`. Before v1 there is no `name` column, so match `hash` or `created_at` from the `meta/_journal.json` entry.
-- Prisma: `DELETE FROM "_prisma_migrations" WHERE migration_name = '<name>'`.
-- Knex removes its own row on `migrate:down`, so a SELECT that finds nothing means skip the DELETE. TypeORM and raw SQL: `DELETE FROM <tracking_table> WHERE <column> = '<value>'`.
-
-Then ask whether to delete the migration file on disk too; if it stays, the next `migrate` run re-applies it.
+Both paths: then ask whether to delete the target migration file or keep it (path A: move it back); if it stays in the migrations folder, the next `migrate` run applies it again. Drizzle before v1: delete the `.sql`, its journal entry and its snapshot together, or `migrate` fails; with later migrations kept, say the snapshot chain needs `drizzle-kit check`.
 
 ## Step 6 — Verify
 
-Run the framework's status command (or a schema query) and a `SELECT` on the tracking table. Report that the schema change is gone and the row is absent, with the output. If a check cannot run, say which.
+Run the framework's status command (or a schema query) and a `SELECT` on the tracking table. Report that the schema change is gone and the row is absent, with the output and the backup folder. If a check cannot run, say which.
 
 Print the final result as described in `_vskills-shared/result-format.md`.
 
-Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7.

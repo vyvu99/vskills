@@ -14,7 +14,7 @@ for file in "$@"; do
   # URL/host/endpoint vars with empty default
   grep -nE "[A-Z_]*(URL|HOST|ENDPOINT|BASE|ORIGIN|DOMAIN)[A-Z_]*.*z\.string\(\)(\.optional\(\))?\.default\s*\('" "$file" 2>/dev/null \
     | grep -E "\.default\s*\(''\)" \
-    | grep -vE "^\s*//" \
+    | grep -vE "^[0-9]+:\s*//" \
     | while IFS= read -r hit; do
         printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
       done

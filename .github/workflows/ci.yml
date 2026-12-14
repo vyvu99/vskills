@@ -18,5 +18,9 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/check-skills.js
+      - run: ./scripts/test-check-skills.sh
       - run: ./scripts/test-install.sh
+      - run: ./scripts/test-run-evals.sh
+      - run: ./scripts/lint-rules/tests/run.sh
+      - run: ./scripts/job-queue/check-jobq
       - run: node --test web/server.test.mjs

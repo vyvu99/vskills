@@ -26,4 +26,23 @@ rm -rf "$REPO/skills/vci" "$REPO/skills/vrollback"
 install
 [[ -f "$SKILLS/vci/notes.txt" && ! -L "$SKILLS/vci/SKILL.md" ]] || fail "orphan with user file handled wrongly"
 [[ ! -e "$SKILLS/vrollback" ]] || fail "empty orphan not removed"
+# Your own symlinks (e.g. into dotfiles) are moved aside, never deleted.
+mkdir -p "$SKILLS/vplan" "$HOME/dotfiles"; echo mine >"$HOME/dotfiles/vplan.md"
+ln -sf "$HOME/dotfiles/vplan.md" "$SKILLS/vplan/SKILL.md"
+# Per-skill folders and helper files of any kind are linked; SKILL*.md is not copied through.
+mkdir -p "$REPO/skills/vplan/scripts" "$REPO/skills/vplan/hooks"; echo x >"$REPO/skills/vplan/check-plan"; chmod +x "$REPO/skills/vplan/check-plan"
+install
+[[ "$(cat "$SKILLS"/vplan/SKILL.md.bak.*)" == mine ]] || fail "foreign symlink not backed up"
+[[ -x "$SKILLS/vplan/check-plan" && -L "$SKILLS/vplan/scripts" && -L "$SKILLS/vplan/hooks" ]] || fail "skill helpers not linked"
+[[ ! -e "$SKILLS/vplan/SKILL.vi.md" ]] || fail "SKILL.vi.md must not be linked"
+grep -q 'skills OK' "$TMP/log" || fail "health check summary missing"
+rm "$REPO/skills/vplan/check-plan"; install
+[[ ! -L "$SKILLS/vplan/check-plan" ]] || fail "link to a removed helper not cleaned"
+"$REPO/install.sh" --target= >"$TMP/out" 2>&1 && fail "empty --target must fail"
+grep -q 'is empty' "$TMP/out" || fail "empty --target gives no usage message"
+# jobq rules are part of the starter only together with --with-scripts.
+export HOME="$TMP/h2"; mkdir -p "$HOME"; install --with-rules
+grep -q 'jobq' "$HOME/.claude/CLAUDE.md" && fail "jobq rules installed without --with-scripts"
+export HOME="$TMP/h3"; mkdir -p "$HOME"; install --with-rules --with-scripts
+grep -q 'jobq run' "$HOME/.claude/CLAUDE.md" || fail "jobq rules missing with --with-scripts"
 echo "PASS test-install"

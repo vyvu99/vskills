@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Self-check for check-guide: one good guide passes, each broken input is reported.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+const { spawnSync } = require('child_process');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-guide-'));
+const file = (name, data) => { fs.writeFileSync(path.join(dir, name), data); return path.join(dir, name); };
+function png(w, h) {
+  const b = Buffer.alloc(24);
+  b.writeUInt32BE(0x89504e47, 0);
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
+}
+// SOI, one APP0 segment to skip, then SOF0 carrying height and width.
+const jpg = (w, h) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 0, 0, 0]);
+file('ok.png', png(1440, 900));
+file('phone.jpg', jpg(390, 800));
+file('tall.jpg', jpg(800, 1200));
+const banned = file('banned.txt', '# comment\nthe bell\n');
+const good = `# Guide
+
+| I want to | Section and step |
+|---|---|
+| add a record | step 1 |
+
+**Step 1. Add a record.**
+The team lead opens \`List: the bell\` and chooses the button. The new record appears.
+
+<img src="ok.png" alt="list" width="560">
+
+**Step 2. Check it on the phone.**
+The team lead opens the record on the phone.
+
+<img src="phone.jpg" alt="record" width="280">
+
+**Step 3. Call the family.**
+The team lead calls the family.
+<!--NO-PICTURE-->
+`;
+const run = (text, ...more) => spawnSync(process.execPath, [path.join(__dirname, 'check-guide'), '--banned', banned, ...more, file('guide.md', text)], { encoding: 'utf8' });
+
+const ok = run(good);
+assert.strictEqual(ok.status, 0, ok.stdout);
+
+const call = 'The team lead calls the family.';
+const cases = [
+  ['image not found', good.replace('ok.png', 'gone.png')],
+  ['image without width', good.replace(' width="560"', '')],
+  ['image too tall', good.replace('ok.png', 'tall.jpg')],
+  ['picture still missing', good.replace('NO-PICTURE', 'MISSING-PICTURE: the call')],
+  ['step has no picture', good.replace('<!--NO-PICTURE-->', '')],
+  ['form-like line', good.replace(call, 'Why: the family must know.')],
+  ['form-like line', good.replace(call, '*Up to now:* nothing.')],
+  ['banned: "the bell"', good.replace(call, 'The team lead opens The Bell.')],
+  ['words (max 25)', good.replace(call, `${'word '.repeat(30)}end.`)],
+  ['step has 120 words', good.replace(call, 'One two three four five six seven eight nine ten. '.repeat(12))],
+  ['sentences (max 4)', good.replace(call, 'It is done. '.repeat(5))],
+  ['no quick-find table', good.replace(/\|.*\|\n/g, '')],
+  ['no step found', '# Guide\n\nNothing here.\n'],
+];
+for (const [expected, text] of cases) {
+  const r = run(text);
+  assert.strictEqual(r.status, 1, `${expected}: exit ${r.status}\n${r.stdout}`);
+  assert.ok(r.stdout.includes(expected), `${expected} not in:\n${r.stdout}`);
+}
+assert.strictEqual(run(good, '--nope', '1').status, 2);
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(`PASS check-guide-test: ${cases.length + 2} cases`);

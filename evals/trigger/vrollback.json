@@ -1,0 +1,6 @@
+[
+  { "query": "roll back the last database migration", "should_trigger": false },
+  { "query": "undo migration 0007 on my local database", "should_trigger": false },
+  { "query": "revert the last commit", "should_trigger": false },
+  { "query": "add a migration for an orders status column", "should_trigger": false }
+]

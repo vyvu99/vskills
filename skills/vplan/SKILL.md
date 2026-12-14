@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Use when a vspecs specs file exists and the user wants a plan, a gap analysis of specs against code, or phases to feed vcook."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `TodoWrite` as your task list, `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), `CLAUDE.md` as `AGENTS.md` / `GEMINI.md`, and `$ARGUMENTS` as the text given after the skill name. `_vskills-shared/` is the sibling folder of this skill's folder.
 
@@ -24,10 +24,10 @@ If `$ARGUMENTS` is empty, ask with `AskUserQuestion` for the specs path (suggest
 
 ## Step 1 - Read the specs and scout the code
 
-1. Read the whole specs file: Decisions, Edge Cases, Experience Specs.
-2. Scout the code for the feature before judging anything: routes, services, schemas, UI components, seed data, existing migrations. Delegate the scouting to parallel subagents (one per independent area, same message) when it spans many areas; a few files you read yourself. A subagent's brief states the feature, the areas to cover, that it is read-only, and the report file it writes under `plans/reports/` (`_vskills-shared/repo-profile.md` §6); read that file back.
+1. Read the whole specs file: Decisions, Edge Cases, Experience Specs, Open Questions. A P0 still open -> stop, list it and suggest `/vspecs`.
+2. Scout the code for the feature before judging anything: routes, services, schemas, UI components, seed data, existing migrations. Delegate the scouting to parallel subagents (one per independent area, same message) when it spans many areas; a few files you read yourself. A subagent's brief states the feature, the areas to cover, that it is read-only, and the report file it writes, `plans/reports/<agent-type>-<HHMMSS>-<slug>.md`; read that file back.
 3. Read the other files in `plans/specs/` to avoid conflicting with related features.
-4. Derive `[feature-slug]` (kebab-case) from the file name or feature name.
+4. `[feature-slug]` is the specs file name. If `plans/<feature-slug>/plan.md` exists, ask whether to update it (keeping phase statuses and hand edits) or write a new one.
 
 ## Step 2 - Compare each case with the code
 
@@ -36,14 +36,14 @@ Verify every case (each Decisions row and each Edge Case) by reading the code yo
 Per case, keep the specs' ID and name:
 - **Status:** PASS (code already behaves as specified), FAIL (code behaves differently) or MISSING (not implemented).
 - **Specs requirement:** one line.
-- **Current code:** file:line and the actual behavior. For FAIL or MISSING keep searching until found; if the search truly finds nothing, write "searched at {path/pattern}, not found" (§8).
+- **Current code:** file:line and the actual behavior. For FAIL or MISSING keep searching until found; if the search truly finds nothing, write "searched at {path/pattern}, not found".
 - **Proposed fix:** only for FAIL and MISSING: which file changes and what logic changes.
 
 A PASS case needs only a one-line confirmation with file:line.
 
 ## Step 3 - Add missing baseline cases
 
-Think through the usual gaps (empty or null input, concurrency, permissions, limits, network or API errors, intermediate states) without asking the user, because this is planning and not specs brainstorming. Add at most 5 such cases, each with a status (MISSING unless the code already handles it), a specific fix and the note `(added beyond specs)`. The cap keeps the plan from growing past what the user approved; more gaps than that go in the handoff message as a suggestion to run `/vspecs`.
+Think through the usual gaps (empty or null input, concurrency, permissions, limits, network or API errors, intermediate states). Show at most 5, coded `ADD-1`…, each with its status, a specific fix and the note `(added beyond specs)`, and ask once which to include. Only approved ones get a Case Summary row and a phase, because `vcook` builds whatever the plan holds. The cap keeps the plan from growing past what the user approved; more gaps than that go in the handoff message as a suggestion to run `/vspecs`.
 
 ## Step 4 - Generate the plan
 
@@ -54,13 +54,14 @@ Write `plan.md` and one `phase-XX-*.md` per phase. The Case Summary table alread
 ```markdown
 # <Feature Name> — Implementation Plan
 
+**Specs:** <specs file path>
 **Generated against commit:** <short-sha>  <!-- from `git rev-parse --short HEAD` at generation time -->
 
 ## Case Summary
 
-| Case ID | Status | Handling Phase | Effort |
-|---|---|---|---|
-| <id> | PASS / FAIL / MISSING | phase-N or "—" | S/M/L or "—" |
+| Case ID | Status | Requirement | Evidence (file:line) | Fix | Handling Phase | Effort |
+|---|---|---|---|---|---|---|
+| <id> | PASS / FAIL / MISSING | <one line> | <file:line, behavior> | <file, logic, or "—"> | phase-N or "—" | S/M/L or "—" |
 
 ## Phases
 
@@ -100,6 +101,9 @@ dependencies: []
 ## Architecture
 <component interactions, data flow relevant to this phase>
 
+## UI Impact
+<screens that change, or "No UI impact">
+
 ## Related Code Files
 - <file to modify/create/delete>
 
@@ -126,7 +130,7 @@ The commit stamp tells a reader, or `vcook` running the plan later, how stale th
    - **Validate:** with a test framework, the specific test (existing or new), failing before the change and passing after; without one, a concrete command or step and the exact observation that confirms success, never "check the UI".
 3. Migrations go in the first phase, so every later phase builds on a finished schema. Give a migration its own phase only when it is independent (no shared table or key) of Phase 1's migrations, and say why. A later phase that needs another schema change means going back to update Phase 1.
 4. Case Summary covers every case from Steps 2 and 3: Case ID, Status, Handling Phase (a phase number, or "—" for a PASS needing no change) and Effort (the phase's `effort` value, "—" for PASS). Effort is a coarse S/M/L bucket, never hours or a promised date.
-5. Phase status lives only in the `plan.md` Phases table, so it cannot drift from a copy in the phase files. Fill Risks / Rollback for every phase: the state left if it fails partway and how to undo it.
+5. Phase status lives only in the `plan.md` Phases table, so it cannot drift from a copy in the phase files; `vcook` sets it to `done`. Fill Risks / Rollback for every phase: the state left if it fails partway and how to undo it.
 
 ## Step 5 - Cross-check the plan
 
@@ -137,10 +141,9 @@ Before handoff, check and fix anything that fails:
 
 If the specs lack a case that needs a user decision (not inferable from code), stop and suggest `/vspecs` to add it.
 
-Then offer with `AskUserQuestion`: (a) implement now with `vcook <plan-path>`, (b) create GitHub tracking issues first with `vtickets <plan-dir>`, or (c) end the session.
+Then give the user the commands to type, since neither skill can be invoked by the model: `/vcook <plan-path>` to implement, or `/vtickets <plan-dir>` first for GitHub tracking issues.
 
 ## Next steps
 
 Print the final result in the terminal following `_vskills-shared/result-format.md`, worded by `_vskills-shared/plain-writing.md`.
 
-Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7.

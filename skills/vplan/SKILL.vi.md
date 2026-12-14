@@ -6,7 +6,7 @@ user-invocable: true
 when_to_use: "Dùng khi đã có file specs của vspecs và user muốn có plan, phân tích khoảng cách giữa specs và code, hoặc các phase để đưa cho vcook."
 metadata:
   author: vyvu
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 > **CLI khác:** tên công cụ ở đây là của Claude Code. Đọc `AskUserQuestion` là "hỏi thẳng người dùng", `TodoWrite` là danh sách việc của CLI bạn, `Skill tool` là nạp một skill khác đã cài, `subagent` là tính năng giao việc của CLI (hoặc tự làm), `CLAUDE.md` là `AGENTS.md` / `GEMINI.md`, `$ARGUMENTS` là chữ người dùng gõ sau tên skill. `_vskills-shared/` là thư mục nằm cạnh thư mục skill này.
 
@@ -24,10 +24,10 @@ Nếu `$ARGUMENTS` rỗng, hỏi bằng `AskUserQuestion` đường dẫn specs 
 
 ## Bước 1 - Đọc specs và scout code
 
-1. Đọc toàn bộ file specs: Decisions, Edge Cases, Experience Specs.
-2. Scout code của feature trước khi kết luận bất cứ điều gì: routes, services, schemas, UI components, seed data, migration hiện có. Chỉ delegate scout cho subagent khi nó trải trên nhiều vùng; vài file thì tự đọc. Brief cho subagent nêu feature, các vùng cần phủ, việc subagent chỉ được đọc, và file báo cáo nó ghi dưới `plans/reports/` (`_vskills-shared/repo-profile.md` §6); đọc lại file đó.
+1. Đọc toàn bộ file specs: Decisions, Edge Cases, Experience Specs, Open Questions. Còn câu P0 chưa chốt -> dừng, liệt kê và gợi ý `/vspecs`.
+2. Scout code của feature trước khi kết luận bất cứ điều gì: routes, services, schemas, UI components, seed data, migration hiện có. Chỉ delegate scout cho subagent khi nó trải trên nhiều vùng; vài file thì tự đọc. Brief cho subagent nêu feature, các vùng cần phủ, việc subagent chỉ được đọc, và file báo cáo nó ghi, `plans/reports/<agent-type>-<HHMMSS>-<slug>.md`; đọc lại file đó.
 3. Đọc các file khác trong `plans/specs/` để không xung đột với feature liên quan.
-4. Suy ra `[feature-slug]` (kebab-case) từ tên file hoặc tên feature.
+4. `[feature-slug]` là tên file specs. Nếu `plans/<feature-slug>/plan.md` đã có, hỏi nên cập nhật (giữ status phase và phần sửa tay) hay viết mới.
 
 ## Bước 2 - So sánh từng case với code
 
@@ -36,14 +36,14 @@ Tự verify mọi case (mỗi dòng Decisions và mỗi Edge Case) bằng cách 
 Với mỗi case, giữ nguyên ID và tên trong specs:
 - **Status:** PASS (code đã hành xử đúng specs), FAIL (code hành xử khác) hoặc MISSING (chưa implement).
 - **Specs requirement:** một dòng.
-- **Current code:** file:line và hành vi thực tế. Với FAIL hoặc MISSING hãy tìm đến khi thấy; nếu tìm thật sự không có thì ghi "searched at {path/pattern}, not found" (§8).
+- **Current code:** file:line và hành vi thực tế. Với FAIL hoặc MISSING hãy tìm đến khi thấy; nếu tìm thật sự không có thì ghi "searched at {path/pattern}, not found".
 - **Proposed fix:** chỉ cho FAIL và MISSING: file nào đổi và logic nào đổi.
 
 Case PASS chỉ cần xác nhận một dòng kèm file:line.
 
 ## Bước 3 - Bổ sung case baseline còn thiếu
 
-Nghĩ qua các khoảng trống thường gặp (input rỗng hoặc null, đồng thời, phân quyền, giới hạn, lỗi mạng hoặc API, trạng thái trung gian) mà không hỏi user, vì đây là lập plan chứ không phải brainstorm specs. Thêm tối đa 5 case như vậy, mỗi case có status (MISSING trừ khi code đã xử lý), một fix cụ thể và ghi chú `(added beyond specs)`. Giới hạn này giữ plan không phình vượt quá những gì user đã duyệt; nếu còn nhiều khoảng trống hơn thì ghi vào tin nhắn handoff kèm gợi ý chạy `/vspecs`.
+Nghĩ qua các khoảng trống thường gặp (input rỗng hoặc null, đồng thời, phân quyền, giới hạn, lỗi mạng hoặc API, trạng thái trung gian). Đưa ra tối đa 5 case, mã `ADD-1`…, mỗi case có status, một fix cụ thể và ghi chú `(added beyond specs)`, rồi hỏi một lần nên đưa case nào vào. Chỉ case được duyệt mới có dòng trong Case Summary và có phase, vì `vcook` sẽ code mọi thứ plan chứa. Giới hạn này giữ plan không phình vượt quá những gì user đã duyệt; nếu còn nhiều khoảng trống hơn thì ghi vào tin nhắn handoff kèm gợi ý chạy `/vspecs`.
 
 ## Bước 4 - Sinh plan
 
@@ -54,13 +54,14 @@ Viết `plan.md` và một `phase-XX-*.md` cho mỗi phase. Bảng Case Summary 
 ```markdown
 # <Feature Name> — Implementation Plan
 
+**Specs:** <specs file path>
 **Generated against commit:** <short-sha>  <!-- from `git rev-parse --short HEAD` at generation time -->
 
 ## Case Summary
 
-| Case ID | Status | Handling Phase | Effort |
-|---|---|---|---|
-| <id> | PASS / FAIL / MISSING | phase-N or "—" | S/M/L or "—" |
+| Case ID | Status | Requirement | Evidence (file:line) | Fix | Handling Phase | Effort |
+|---|---|---|---|---|---|---|
+| <id> | PASS / FAIL / MISSING | <one line> | <file:line, behavior> | <file, logic, or "—"> | phase-N or "—" | S/M/L or "—" |
 
 ## Phases
 
@@ -100,6 +101,9 @@ dependencies: []
 ## Architecture
 <component interactions, data flow relevant to this phase>
 
+## UI Impact
+<screens that change, or "No UI impact">
+
 ## Related Code Files
 - <file to modify/create/delete>
 
@@ -126,7 +130,7 @@ Commit được ghi vào đầu plan để người đọc, hoặc `vcook` khi c
    - **Validate:** có test framework thì nêu test cụ thể (có sẵn hoặc mới), phải fail trước khi đổi và pass sau. Không có thì nêu lệnh hoặc bước cụ thể, kèm điều chính xác phải thấy để biết đã thành công; không viết "check the UI".
 3. Migration nằm ở phase đầu, để mọi phase sau xây trên schema đã hoàn chỉnh. Chỉ tách migration thành phase riêng khi nó độc lập (không chung table hay key) với migration của Phase 1, và nói rõ lý do. Phase sau cần thêm thay đổi schema thì quay lại sửa Phase 1.
 4. Case Summary bao mọi case từ Bước 2 và 3: Case ID, Status, Handling Phase (số phase, hoặc "—" cho PASS không cần đổi) và Effort (giá trị `effort` của phase đó, "—" cho PASS). Effort là bucket S/M/L thô, không bao giờ là số giờ hay ngày hứa hẹn.
-5. Status của phase chỉ nằm trong bảng Phases của `plan.md`, nên không thể lệch với bản sao trong phase file. Điền Risks / Rollback cho mọi phase: trạng thái để lại nếu fail giữa chừng và cách hoàn tác.
+5. Status của phase chỉ nằm trong bảng Phases của `plan.md`, nên không thể lệch với bản sao trong phase file; `vcook` đổi nó thành `done`. Điền Risks / Rollback cho mọi phase: trạng thái để lại nếu fail giữa chừng và cách hoàn tác.
 
 ## Bước 5 - Cross-check plan
 
@@ -137,10 +141,9 @@ Trước khi handoff, kiểm tra và sửa mọi chỗ fail:
 
 Nếu specs thiếu một case cần user quyết (không suy ra được từ code) thì dừng và gợi ý `/vspecs` để bổ sung.
 
-Sau đó đề xuất bằng `AskUserQuestion`: (a) implement ngay bằng `vcook <plan-path>`, (b) tạo GitHub tracking issue trước bằng `vtickets <plan-dir>`, hoặc (c) kết thúc session.
+Sau đó đưa cho user lệnh để tự gõ, vì model không gọi được hai skill này: `/vcook <plan-path>` để implement, hoặc `/vtickets <plan-dir>` trước để tạo GitHub tracking issue.
 
 ## Next steps
 
 In kết quả cuối ra terminal theo `_vskills-shared/result-format.md`, câu chữ theo `_vskills-shared/plain-writing.md`.
 
-Theo quy ước Next Steps trong `_vskills-shared/repo-profile.md` §7.

@@ -1,0 +1,3 @@
+useQuery({
+  queryKey: ['users'],
+})

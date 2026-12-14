@@ -1,6 +1,16 @@
-# Chế độ sáng tạo (`--creative`)
+# Chế độ sáng tạo (`--creative`) và showpiece bar
 
-Dành cho UI cần cảm giác như một khung hình trong video điện ảnh do AI tạo (trình tạo video AI và tương tự): chuyển động máy quay, chiều sâu, ánh sáng, chuyển cảnh biến hình, chữ chuyển động. Đây là lớp tùy chọn đặt trên quy trình vdesign bình thường. Nó nới giới hạn của chuyển động và hiệu ứng, không hạ sàn chất lượng.
+Dành cho UI cần cảm giác như một khung hình trong video điện ảnh do AI tạo (trình tạo video AI và tương tự): chuyển động máy quay, chiều sâu, ánh sáng, chuyển cảnh biến hình, chữ chuyển động. Đây là lớp tùy chọn đặt trên quy trình vdesign bình thường. Nó nới giới hạn của chuyển động và hiệu ứng, không nới accessibility hay các hard rule.
+
+## Cổng khái niệm
+
+Cho `--creative` và showpiece bar. Sau research, trước Design Brief, và bắt buộc: chưa có code khi file brief chưa đủ các mục này, nếu không kết quả là một đống hiệu ứng.
+1. `## Concept`: các bước ở "Khái niệm trước". Mọi tham chiếu và mọi đáp án phổ biến bị loại đến từ research của lần này.
+2. `## Shot list`: 3-5 cảnh. Showpiece bar không dùng hiệu ứng viết cảnh hero và các khoảnh khắc phụ theo cùng cách.
+3. Chỉ showpiece bar: đưa khái niệm và 3 hướng trong một `AskUserQuestion` (chọn, chỉnh hoặc tự đưa ý). Khái niệm có thể thuộc chữ, biên tập hoặc vật chất; không bắt buộc có hiệu ứng.
+4. `--creative` cố định độ táo bạo Experimental và motion Expressive; showpiece bar chỉ cố định độ táo bạo.
+
+Bảng và bộ hiệu ứng bên dưới dành cho `--creative`.
 
 ## Khác gì so với chạy thường
 
@@ -9,8 +19,7 @@ Dành cho UI cần cảm giác như một khung hình trong video điện ảnh 
 | Độ táo bạo theo research và người dùng thật | Độ táo bạo cố định *Experimental*; quyết định motion là *Expressive* |
 | Một signature element, phần còn lại tiết chế | Một **hero sequence** (cảnh mở đầu) cộng tối đa hai khoảnh khắc phụ; phần còn lại giữ yên để hiệu ứng nổi bật |
 | Chỉ animate `transform` và `opacity` | Thêm `filter`, `clip-path`, `mask`, SVG filter, `mix-blend-mode`, canvas và shader, nhưng chỉ trong ngân sách bên dưới |
-| Các thư viện animation và cuộn mượt phổ biến cùng scroll-driven animation gốc dùng được; công cụ nặng hơn phải hỏi | Cùng danh sách được duyệt sẵn. WebGL / 3D engine / shader tự viết / công cụ trả phí: hỏi một lần cho cả bộ |
-| Aspect research theo cỡ target | Thêm aspect `cinematic` (xem SKILL.md Phase 1) |
+| Aspect research theo cỡ target | Thêm subagent research `cinematic` (SKILL.md Phase 1) |
 
 ## Khái niệm trước (cách một designer chuyên nghiệp bắt đầu)
 
@@ -39,13 +48,13 @@ Nguyên tắc: cảnh hero được kéo tới 1.2s và không bao giờ chặn 
 | Orbit / parallax chiều sâu | Các lớp có `translateZ` khác nhau; `rotateX/Y` theo con trỏ, chỉ khi `(pointer: fine)` | Thấp |
 | Speed ramp | Chậm, nhanh, chậm trong một timeline: keyframe có đoạn giữa dốc hoặc ease tùy chỉnh | Thấp |
 | Match cut / biến hình | Phần tử dùng chung giữa các route với `view-transition-name`, hoặc FLIP | Thấp-vừa |
-| Chất lỏng / tan chảy / dịch chuyển | SVG `feTurbulence` + `feDisplacementMap` trên một ảnh có giới hạn, animate seed hoặc scale | Vừa. Shader WebGL đẹp hơn nhưng cần duyệt |
+| Chất lỏng / tan chảy / dịch chuyển | SVG `feTurbulence` + `feDisplacementMap` trên một ảnh có giới hạn, animate seed hoặc scale | Vừa. Shader WebGL đẹp hơn |
 | Tách kênh RGB / chromatic aberration | Ba bản chữ hoặc ảnh lệch nhau màu đỏ, xanh lá, xanh dương với `mix-blend-mode: screen`, animate độ lệch khi hover hoặc chuyển cảnh | Thấp |
 | Light leak, bloom, glow | Lớp phủ radial-gradient với `mix-blend-mode: screen` hoặc `plus-lighter`, animate `opacity` và `transform` | Thấp |
 | Độ sâu trường ảnh / rack focus | `filter: blur()` trên các lớp nền, animate bán kính; tối đa 24px trên một lớp lớn | Vừa. Blur trên vùng lớn rất tốn |
 | Mask reveal / wipe | `clip-path` inset hoặc circle, hoặc CSS mask, theo từng từ hoặc từng khối | Thấp |
 | Chữ chuyển động | Tách chữ theo từ hoặc ký tự; stagger transform và opacity; giữ cả câu đọc được với công nghệ hỗ trợ (bản ẩn về mặt hình ảnh hoặc `aria-label`) | Thấp |
-| Hạt, khói, grain | Canvas 2D với số lượng có giới hạn, hoặc một grain SVG `feTurbulence` tĩnh dưới 10% opacity | Vừa. WebGL cần duyệt |
+| Hạt, khói, grain | Canvas 2D với số lượng có giới hạn, hoặc một grain SVG `feTurbulence` tĩnh dưới 10% opacity | Vừa |
 | Clip nền dựng sẵn | Tạo clip điện ảnh bằng công cụ video, nhúng dạng tắt tiếng, lặp, `playsinline`, có `poster`; UI dựng phía trên | Dung lượng: đặt ngân sách, không `preload` trên mobile |
 
 ## Ngân sách (thế nào là quá tay)
@@ -63,4 +72,12 @@ Nguyên tắc: cảnh hero được kéo tới 1.2s và không bao giờ chặn 
 - Chữ nằm trên vùng chuyển động hoặc phát sáng vẫn đủ tương phản; kiểm tra khung hình tệ nhất, không phải khung đầu.
 - Không nhấp nháy quá 3 lần mỗi giây.
 - Nếu WebGL hoặc clip tải lỗi, trang rơi về bố cục tĩnh.
+- Mọi dependency mới gộp vào một câu hỏi sau audit.
 - Cổng anti-slop thường vẫn áp dụng, cộng thêm: hiệu ứng không có việc trong shot list thì bỏ, và không dùng lại cùng một hiệu ứng cho mọi section.
+
+## Verify (thêm vào Phase 4)
+
+- Bằng script Playwright: chụp dưới `reducedMotion: 'reduce'` (nội dung vẫn đủ), chụp đầu, giữa, cuối mỗi cảnh, và lấy mẫu `requestAnimationFrame` trong hero sequence có hãm CPU cho mốc điện thoại. Tool không giả lập được, hoặc tab chạy nền: báo "chưa kiểm giảm chuyển động" hoặc "chưa đo hiệu năng".
+- Mỗi hiệu ứng khớp một cảnh, câu khái niệm không nhắc hiệu ứng, không chọn đáp án nào trong 5 đáp án phổ biến.
+- Đưa subagent phản biện `## Concept` và `## Shot list`; nó đánh trượt hiệu ứng không có cảnh và hướng trùng đáp án phổ biến.
+- Trong báo cáo thêm số cảnh.

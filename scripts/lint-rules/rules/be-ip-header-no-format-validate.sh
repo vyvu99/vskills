@@ -17,7 +17,7 @@ for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
   grep -nE "x-forwarded-for" "$file" 2>/dev/null \
-    | grep -v '\.test\(\|isValidIp\|regex' \
+    | grep -vE '\.test\(|isValidIp|regex' \
     | while IFS= read -r hit; do
         printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
       done

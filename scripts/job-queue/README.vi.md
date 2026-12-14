@@ -7,7 +7,8 @@ Hàng đợi cho các lệnh nặng (test, typecheck, build, e2e, xử lý ảnh
 | Thành phần | Việc làm |
 |---|---|
 | `jobq` | Xếp hàng, giới hạn CPU/RAM/số lệnh, timeout, đo mức nặng, ghi dữ liệu cho trang web |
-| `jobq-guard` | Hook của Claude Code, chặn lệnh nặng chạy thẳng không qua `jobq` |
+| `jobq-guard` | Hook của Claude Code, nhắc Claude đưa lệnh nặng vào hàng đợi, không bao giờ chặn |
+| `jobq-stop-guard` | Hook tùy chọn, giữ Claude làm tiếp khi còn job nền đang chạy |
 | `template.sh` + `lint-script` | Khuôn chung cho mọi script test/check và bộ kiểm tra khuôn |
 | `stepper` | Chạy script nặng theo từng bước, lỗi thì dừng và chạy lại tiếp từ bước lỗi |
 | `dashboard.html` | Trang tĩnh theo dõi hàng đợi, mở bằng `jobq web` |
@@ -80,21 +81,22 @@ Trang vừa một màn hình, không phải cuộn. Các ô có tiêu đề nằ
 
 ## Hook `jobq-guard`
 
-Chặn lệnh nặng khi không đi qua `jobq run`, kể cả dạng bọc: `time`, `VAR=1`, `npx`, `pnpm -r exec`, `bash -c "..."`, lệnh nối `a && b`.
+Chỉ nhắc, không chặn. Khi một lệnh có vẻ nặng mà không đi qua `jobq run`, hook thêm một dòng nhắc vào ngữ cảnh của Claude (`additionalContext`) rồi vẫn để lệnh chạy. Hook luôn thoát mã 0: việc giới hạn tải là của `jobq`, nên lọt một lệnh thì máy chậm, còn chặn nhầm thì agent bị kẹt.
 
-- **Script của gói:** `pnpm|npm|yarn|bun` với `test`, `check`, `typecheck`, `build`, `lint`, `format`, `e2e`, `verify`, `generate`, `sdk:generate`, `test:*`, `build:*`...
-- **Công cụ JS/TS:** `tsc`, `vitest`, `jest`, `playwright`, `cypress`, `eslint`, `prettier`, `turbo`, `nx`, `webpack`, `esbuild`, `next|ng|astro|nuxt build`, `wrangler deploy`...
-- **Ngôn ngữ khác:** `cargo`, `go`, `pytest`, `mvn`, `gradle`, `dotnet`, `swift`, `flutter`, `pod install`, `xcodebuild`.
-- **Hệ thống và media:** `make`, `just test`, `docker build`, `ffmpeg`, `magick`, `sips`, `lighthouse`, `k6`.
-- **Script tự viết:** tên `check-*`, `test-*`, `e2e-*`, `bench-*` gọi bằng interpreter hoặc đường dẫn.
+- **Lệnh nặng:** script trong package (`test`, `check`, `typecheck`, `build`, `lint`, `e2e`, `verify`), công cụ JS/TS (`tsc`, `vitest`, `jest`, `playwright`, `eslint`, `turbo`, `next build`...), `cargo`, `go`, `pytest`, `gradle`, `docker build`, `ffmpeg`, `check-*.sh`... Hook nhìn xuyên qua `timeout`, `nohup`, `npx`, `pnpm -C dir` và đường dẫn đầy đủ. Danh sách nằm trong hàm `heavy()` của hook.
+- **Các lời nhắc khác:** chạy `jobq` ở chế độ nền (`JOBQ_FG=1` để tắt nhắc), mỗi `jobq run` một lệnh nặng, `turbo` cần `--filter`, và đừng coi `jobq status` là lý do ngừng đẩy lệnh. `JOBQ_WHOLE=1` tắt các lời nhắc chia lô.
 
-**Tự chia lô:** `jobq run -- vitest run` (cũng `jest`, `playwright`, có thể đứng sau `npx`/`pnpm exec`) mà không có cờ chia/lọc/grep và không chọn tệp thì `jobq` tự chia thành `NCPU/2` lô (2-6), mỗi lô là một lần `jobq run -- ... --shard=i/N`; output gộp theo lô, mã thoát là mã lớn nhất. Muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh. `turbo` thiếu `--filter`/`--affected` vẫn bị hook chặn kèm lời nhắc chia lô. Lệnh bọc trong script npm (`pnpm test`) giấu runner nên không tự chia cũng không bị chặn.
+**Tự chia lô** là việc của `jobq`: `jobq run -- vitest run` (cũng `jest`, `playwright`, có thể đứng sau `npx`/`pnpm exec`) mà không có cờ chia/lọc/grep và không chọn tệp thì được chia thành `NCPU/2` lô (2-6); output gộp theo lô, mã thoát là mã lớn nhất. Muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
 
-**Mỗi lệnh một lần `jobq run`:** nối 2+ lệnh nặng bằng `;` hoặc `&&` trong một lần `jobq run -- sh -c "tsc; node test"` cũng bị chặn: hàng đợi chỉ thấy 1 lệnh nên chúng chạy tuần tự và `jobq status` luôn hiện "chạy 1". Đẩy mỗi lệnh một lần `jobq run` chạy nền (phụ thuộc nhau thì dùng `stepper`); thật sự cần nối thì thêm `JOBQ_WHOLE=1`.
+Gỡ hook: xóa mục của nó trong `hooks.PreToolUse`.
 
-Hàng đợi không bao giờ "đầy": Claude cứ đẩy mọi lệnh độc lập vào, `jobq` tự xếp theo tải và RAM; khi Claude xem `jobq status` hoặc `jobq stats`, hook nhắc đừng dựa vào đó để ngừng đẩy lệnh. Lệnh đã có `jobq run` hoặc `stepper` thì bắt buộc chạy nền (`run_in_background: true`), nếu không hook chặn kèm lời nhắc làm việc khác trong lúc chờ; cần kết quả ngay thì thêm `JOBQ_FG=1` trước lệnh. Cho qua: `pnpm install`, `npm ci`, `pnpm dev`, `wrangler dev`, `git`, `echo`, `grep`, `tar`, `rsync` và mọi lệnh đã có `jobq run`. Chữ nằm trong dấu nháy và nội dung heredoc được bỏ qua; nháy lẻ không đóng thì dùng nguyên văn, thà chặn thừa còn hơn để lọt.
+## Hook `jobq-stop-guard`
 
-Thêm lệnh nặng mới: sửa `NAMES`, `SCRIPTS` hoặc `SCRIPTFILES` trong `jobq-guard`, rồi thêm một dòng vào bảng ca thử trong `check-jobq`. Gỡ hook: xoá mục cuối của `hooks.PreToolUse`.
+Khi Claude sắp dừng mà một job `jobq` chạy trong thư mục phiên vẫn chưa xong, hook chặn lần dừng đó một lần và bảo Claude làm nốt các việc không phụ thuộc kết quả. Mỗi job chỉ được nhắc một lần trong phiên. Hook không kiểm gì khác. Thêm vào mảng `hooks.Stop`:
+
+```json
+{ "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-stop-guard", "timeout": 10 }] }
+```
 
 ## Viết script test/check mới
 
@@ -118,7 +120,7 @@ Bước nào lỗi thì dừng tại đó; sửa xong chạy lại cùng lệnh 
 
 ## Lỗi hay gặp
 
-- **Exit `124`:** lệnh quá hạn. `jobq` in "QUÁ HẠN ... hãy CHIA NHỎ lệnh" và ghi dòng đó vào lịch sử, kèm tên lệnh và 20 dòng output cuối để biết lệnh chạy tới đâu. Chia lệnh thành các lô ngắn hơn (`jobq split N -- <file...>` hoặc `--shard=i/N`) rồi đẩy từng lô, đừng tăng `-t`.
+- **Exit `124`:** lệnh quá hạn. `jobq` in "TIMED OUT ... SPLIT IT" và ghi dòng đó vào lịch sử, kèm tên lệnh và 20 dòng output cuối để biết lệnh chạy tới đâu. Chia lệnh thành các lô ngắn hơn (`jobq split N -- <file...>` hoặc `--shard=i/N`) rồi đẩy từng lô, đừng tăng `-t`.
 - **Exit `125`:** `jobq` từ chối chạy vì 3 lần chạy gần nhất của đúng lệnh này trung bình quá nửa hạn thời gian (kể cả các lần bị quá hạn, được ghi vào lịch sử) hoặc RAM tối đa vượt một phần tư RAM máy. Chia lệnh thành lô nhỏ rồi chạy từng lô; thật sự cần chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
 - **Chỉ một lệnh chạy dù giới hạn cao hơn:** máy đang quá tải, thiếu RAM, swap tăng nhanh, hoặc lệnh vừa được nhận còn trong 3 giây chờ khởi động. `jobq status` hiện CPU đang dùng, RAM trống và số lệnh còn nhận thêm được ngay lúc này (tính sống từ CPU, RAM trống và độ nặng của lệnh chờ tiếp theo nên đổi theo máy).
 - **Lệnh con tự sinh nhiều worker:** `jobq` không giới hạn được, vẫn phải truyền `--concurrency=2`, `--maxWorkers=2`, `--workers=2` cho turbo/vitest/jest/playwright.

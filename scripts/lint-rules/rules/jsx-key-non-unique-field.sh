@@ -12,7 +12,7 @@ for file in "$@"; do
   # icon/emoji/color are display-only fields that commonly duplicate → key collision
   # name/label/id/slug are excluded — usually unique identifiers within a list
   grep -nE 'key=\{[a-zA-Z_$][a-zA-Z0-9_$.]*\.(icon|emoji|color)\}' "$file" 2>/dev/null \
-    | grep -vE "^\s*//" \
+    | grep -vE "^[0-9]+:\s*//" \
     | while IFS= read -r hit; do
         printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
       done

@@ -108,11 +108,22 @@ async function serveStaticFile(res, url) {
   }
 }
 
+// The API has no auth and is on a fixed port, so any web page open in the browser can reach it.
+// A foreign Host means DNS rebinding; a foreign Origin means a cross-site request. curl sends no Origin.
+function isLocalRequest(req) {
+  const host = req.headers.host || '';
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return false;
+  const origin = req.headers.origin;
+  return origin === undefined || origin === `http://${host}`;
+}
+
 export function createServer({ stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS } = {}) {
   let pending = null; // { id, template, resolve, timer }
 
   return createHttpServer(async (req, res) => {
     try {
+      if (!isLocalRequest(req)) return sendJson(res, 403, { error: 'forbidden origin or host' });
+
       if (req.method === 'GET' && req.url === '/api/health') {
         return sendJson(res, 200, { service: SERVICE_NAME, ok: true });
       }
@@ -142,6 +153,8 @@ export function createServer({ stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS } = {}) {
 
       if (req.method === 'POST' && req.url === '/api/answer') {
         if (!pending) return sendJson(res, 404, { error: 'no step is pending' });
+        // the id comes from /api/current, so an answer can only come from someone who has seen this step
+        if (req.headers['x-step-id'] !== pending.id) return sendJson(res, 403, { error: 'wrong or missing step id' });
         const answer = await readJsonBody(req);
         clearTimeout(pending.timer);
         pending.resolve({ answer });

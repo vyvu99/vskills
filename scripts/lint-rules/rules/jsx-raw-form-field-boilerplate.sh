@@ -5,7 +5,7 @@ RULE_ID="jsx-raw-form-field-boilerplate"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue
   [[ -f "$file" ]] || continue
-  grep -nE "<FormField\s" "$file" 2>/dev/null | while IFS= read -r hit; do
+  grep -nE "<FormField(\s|$)" "$file" 2>/dev/null | while IFS= read -r hit; do
     line_num="${hit%%:*}"
     context=$(sed -n "${line_num},$((line_num + 8))p" "$file" 2>/dev/null)
     if echo "$context" | grep -qE "<FormControl>"; then

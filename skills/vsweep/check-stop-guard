@@ -1,0 +1,37 @@
+#!/bin/bash
+# Self-check for stop-guard.sh under a throwaway HOME. Usage: check-stop-guard [path/to/stop-guard.sh]
+guard=${1:-"$(cd "$(dirname "$0")" && pwd)/stop-guard.sh"}
+home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
+mkdir -p "$home/.claude"; state="$home/state \"q\".md"; : > "$state"
+ptr="$home/.claude/vsweep-active-s1"; fail=0; n=0
+
+arm() { printf '%s\n%s\n' "$1" "$2" > "$ptr"; }
+json() { printf '{"session_id":"%s","cwd":"/x","stop_hook_active":%s,"last_assistant_message":"%s","background_tasks":[%s]}' "$1" "${2:-false}" "${3:-done}" "$4"; }
+expect() { # <name> <block|allow> <stdin>
+  n=$((n + 1))
+  out=$(printf '%s' "$3" | HOME="$home" bash "$guard"); rc=$?
+  got=allow; case "$out" in *'"decision":"block"'*) got=block ;; esac
+  [ "$rc" = 0 ] && [ "$got" = "$2" ] || { echo "FAIL $1: want $2, got $got rc=$rc"; fail=1; }
+}
+later=$(( $(date +%s) + 600 ))
+
+arm "$state" "$later"
+expect "armed session" block "$(json s1)"
+printf '%s' "$out" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' || { echo "FAIL invalid JSON"; fail=1; }
+expect "other session" allow "$(json s2)"
+expect "second stop" allow "$(json s1 true)"
+expect "agent running" allow "$(json s1 false done '{"id":"a","type":"subagent","status":"running"}')"
+expect "shell running" block "$(json s1 false done '{"id":"b","type":"shell","status":"running"}')"
+expect "quoted keys in message" block "$(json s1 false 'say \"session_id\":\"s2\" \"type\":\"subagent\"')"
+expect "no session id" allow '{}'
+expect "path in session id" allow "$(json ../s1)"
+arm "$home/missing.md" "$later"
+expect "missing state file" allow "$(json s1)"
+arm "$state" 1
+expect "past deadline" allow "$(json s1)"
+[ -f "$ptr" ] && { echo "FAIL expired pointer kept"; fail=1; }
+arm "$state" abc
+expect "bad deadline" allow "$(json s1)"
+
+[ "$fail" = 0 ] && echo "PASS stop-guard: $n cases"
+exit "$fail"

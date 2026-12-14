@@ -1,99 +1,121 @@
 #!/usr/bin/env bash
-# jobq-guard: hook PreToolUse(Bash) chặn lệnh nặng chạy trực tiếp. Usage: gắn vào settings.json, đọc JSON từ stdin
-# Chặn (exit 2) khi lệnh nặng đứng ở đầu câu lệnh mà không đi qua `jobq run`; lệnh khác để qua. Danh sách lệnh nặng sửa ở biến HEAVY bên dưới.
-set -euo pipefail
+# jobq-guard: PreToolUse(Bash) hook that reminds Claude to queue heavy commands. Usage: add to settings.json, reads JSON on stdin
+# Advisory only: it adds context and always exits 0. jobq does the load limiting, so a missed command costs a slow
+# machine while a wrong block would leave the agent stuck. The lists of heavy commands are in heavy() below.
+set -uo pipefail
 input=$(cat)
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
-bg=$(printf '%s' "$input" | jq -r '.tool_input.run_in_background // false')
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
+bg=$(printf '%s' "$input" | jq -r '.tool_input.run_in_background // false' 2>/dev/null)
 [ -n "$cmd" ] || exit 0
+say() { jq -n --arg m "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'; exit 0; }
 
-# Vị trí được coi là "đầu lệnh": đầu chuỗi, sau ; & | (, sau bash -c ', kèm tiền tố time/env/VAR=x/rtk.
-START='(^|[;&|(][[:space:]]*|(bash|sh|zsh)[[:space:]]+-[a-z]*c[[:space:]]+["'"'"'][[:space:]]*)((time|nice|env|rtk|command|exec)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*'
-FLAGS='([[:space:]]+(--filter[= ][^ ]+|-F [^ ]+|-r|--recursive|run|run-script|exec|x|dlx|workspaces|foreach|-A|--all|-p|-t|-w|--workspace[= ][^ ]+|--silent|-s|--))*'
-SCRIPTS='(test|check|check-types|typecheck|type-check|build|lint|format|e2e|coverage|storybook|sdk:generate|verify|validate|compile|bundle|analyze|codegen|generate|typegen|prebuild|export|package|bench|benchmark|knip|spell|(test|build|lint|format|e2e|check|verify|validate|generate|typecheck|ci|bench)[:-][a-zA-Z0-9:_-]+)'
-END='([[:space:]"'"'"';&|)]|$)'
-PKG="(pnpm|npm|yarn|bun)${FLAGS}[[:space:]]+${SCRIPTS}${END}"
-# Công cụ gọi trực tiếp hoặc qua npx/bunx/pnpm exec/dlx...: build, test, lint, kiểm kiểu, xử lý ảnh/video, đo hiệu năng, build app di động, trình chạy tác vụ.
-NAMES='(tsc|vue-tsc|svelte-check|vitest|jest|mocha|ava|karma|nyc|c8|playwright|cypress|detox|maestro|cucumber-js|eslint|prettier|stylelint|biome|knip|depcheck|madge|size-limit|turbo|nx|webpack|rollup|parcel|esbuild|rspack|tsup|storybook|chromatic|lighthouse|lhci|k6|artillery|autocannon|hyperfine|fern|pytest|mypy|pylint|tox|nox|ffmpeg|magick|convert|mogrify|montage|sips|pngquant|optipng|cwebp|gifsicle|xcodebuild|fastlane|ng[[:space:]]+(build|test|lint|e2e)|astro[[:space:]]+(build|check)|nuxt[[:space:]]+(build|generate)|remix[[:space:]]+build|expo[[:space:]]+(export|prebuild)|eas[[:space:]]+build|next[[:space:]]+(build|lint)|vite[[:space:]]+build|wrangler[[:space:]]+(deploy|build)|docker[[:space:]]+(build|compose[[:space:]]+build)|cargo[[:space:]]+(build|test|check|clippy|bench)|go[[:space:]]+(build|test|vet)|swift[[:space:]]+(build|test)|pod[[:space:]]+install|flutter[[:space:]]+(build|test|analyze)|dotnet[[:space:]]+(build|test|publish)|mvn|gradle|\./gradlew|bundle[[:space:]]+exec|rake|phpunit|mix[[:space:]]+(test|compile)|deno[[:space:]]+(test|check|lint|bench|compile)|make|gmake|just[[:space:]]+(test|check|build|lint|ci|e2e|bench|verify)|ninja|cmake|bazel|python3?[[:space:]]+-m[[:space:]]+(pytest|unittest|mypy|pylint|tox))'
-RUNNER="(((npx|bunx|bun x)[[:space:]]+(--[[:space:]]+)?|(pnpm|npm|yarn|bun)${FLAGS}[[:space:]]+))?"
-TOOLS="${RUNNER}${NAMES}${END}"
-# Script test/check tự viết gọi bằng interpreter hoặc đường dẫn: bash scripts/check-x.sh, node test-foo.mjs, ./e2e-run.sh
-SCRIPTFILES='((bash|sh|zsh|node|bun|python3?)[[:space:]]+)?[^ ]*(check|test|e2e|bench)[-_][^ ]*\.(sh|mjs|cjs|js|ts|py)'
-HEAVY="${START}(${PKG}|${TOOLS}|${SCRIPTFILES}${END})"
-
-# Nội dung heredoc (<<EOF ... EOF) là dữ liệu ghi vào tệp/nhập cho lệnh, không phải lệnh được chạy: bỏ đi để khỏi chặn nhầm.
+# Heredoc bodies are data, not commands.
 body=$(printf '%s\n' "$cmd" | awk '
   h != "" { if ($0 == h || $0 ~ "^[[:space:]]*" h "$") h = ""; next }
   match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr($0, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
   { print }')
 
-# Chữ nằm trong dấu nháy (mẫu grep/sed, jq, lời nhắn commit) là dữ liệu, không phải lệnh: thay bằng khoảng trắng.
-# Ngoại lệ: nội dung ngay sau bash|sh|zsh -c vẫn là lệnh nên được giữ. Nháy lẻ (không đóng) thì dùng nguyên văn, thà chặn thừa còn hơn để lọt.
-stripped=$(printf '%s\n' "$body" | awk '
-  BEGIN { q = ""; keep = 0 }
+# One simple command per line (split on ; & | ( ) and newlines). Quoted text becomes Q, except the script
+# after `sh -c`, which is a command; inside a queued command its separators become \002 so the chain stays visible.
+segments=$(printf '%s\n' "$body" | awk '
+  function cut() { if (seg !~ /^[ \t]*$/) print seg; seg = "" }
   {
-    out = ""; n = length($0)
+    n = length($0)
     for (i = 1; i <= n; i++) {
       c = substr($0, i, 1)
-      if (q == "") {
-        if (c == "\"" || c == "\047") { keep = (out ~ /(bash|sh|zsh)[ \t]+-[a-z]*c[ \t]+$/); q = c }
-        out = out c
-      } else if (c == q) { q = ""; keep = 0; out = out c }
-      else if (q == "\"" && c == "\\") { out = out (keep ? c substr($0, i + 1, 1) : "  "); i++ }
-      else out = out (keep ? c : " ")
+      if (q != "") {
+        if (c == q) { q = ""; if (!keep) seg = seg "Q" }
+        else if (c == "\\" && q == "\"") { i++; if (keep) seg = seg substr($0, i, 1) }
+        else if (keep) { if (c ~ /[;&|()]/) { if (queued) seg = seg "\002"; else cut() } else seg = seg c }
+      }
+      else if (c == "\"" || c == "\047") { q = c; keep = (seg ~ /(^|[ \t\/])(bash|sh|zsh)[ \t]+-[a-z]*c[ \t]+$/); queued = (seg ~ /(jobq[ \t]+run|stepper)[ \t]/) }
+      else if (c == "\\") { seg = seg substr($0, i + 1, 1); i++ }
+      else if (c == "#" && (seg == "" || seg ~ /[ \t]$/)) break
+      else if (c ~ /[;&|()]/) cut()
+      else seg = seg c
     }
-    print out
+    if (q == "") cut(); else seg = seg " "
   }
-  END { if (q != "") print "\001UNBALANCED" }')
-case "$stripped" in *$'\001UNBALANCED'*) stripped=$body ;; esac
+  END { cut() }')
 
-# Ép chia lô: turbo (vitest/jest/playwright thì jobq tự chia lô) chạy cả cục mà không có dấu hiệu chia nhỏ thì in tên công cụ và trả 0, ngược lại trả 1.
-# Dấu hiệu chia nhỏ: --shard/--filter/--affected/--grep..., hoặc có đối số chọn tệp (không phải cờ, số, hay lệnh con run/test/watch); turbo chỉ chấp nhận cờ lọc.
-whole_run() {
-  local inner tail r
-  inner=$(printf '%s\n' "$stripped" | sed -E 's/^.*(jobq[[:space:]]+run|stepper)[[:space:]]+//')
-  for r in turbo; do
-    printf '%s\n' "$inner" | grep -qE "(^|[[:space:]/])$r([[:space:]]|\$)" || continue
-    tail=$(printf '%s\n' "$inner" | sed -E "s/^.*[[:space:]\/]$r([[:space:]]|\$)//; s/(&&|;|\\||>).*//" | tr -d "\"'")
-    printf '%s' "$tail" | grep -qE -- '(--shard|--filter|--affected|--changed|--onlyChanged|--grep|--project|--testNamePattern|-F[[:space:]=]|-g[[:space:]]|-t[[:space:]])' && continue
-    if [ "$r" != turbo ]; then
-      printf '%s\n' "$tail" | tr -s ' ' '\n' | grep -vE '^(-.*|run|test|watch|dev|[0-9]+|)$' | grep -q . && continue
-    fi
-    echo "$r"; return 0
+# strip <segment>: drop keywords, wrappers, VAR=x and the directory of the program name.
+strip() {
+  local s=$1 prev=
+  local re='^[[:space:]]*(then|do|else|elif|if|while|until|!|\{|time|nohup|env|command|exec|sudo|rtk([[:space:]]+bypass)?|nice([[:space:]]+-n[[:space:]]*[0-9-]+)?|g?timeout([[:space:]]+-[^[:space:]]+)*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|npx|bunx|pnpx|(uv|poetry|pipenv)[[:space:]]+run|(bash|sh|zsh)([[:space:]]+-[a-z]+)?)[[:space:]]+(.*)$'
+  while [ "$s" != "$prev" ]; do
+    prev=$s
+    [[ $s =~ $re ]] && s=${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}
   done
+  s=${s#"${s%%[![:space:]]*}"}
+  local first=${s%%[[:space:]]*}
+  printf '%s' "${first##*/}${s#"$first"}"
+}
+
+# heavy <stripped segment>
+heavy() {
+  local s=" $1 "
+  case "$s" in *" --version "*|*" --help "*|*" -version "*|*" --dry-run "*) return 1 ;; esac
+  local w
+  read -r -a w <<< "$1"
+  [ "${#w[@]}" -gt 0 ] || return 1
+  case "${w[0]}" in
+    pnpm|npm|yarn|bun)
+      local i=1
+      while [ "$i" -lt "${#w[@]}" ]; do
+        case "${w[$i]}" in
+          -C|--prefix|--filter|-F|--dir|--cwd|--workspace|-w|workspace) i=$((i + 2)) ;;
+          -*|run|run-script|exec|x|dlx|workspaces|foreach) i=$((i + 1)) ;;
+          *) break ;;
+        esac
+      done
+      w=("${w[@]:$i}") ;;
+  esac
+  [ "${#w[@]}" -gt 0 ] || return 1
+  local two="${w[0]} ${w[1]:-}"
+  case "${w[0]}" in
+    test|test:*|check|check-types|typecheck|type-check|build|build:*|lint|lint:*|e2e|e2e:*|verify) return 0 ;;
+    tsc|vue-tsc|vitest|jest|mocha|playwright|cypress|eslint|prettier|biome|turbo|nx|webpack|rollup|esbuild|tsup) return 0 ;;
+    pytest|mypy|gradle|gradlew|mvn|xcodebuild|fastlane|ffmpeg|magick|lighthouse|k6) return 0 ;;
+    check-*.sh|test-*.sh|e2e-*.sh|bench-*.sh) return 0 ;;
+  esac
+  case "$two" in
+    "next build"|"next lint"|"vite build"|"docker build"|"docker-compose build"|"wrangler deploy"|"wrangler build"|"swift build"|"swift test") return 0 ;;
+    "cargo build"|"cargo test"|"cargo check"|"cargo clippy"|"cargo bench"|"go build"|"go test"|"go vet"|"flutter build"|"flutter test"|"flutter analyze") return 0 ;;
+    "deno test"|"deno check"|"deno lint"|"make build"|"make test"|"make check"|"make lint"|"make e2e") return 0 ;;
+  esac
+  case "$two ${w[2]:-}" in
+    "docker compose build"|"python -m pytest"|"python3 -m pytest"|"python -m unittest"|"python3 -m unittest"|"python -m mypy"|"python3 -m mypy") return 0 ;;
+  esac
   return 1
 }
 
-# Xem trạng thái hàng đợi: không chặn, chỉ nhắc Claude rằng tải và độ đầy của hàng không phải lý do để ngừng đẩy lệnh.
-if printf '%s\n' "$stripped" | grep -qE "${START}([^[:space:]]*/)?jobq[[:space:]]+(status|stats)([[:space:]]|$)"; then
-  jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:"Nhắc: hàng đợi jobq không bao giờ đầy và jobq tự lo tải, RAM, thứ tự. Đừng dựa vào trạng thái này để quyết định chờ hay dừng đẩy lệnh: cứ đẩy ngay mọi lệnh độc lập (mỗi lệnh một lần gọi nền) rồi làm việc khác."}}'
-  exit 0
-fi
+queued=() loose="" status=""
+while IFS= read -r seg; do
+  s=$(strip "$seg")
+  case "$s" in
+    "jobq status"*|"jobq stats"*) status=1 ;;
+    "jobq run "*|"stepper "*) queued+=("$s") ;;
+    *) [ -z "$loose" ] && heavy "$s" && loose=$s ;;
+  esac
+done <<< "$segments"
 
-# Lệnh đã đi qua hàng đợi: bắt buộc chạy nền để Claude không đứng chờ. Cần kết quả ngay thì thêm JOBQ_FG=1 trước lệnh.
-if printf '%s\n' "$stripped" | grep -qE "${START}([^[:space:]]*/)?(jobq[[:space:]]+run|stepper)[[:space:]]"; then
-  if [ "$bg" != true ] && ! printf '%s' "$cmd" | grep -q 'JOBQ_FG=1'; then
-    echo "BLOCKED: lệnh qua jobq phải chạy nền (run_in_background: true). Hãy làm việc độc lập khác trong lúc chờ, kết quả sẽ tự báo khi xong, không poll và không sleep. Bước kế tiếp thật sự cần kết quả ngay thì thêm JOBQ_FG=1 trước lệnh." >&2
-    exit 2
-  fi
-  # Chạy cả cục mà không chia lô: chặn trước khi chạy. Thật sự cần chạy cả cục thì thêm JOBQ_WHOLE=1 trước lệnh.
-  if ! printf '%s' "$cmd" | grep -q 'JOBQ_WHOLE=1' && whole=$(whole_run); then
-    echo "BLOCKED: $whole đang chạy cả cục. CHIA LÔ trước rồi đẩy MỖI LÔ một lần jobq run chạy nền: turbo thêm --filter hoặc --affected. Thật sự cần chạy cả cục thì thêm JOBQ_WHOLE=1 trước lệnh." >&2
-    exit 2
-  fi
-  # Nối 2+ lệnh nặng bằng ; hoặc && trong một lần jobq run: hàng đợi chỉ thấy 1 lệnh nên chúng chạy tuần tự, không song song.
-  inner=$(printf '%s\n' "$stripped" | sed -E 's/^.*(jobq[[:space:]]+run|stepper)[[:space:]]+//')
-  if ! printf '%s' "$cmd" | grep -q 'JOBQ_WHOLE=1' && [ "$(printf '%s\n' "$inner" | grep -oE "$HEAVY" | wc -l)" -ge 2 ]; then
-    echo "BLOCKED: một lần jobq run đang nối nhiều lệnh nặng bằng ; hoặc &&, hàng đợi chỉ thấy 1 lệnh nên chúng chạy tuần tự. Đẩy MỖI lệnh một lần jobq run chạy nền (độc lập thì song song; phụ thuộc nhau thì dùng stepper). Thật sự cần nối thì thêm JOBQ_WHOLE=1 trước lệnh." >&2
-    exit 2
-  fi
-  # chạy nền hợp lệ: nhắc ngay để Claude làm việc khác thay vì đứng chờ
-  [ "$bg" = true ] && jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:"Đã xếp hàng. Làm việc độc lập khác trong lúc chờ; kết quả sẽ tự báo khi xong, không poll và không sleep."}}'
-  exit 0
+[ -z "$loose" ] || say "Reminder: \"${loose:0:80}\" looks heavy. Run it through the queue: jobq run -- <command>, with run_in_background: true."
+if [ "${#queued[@]}" -gt 0 ]; then
+  [ "$bg" = true ] || case "$cmd" in *JOBQ_FG=1*) ;; *) say "Reminder: run jobq commands with run_in_background: true and do independent work meanwhile (JOBQ_FG=1 only when the next step needs the result)." ;; esac
+  for s in "${queued[@]}"; do
+    case "$cmd" in *JOBQ_WHOLE=1*) break ;; esac
+    inner=${s#* }; inner=${inner#run }; [[ $inner == *"-- "* ]] && inner=${inner#*-- }
+    n=0
+    while IFS= read -r part; do
+      part=$(strip "$part")
+      heavy "$part" && n=$((n + 1))
+      case " $part " in
+        *" turbo "*) case "$part" in *--filter*|*--affected*|*" -F "*) ;; *) say "Reminder: turbo without --filter or --affected runs the whole repo as one job. Split it into one jobq run per package." ;; esac ;;
+      esac
+    done <<< "$(printf '%s\n' "$inner" | tr '\002' '\n')"
+    [ "$n" -lt 2 ] || say "Reminder: this jobq run chains several heavy commands, so the queue sees one job and runs them one after another. Push each as its own jobq run (use stepper when they depend on each other)."
+  done
+  [ "$bg" != true ] || say "Queued. Do independent work while it runs; you are notified on exit, so no polling or sleep."
 fi
-
-if printf '%s\n' "$stripped" | grep -qE "$HEAVY"; then
-  echo "BLOCKED: lệnh nặng phải chạy qua hàng đợi: jobq run -- <lệnh>  (xem jobq status)" >&2
-  exit 2
-fi
+[ -z "$status" ] || say "Reminder: the jobq queue never fills up and handles load, RAM and ordering itself. Do not use its status to decide whether to wait: push every independent command now."
 exit 0

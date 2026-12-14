@@ -8,8 +8,10 @@
                                                which way SHOT drifted from REF (e.g. "cooler, flatter"),
                                                and optionally a side-by-side board to look at
 
-Needs Pillow (`pip install pillow`). Everything here is a second opinion for someone who has already
-looked at the images: it always exits 0, values are starting points, and the compare tags are hints.
+Needs Pillow; with the user's agreement `uv run --with pillow python3 measure-image.py ...` runs it without
+installing into the project. Everything here is a second opinion for someone who has already looked at the
+images: values are starting points and the compare tags are hints. A finished run exits 0 whatever it found;
+missing Pillow, bad arguments or an unreadable file exit non-zero.
 """
 import colorsys
 import json
@@ -17,7 +19,7 @@ import sys
 from collections import Counter
 
 try:
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, ImageStat
 except ImportError:
     sys.exit("FAIL: Pillow is missing. Install it with: pip install pillow")
 
@@ -25,8 +27,14 @@ MAX_SIDE = 512
 PALETTE_SIZE = 6
 
 
+def open_rgb(path):
+    """Apply the camera's EXIF rotation, and flatten transparency onto white (plain convert() turns it black)."""
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
+    return Image.alpha_composite(Image.new("RGBA", img.size, (255, 255, 255, 255)), img).convert("RGB")
+
+
 def load(path):
-    img = Image.open(path).convert("RGB")
+    img = open_rgb(path)
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     return img
 
@@ -168,8 +176,11 @@ def compare(ref_path, shot_path, board=None):
 
 def make_board(ref_path, shot_path, ref, shot, out, height=360):
     tiles = []
+    ref_size = open_rgb(ref_path).size
     for path, m in ((ref_path, ref), (shot_path, shot)):
-        im = Image.open(path).convert("RGB")
+        im = open_rgb(path)
+        # A full-page screenshot would shrink to an unreadable sliver: keep its top, at the reference's proportions.
+        im = im.crop((0, 0, im.width, min(im.height, round(im.width * ref_size[1] / ref_size[0]))))
         im = im.resize((max(1, int(im.width * height / im.height)), height))
         tiles.append((im, m))
     width = sum(t.width for t, _ in tiles) + 30

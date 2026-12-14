@@ -15,7 +15,7 @@ flowchart LR
 
 ## Cài đặt
 
-Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (webapp, lint rule, `check-skills`), `jq` (eval, hook và dashboard của `jobq`).
+Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (webapp, lint rule, `check-skills`), `jq` (eval, các hook và dashboard của `jobq`).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
@@ -33,7 +33,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 | `--with-rules` | Thay tệp chỉ dẫn của từng đích (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) bằng `~/.claude/CLAUDE.md` của bạn (chưa có thì dùng quy tắc khởi tạo của repo); tệp cũ được giữ lại thành `.bak.<giờ>` |
 | `--dry-run` | In ra việc sẽ làm, không đổi gì |
 
-Skill là symlink nên sửa trong repo là sửa skill đã cài. Tệp thật có sẵn ở đích được đổi tên thành `<path>.bak.<timestamp>`, không bao giờ bị xóa. Chạy lại sẽ gỡ các skill đã bị xóa khỏi repo.
+Skill là symlink nên sửa trong repo là sửa skill đã cài. Tệp, thư mục hoặc symlink của riêng bạn ở đích được đổi tên thành `<path>.bak.<timestamp>`, không bao giờ bị xóa. Chạy lại sẽ gỡ các skill đã bị xóa khỏi repo.
 
 ## Skills
 
@@ -65,7 +65,7 @@ jobq watch                         # màn hình sống ngay trong terminal (bấ
 jobq web                           # dashboard trực tiếp
 ```
 
-Để Claude dùng hàng đợi, chép hook `jobq-guard` vào `~/.claude/settings.json` (cần `jq`). Chi tiết: [`scripts/job-queue/README.vi.md`](scripts/job-queue/README.vi.md).
+Để Claude được nhắc dùng hàng đợi, chép hook `jobq-guard` (chỉ nhắc, không chặn) vào `~/.claude/settings.json` (cần `jq`). Chi tiết: [`scripts/job-queue/README.vi.md`](scripts/job-queue/README.vi.md).
 
 ## Đóng góp
 

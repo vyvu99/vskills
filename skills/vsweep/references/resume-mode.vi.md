@@ -2,7 +2,7 @@
 
 Dùng khi user quay lại với những câu trả lời ngắn cho các mục chờ quyết định mà một lượt quét đã ghi. Các bước viết cho code. Với loại việc khác, giữ nguyên ý định (đọc mới trạng thái hiện tại, cùng pattern với các mục anh em, một check fail trước và pass sau, kiểm chứng thật, kiểm lại toàn bộ lần cuối) và đổi công cụ. Phạm vi là các mục đã ghi mà user đã trả lời, không gì khác.
 
-1. Khớp mỗi câu trả lời với mục đã ghi theo nội dung, không theo thứ tự giả định. Hỏi một lần nếu việc ghép thật sự mơ hồ.
+1. Mở `{reports}/vsweep-*-state.md` mới nhất và đọc **Pending decisions**. Khớp mỗi câu trả lời với mục theo nội dung, không theo thứ tự giả định (hỏi một lần nếu thật sự mơ hồ), và đánh dấu mục kèm câu trả lời sau khi đã implement và kiểm chứng.
 2. Với mỗi mục, đọc code hiện tại mới; bản ghi trước có thể đã cũ. Dùng lại pattern có sẵn cho cùng loại vấn đề. Nếu cơ chế thẳng không áp dụng được (ví dụ một field bị mã hóa nên không thể là filter ở tầng database), dùng biến thể tối thiểu và để comment giải thích đánh đổi.
 3. Mở rộng file test hay helper có sẵn cho vùng đó (parametrize, đừng thêm cái song song) với ca hồi quy và một ca lẽ ra fail trước thay đổi.
 4. Kiểm chứng đầu-cuối (app thật, build, preview, thứ gì chứng minh được) theo hai chiều trước khi sang mục kế tiếp.

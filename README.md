@@ -15,7 +15,7 @@ flowchart LR
 
 ## Install
 
-Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (webapp, lint rules, `check-skills`), `jq` (evals, `jobq` hook and dashboard).
+Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (webapp, lint rules, `check-skills`), `jq` (evals, `jobq` hooks and dashboard).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
@@ -33,7 +33,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 | `--with-rules` | Replace each target's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) with your `~/.claude/CLAUDE.md` (the repo starter if you have none); the old file is kept as `.bak.<timestamp>` |
 | `--dry-run` | Print what would happen, change nothing |
 
-Skills are symlinks, so editing the repo edits the installed skill. A real file already at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
+Skills are symlinks, so editing the repo edits the installed skill. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
 
 ## Skills
 
@@ -65,7 +65,7 @@ jobq watch                         # live view in the terminal (q to quit)
 jobq web                           # live dashboard
 ```
 
-To make Claude use it, copy the `jobq-guard` hook into `~/.claude/settings.json` (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
+To have Claude reminded to use it, copy the `jobq-guard` hook (advisory, never blocks) into `~/.claude/settings.json` (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
 
 ## Contributing
 

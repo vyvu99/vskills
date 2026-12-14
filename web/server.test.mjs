@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import { createServer } from './server.mjs';
 
 async function withServer(opts, run) {
@@ -36,6 +37,28 @@ test('GET /api/current is null when nothing is pending', async () => {
   });
 });
 
+// answers the pending step the way the page does: with the id it got from /api/current
+async function postAnswer(base, body) {
+  const current = await (await fetch(`${base}/api/current`)).json();
+  return fetch(`${base}/api/answer`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-step-id': current?.id ?? '' },
+    body: JSON.stringify(body),
+  });
+}
+
+// fetch refuses to set Host, so a forged one needs node:http
+function statusWithHeaders(base, path, headers, method = 'GET') {
+  return new Promise((resolve, reject) => {
+    request(`${base}${path}`, { method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    })
+      .on('error', reject)
+      .end();
+  });
+}
+
 const VALID_FIELD = { id: 'notes', type: 'text', label: 'Notes' };
 
 test('POST /api/step blocks until a matching POST /api/answer resolves it', async () => {
@@ -47,7 +70,7 @@ test('POST /api/step blocks until a matching POST /api/answer resolves it', asyn
     assert.equal(current.title, 't');
     assert.ok(current.id);
 
-    const answerPromise = postJson(base, '/api/answer', { pick: 'yes' });
+    const answerPromise = postAnswer(base, { pick: 'yes' });
     const [stepRes, answerRes] = await Promise.all([stepPromise, answerPromise]);
 
     assert.equal(answerRes.status, 200);
@@ -67,7 +90,7 @@ test('POST /api/step returns 409 when a step is already pending', async () => {
     const secondRes = await postJson(base, '/api/step', { title: 'second', fields: [VALID_FIELD] });
     assert.equal(secondRes.status, 409);
 
-    await postJson(base, '/api/answer', { done: true });
+    await postAnswer(base, { done: true });
     await firstStep;
   });
 });
@@ -157,5 +180,20 @@ test('GET / serves the static frontend page', async () => {
     assert.equal(res.status, 200);
     const body = await res.text();
     assert.match(body, /<!doctype html>/i);
+  });
+});
+
+test('rejects a foreign Origin or Host, and an answer without the step id', async () => {
+  await withServer({}, async (base) => {
+    const { host } = new URL(base);
+    assert.equal(await statusWithHeaders(base, '/api/current', { origin: 'https://evil.example' }), 403);
+    assert.equal(await statusWithHeaders(base, '/api/current', { host: 'evil.example' }), 403);
+    assert.equal(await statusWithHeaders(base, '/api/current', { origin: `http://${host}` }), 200);
+
+    const step = postJson(base, '/api/step', { title: 't', fields: [VALID_FIELD] });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await postJson(base, '/api/answer', { forged: true })).status, 403);
+    assert.equal((await postAnswer(base, { real: true })).status, 200);
+    assert.deepEqual(await (await step).json(), { real: true });
   });
 });

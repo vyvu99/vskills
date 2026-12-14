@@ -1,4 +1,5 @@
 scripts/lint-rules/staged/
+scripts/lint-rules/local/
 scripts/lint-rules/violation-history.jsonl
 SCRIPT_SCAN.json
 .DS_Store

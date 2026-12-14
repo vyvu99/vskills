@@ -17,7 +17,7 @@ for file in "$@"; do
   [[ "$file" =~ \.(test|spec)\.(ts|tsx|js)$ ]] && continue
   grep -nE "process\.env\.[A-Z_][A-Z0-9_]+" "$file" 2>/dev/null \
     | grep -vE "process\.env\.NODE_ENV" \
-    | grep -vE "^\s*//" \
+    | grep -vE "^[0-9]+:\s*//" \
     | while IFS= read -r hit; do
         printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
       done

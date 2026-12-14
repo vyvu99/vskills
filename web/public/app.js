@@ -121,7 +121,7 @@ async function submit() {
   button.textContent = 'Submitting...';
   await fetch('/api/answer', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-step-id': template.id },
     body: JSON.stringify(answers),
   });
   template = null;

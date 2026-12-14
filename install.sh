@@ -48,6 +48,7 @@ target_info() {
   esac
 }
 [[ "$TARGET" == all ]] && TARGET="claude,codex,gemini,copilot,opencode,kiro,commandcode"
+[[ -n "${TARGET//,/}" ]] || { echo "[install] --target= is empty (use claude, codex, gemini, copilot, opencode, kiro, commandcode, agents or all; see --help)" >&2; exit 2; }
 IFS=',' read -ra TARGETS <<< "$TARGET"
 for t in "${TARGETS[@]}"; do
   target_info "$t" || { echo "[install] unsupported --target=$t (use claude, codex, gemini, copilot, opencode, kiro, commandcode, agents or all)" >&2; exit 2; }
@@ -56,15 +57,17 @@ log() { echo "[install] $*"; }
 # Arguments are passed through as-is (no eval), so quotes or spaces in a path stay literal.
 run() { if $DRY_RUN; then echo "[dry-run] $*"; else "$@"; fi; }
 
-# link <src> <dst> — symlinks dst → src. An existing symlink is replaced; an existing real
-# file/dir (e.g. your own ~/.claude/scripts/lint-rules with personal rules) is moved aside to
-# <dst>.bak.<timestamp> instead of deleted, so nothing of yours is lost.
+# link <src> <dst> — symlinks dst → src. A symlink into this repo is replaced; anything else
+# already there (your own file or folder, or your own symlink, e.g. into a dotfiles repo) is moved
+# aside to <dst>.bak.<timestamp> instead of deleted, so nothing of yours is lost.
+into_repo() { case "$(readlink "$1")" in "$REPO_DIR"/*) return 0 ;; *) return 1 ;; esac; }
 link() {
   local src="$1" dst="$2"
-  if [[ -L "$dst" ]]; then
-    [[ "$(readlink "$dst")" == "$src" ]] && { log "up to date: $dst"; return; }
+  if [[ -L "$dst" && "$(readlink "$dst")" == "$src" ]]; then
+    log "up to date: $dst"; return
+  elif [[ -L "$dst" ]] && into_repo "$dst"; then
     run rm "$dst"
-  elif [[ -e "$dst" ]]; then
+  elif [[ -e "$dst" || -L "$dst" ]]; then
     run mv "$dst" "$dst.bak.$(date +%Y%m%d%H%M%S)"
     log "backed up existing $dst"
   fi
@@ -91,20 +94,20 @@ install_skills() {
         src_file="${skill_dir}SKILL.$LANG_CHOICE.md"
       fi
       dst_dir="$SKILLS_DST/$skill_name"
-      # clean up an older dir-level symlink from a previous install.sh version
-      [[ -L "$dst_dir" ]] && run rm "$dst_dir"
+      # a dir-level symlink: ours from an older install.sh is dropped, yours is moved aside
+      if [[ -L "$dst_dir" ]]; then
+        if into_repo "$dst_dir"; then run rm "$dst_dir"; else run mv "$dst_dir" "$dst_dir.bak.$(date +%Y%m%d%H%M%S)"; log "backed up existing $dst_dir"; fi
+      fi
       link "$src_file" "$dst_dir/SKILL.md"
-      # references/ (if the skill has one) is symlinked whole — unlike SKILL.md,
-      # it isn't subject to --lang per-file selection, so any skill with a
-      # references/ dir gets it (generic, not hardcoded to a specific skill).
-      [[ -d "${skill_dir}references" ]] && link "${skill_dir}references" "$dst_dir/references"
-      # scripts/ (if the skill has one) is symlinked whole, same as references/ —
-      # e.g. a bundled helper script the skill shells out to.
-      [[ -d "${skill_dir}scripts" ]] && link "${skill_dir}scripts" "$dst_dir/scripts"
-      # Root-level helper shell scripts (e.g. vsweep/stop-guard.sh, referenced by
-      # SKILL.md as ~/.claude/skills/<skill>/<file>.sh) are symlinked per-file.
-      for sh_file in "${skill_dir}"*.sh; do
-        [[ -f "$sh_file" ]] && link "$sh_file" "$dst_dir/$(basename "$sh_file")"
+      # Everything else a skill ships (references/, scripts/, helper executables such as
+      # stop-guard.sh) is linked as is; only SKILL*.md is subject to --lang.
+      for entry in "${skill_dir}"*; do
+        case "${entry##*/}" in SKILL.md|SKILL.*.md|__pycache__) continue ;; esac
+        [[ -e "$entry" ]] && link "$entry" "$dst_dir/${entry##*/}"
+      done
+      # links to files the skill no longer ships
+      for entry in "$dst_dir"/*; do
+        if [[ -L "$entry" && ! -e "$entry" ]] && into_repo "$entry"; then run rm "$entry"; fi
       done
     done
   fi
@@ -146,29 +149,31 @@ install_skills() {
   [[ -d "$SKILLS_SRC/_vskills-shared" ]] && link "$SKILLS_SRC/_vskills-shared" "$SKILLS_DST/_vskills-shared"
 }
 for t in "${TARGETS[@]}"; do target_info "$t"; install_skills "$SK"; done
-# ── Webapp (always installed — vspecs and vreview --fix start it from here) ──
+# ── Webapp (always installed — vspecs starts it from here) ──
 [[ -d "$REPO_DIR/web" ]] && link "$REPO_DIR/web" "$HOME/.claude/vskills-web"
 
-# ── Post-install health-check summary ───────────────────────────────────────
-# Quick sanity table over what actually landed in ~/.claude/skills — no lint,
-# just surfaces anything obviously oversized or missing at a glance.
+# ── Post-install health check ───────────────────────────────────────────────
+# Looks only at this repo's skills and prints only what is wrong: missing SKILL.md,
+# a description over 1024 characters or a body of 500 lines or more.
 print_health_check() {
-  local SKILLS_DST="$1"
-  [[ -d "$SKILLS_DST" ]] || return 0
-  log "post-install health check:"
-  printf '  %-30s %10s %10s %12s\n' "skill" "desc-chars" "body-lines" "references"
-  for skill_dir in "$SKILLS_DST"/*/; do
-    skill_name="$(basename "${skill_dir%/}")"
+  local SKILLS_DST="$1" skill_dir skill_name md total_lines close_line body_lines desc problems=0 count=0
+  for skill_dir in "$SKILLS_SRC"/*/; do
+    skill_name="$(basename "$skill_dir")"
     [[ "$skill_name" == _* ]] && continue
-    md="${skill_dir}SKILL.md"
-    [[ -f "$md" ]] || continue
+    count=$((count + 1))
+    md="$SKILLS_DST/$skill_name/SKILL.md"
+    if [[ ! -f "$md" ]]; then
+      log "health check: $skill_name has no SKILL.md in $SKILLS_DST"; problems=$((problems + 1)); continue
+    fi
     total_lines=$(wc -l < "$md" | tr -d ' ')
     close_line=$(awk '/^---$/{n++; if (n==2) { print NR; exit }}' "$md")
     body_lines=$(( ${close_line:-0} > 0 ? total_lines - close_line : total_lines ))
-    desc=$(awk '/^---$/{n++; next} n==1' "$md" | grep '^description:' | head -1 | sed -E 's/^description:[[:space:]]*//; s/^"(.*)"$/\1/')
-    refs="no"; [[ -d "${skill_dir}references" ]] && refs="yes"
-    printf '  %-30s %10s %10s %12s\n' "$skill_name" "${#desc}" "$body_lines" "$refs"
+    desc=$(awk '/^---$/{n++; next} n==1' "$md" | grep '^description:' | head -1 | sed -E 's/^description:[[:space:]]*//; s/^"(.*)"$/\1/' || true)
+    if (( ${#desc} == 0 || ${#desc} > 1024 || body_lines >= 500 )); then
+      log "health check: $skill_name: description ${#desc} chars, body $body_lines lines"; problems=$((problems + 1))
+    fi
   done
+  log "health check: $((count - problems))/$count skills OK in $SKILLS_DST"
 }
 
 # ── Scripts (opt-in — personal lint rules, may not fit your codebase) ──────
@@ -215,10 +220,12 @@ if $WITH_RULES; then
     run mkdir -p "$(dirname "$MD")"
     run cp "$RULES_SRC" "$MD"
     log "copied $RULES_SRC → $MD (edit freely, not synced)"
+    # The job queue rules only make sense when jobq is installed; your own CLAUDE.md is never altered.
+    if $WITH_SCRIPTS && [[ "$RULES_SRC" == "$STARTER_SRC" ]]; then
+      if $DRY_RUN; then echo "[dry-run] append claude-md/jobq-rules.md to $MD"
+      else { echo; cat "$REPO_DIR/claude-md/jobq-rules.md"; } >> "$MD"; fi
+    fi
   done
-  if [[ "$RULES_SRC" == "$STARTER_SRC" ]] && ! $WITH_SCRIPTS; then
-    log "NOTE: the starter rules tell the agent to use jobq; also pass --with-scripts (and, on Claude Code, add the jobq-guard hook), or delete those rules"
-  fi
 else
   log "skipped starter rules — pass --with-rules to install (replaces your existing instruction file, keeping a .bak copy)"
 fi

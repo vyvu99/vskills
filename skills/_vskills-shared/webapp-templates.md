@@ -1,5 +1,5 @@
 # Webapp interactive step — shared convention
-Use when a skill (`vreview --fix`, `vspecs`, ...) needs to ask the user through a visual UI
+Use when a skill (`vspecs`, ...) needs to ask the user through a visual UI
 (color/font/motion, or bulk diff review) instead of text-only `AskUserQuestion`.
 Everything the user reads on the page (`title`, `label`, `description`, option `label`, button text) is plain sentences a non-expert understands at once, per `plain-writing.md`.
 The server and frontend live in `~/.claude/vskills-web/` (linked from the repo's `web/` by `install.sh`; see the `README.md` there for manual runs and debugging).
@@ -136,10 +136,10 @@ curl -s localhost:4270/api/health
   another service) → start it in the background:
 
 ```bash
-node ~/.claude/vskills-web/server.mjs &     # Bash run_in_background: true
+node ~/.claude/vskills-web/server.mjs       # Bash run_in_background: true
 ```
 
-- Wait for the health check to pass, then open the tab: `open http://localhost:4270` (macOS).
+- Wait for the health check to pass, then open `http://localhost:4270` in the default browser (`open` on macOS, `xdg-open` on Linux, `start` on Windows).
 - **Write the JSON template to a temp file first** (with the Write tool, not `echo`/heredoc)
   — templates often contain code diffs or free text with backticks, quotes and `$`, and
   pasting them into `-d '<json>'` breaks shell escaping or corrupts the content. Then make the

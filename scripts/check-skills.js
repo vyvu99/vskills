@@ -8,7 +8,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.join(__dirname, '..');
+// An argument points the checker at another tree (used by test-check-skills.sh).
+const ROOT = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, '..');
 const SKILLS_DIR = path.join(ROOT, 'skills');
 
 // Source of truth: code.claude.com/docs/en/skills + /slash-commands, verified
@@ -108,6 +109,10 @@ function checkSkill(skillName, skillDir) {
     }
   }
 
+  for (const key of ['name', 'description']) {
+    if (!(fm.fields.get(key) || '').trim()) addViolation(skillName, 'frontmatter-required', `thiếu field "${key}"`);
+  }
+
   const description = fm.fields.get('description');
   const whenToUse = fm.fields.get('when_to_use') || '';
 
@@ -205,10 +210,14 @@ function checkLintRules() {
 
 function main() {
   const skillNames = fs.readdirSync(SKILLS_DIR).filter((name) => {
-    if (name === '_vskills-shared') return false; // no frontmatter, not a skill
+    if (name.startsWith('_')) return false; // shared reference folders, not skills
     const full = path.join(SKILLS_DIR, name);
-    return fs.statSync(full).isDirectory() && fs.existsSync(path.join(full, 'SKILL.md'));
+    if (!fs.statSync(full).isDirectory()) return false;
+    if (fs.existsSync(path.join(full, 'SKILL.md'))) return true;
+    addViolation(name, 'skill-md-missing', 'thư mục skill không có SKILL.md');
+    return false;
   });
+  if (skillNames.length === 0) addViolation('skills', 'no-skills', `không tìm thấy skill nào trong ${SKILLS_DIR}`);
 
   for (const name of skillNames) {
     checkSkill(name, path.join(SKILLS_DIR, name));
@@ -220,7 +229,7 @@ function main() {
   for (const v of violations) {
     console.log(`${v.skill}: ${v.check}${v.advisory ? ' [advisory]' : ''} — ${v.detail}`);
   }
-  console.log(`${violations.length} violations across ${skillsSeen.size} skills`);
+  console.log(`checked ${skillNames.length} skills: ${violations.length} violations in ${skillsSeen.size} of them`);
 
   const blockingCount = violations.filter((v) => !v.advisory).length;
   process.exit(blockingCount > 0 ? 1 : 0);
