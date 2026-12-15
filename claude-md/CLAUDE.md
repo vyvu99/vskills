@@ -13,6 +13,7 @@ A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and wri
 ## Feature Completeness
 
 - A feature isn't done while the UI doesn't reflect the backend. For API, job or CLI work, say "no UI impact".
+- On-screen text says which part of the page it is about. A note about one part (a progress bar computed from one assessment period) must not read as if the whole page (a person's profile) belongs to that period.
 
 ## Delegation
 
