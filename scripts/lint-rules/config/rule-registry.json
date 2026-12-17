@@ -8,7 +8,7 @@
     "message": "Non-null assertion `!` hoặc `?.x!` combo bị cấm"
   },
   "ts-no-unsafe-type-cast": {
-    "category": "typescript", "severity": "error", "confidence": "medium",
+    "category": "typescript", "severity": "error", "confidence": "high",
     "message": "`as X` type cast bị cấm (trừ 3rd-party boundary có comment)"
   },
   "ts-zod-forbidden-patterns": {
@@ -32,11 +32,11 @@
     "message": "Tạo `index.ts` bị cấm"
   },
   "ts-inline-type-in-service-route-repo": {
-    "category": "typescript", "severity": "warning", "confidence": "medium",
+    "category": "typescript", "severity": "warning", "confidence": "high",
     "message": "`type`/`interface` inline trong service/route/repository — đặt trong shared schemas"
   },
   "ts-hardcode-role-status-string": {
-    "category": "typescript", "severity": "warning", "confidence": "medium",
+    "category": "typescript", "severity": "warning", "confidence": "high",
     "message": "Hardcode role/status string literals trong comparison — dùng `as const` constants"
   },
   "ts-component-missing-props-type": {
@@ -56,7 +56,7 @@
     "message": "`useRouter` từ `next/navigation` bị cấm — dùng `nextjs-toploader/app`"
   },
   "ts-null-coalescing-null": {
-    "category": "typescript", "severity": "warning", "confidence": "medium",
+    "category": "typescript", "severity": "warning", "confidence": "high",
     "message": "`?? null` khi `undefined` là đủ — return `T | undefined`"
   },
   "jsx-raw-html-elements": {
@@ -113,7 +113,7 @@
     "message": "Raw `fetch(` / `axios.` bypass API client layer"
   },
   "test-case-not-english": {
-    "category": "convention", "severity": "warning", "confidence": "medium",
+    "category": "convention", "severity": "warning", "confidence": "high",
     "message": "Test case label/description phải viết bằng English"
   },
   "misc-eslint-disable-no-reason": {
