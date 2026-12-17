@@ -22,12 +22,9 @@ MAX_JOBS=$(( NCPU * 3 ))                                # chỗ chạy tối đa
 B_JOBS=${JOBQ_SLOTS:-$MAX_JOBS}
 B_CPU=$(cc "${JOBQ_BUDGET_CPU:-$(( NCPU * 3 ))}")       # đặt chỗ CPU rộng vì ước lượng thường cao hơn dùng thật; lệnh chạy ở ưu tiên nền nên nhường CPU cho ứng dụng đang dùng
 B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # ước lượng RAM thường cao hơn dùng thật nên cho đặt chỗ tới 150% tổng RAM; RAM thật được canh bằng số đo sống bên dưới
-MAX_CPU=${JOBQ_MAX_CPU:-90}                             # % CPU đang dùng (user+sys) từ ngưỡng này thì ngừng nhận lệnh mới; load average không dùng vì tính cả tiến trình chờ đĩa nên cao giả
 MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-1500}                      # số trang RAM bị đẩy ra đĩa trong một lần đo (khoảng 1-2 giây) từ ngưỡng này thì máy đang giật nên ngừng nhận lệnh mới
 MAX_PRESSURE=${JOBQ_MAX_PRESSURE:-4}                    # áp lực RAM macOS: 1 bình thường, 2 cảnh báo, 4 nguy cấp; chỉ chặn ở mức nguy cấp
-MIN_FREE_MB=${JOBQ_MIN_FREE_MB:-$(awk -v t="$TOTAL_MB" 'BEGIN{m=int(t/10); if(m<1000)m=1000; if(m>6000)m=6000; print m}')} # RAM trống tối thiểu để nhận lệnh thứ 2 trở đi: 10% tổng RAM (kẹp 1-6GB) nên máy nào cũng giữ RAM không quá 90%
-MAX_CPU_IDLE=${JOBQ_MAX_CPU_IDLE:-95}                      # khi bạn không đụng tới máy từ IDLE_SEC giây thì nới CPU tối đa lên mức này và hạ nửa mức RAM trống tối thiểu, vì không có thao tác nào để làm giật
-IDLE_SEC=${JOBQ_IDLE_SEC:-120}
+CEIL_MIN=70                                             # trần CPU tự hạ tối thiểu tới mức này khi lệnh chạy chậm bất thường; êm thì tự hồi về 100
 DEF_C=$(( NCPU * 25 )); [ "$DEF_C" -lt 50 ] && DEF_C=50; [ "$DEF_C" -gt 200 ] && DEF_C=200 # điểm nặng mặc định cho lệnh chưa có lịch sử, theo cỡ máy: 1/4 số nhân (50-200 centi-nhân)
 DEF_M=$(( TOTAL_MB / 6 )); [ "$DEF_M" -lt 300 ] && DEF_M=300; [ "$DEF_M" -gt 2000 ] && DEF_M=2000 # và 1/6 RAM (300-2000MB)
 COOLDOWN=${JOBQ_COOLDOWN_SEC:-3}                        # sau khi nhận một lệnh, đợi ngần này giây cho nó dùng đủ tài nguyên rồi mới nhận lệnh tiếp
@@ -187,10 +184,15 @@ power_factor() { # % trần CPU còn dùng được theo tình trạng phần c�
   fi
   echo "${v:-100}"
 }
-limits() { # in "cpu_tối_đa% ram_trống_tối_thiểu_MB giây_không_đụng_máy": hạn mức đổi theo từng thời điểm, nới khi bạn không dùng máy (không có gì để làm giật), siết lại khi bạn đang gõ phím hoặc dùng chuột
-  local cpu po idle; read -r cpu po idle <<< "$(machine)"
-  local pf; pf=$(power_factor)
-  if [ "${idle:-0}" -ge "$IDLE_SEC" ]; then echo "$(( MAX_CPU_IDLE * pf / 100 )) $(( MIN_FREE_MB / 2 )) $idle"; else echo "$(( MAX_CPU * pf / 100 )) $MIN_FREE_MB ${idle:-0}"; fi
+cpu_ceiling() { # trần CPU% tự thích nghi: 100 khi êm; mỗi lần có lệnh quá hạn hoặc chậm bất thường thì hạ 10 điểm (tối thiểu CEIL_MIN), mỗi phút êm hồi lại 10 điểm
+  local ts=0 v=100 t; t=$(now); read -r ts v 2>/dev/null < "$Q_DIR/ceil" || true
+  v=$(( ${v:-100} + (t - ${ts:-t}) / 60 * 10 )); [ "$v" -gt 100 ] && v=100; echo "$v"
+}
+ceil_cut() { local v; v=$(( $(cpu_ceiling) - 10 )); [ "$v" -lt "$CEIL_MIN" ] && v=$CEIL_MIN; echo "$(now) $v" > "$Q_DIR/ceil.tmp" && mv "$Q_DIR/ceil.tmp" "$Q_DIR/ceil"; }
+limits() { # in "cpu_tối_đa% ram_trống_tối_thiểu_MB giây_không_đụng_máy": tận dụng hết máy khi êm; chỉ siết khi có dấu hiệu quá tải thật (lệnh chạy chậm làm trần CPU hạ, hệ điều hành báo áp lực RAM thì mới giữ chừa RAM trống)
+  local cpu po idle mf=0; read -r cpu po idle <<< "$(machine)"
+  [ "$(pressure)" -ge $(( MAX_PRESSURE / 2 )) ] && mf=$(awk -v t="$TOTAL_MB" 'BEGIN{m=int(t/10); if(m<1000)m=1000; if(m>6000)m=6000; print m}') # áp lực "cảnh báo" (mức 2 trên macOS)
+  echo "$(( $(cpu_ceiling) * $(power_factor) / 100 )) $mf ${idle:-0}"
 }
 machine() { measure_machine; } # cùng một số đo (cpu, pageouts, giây không đụng máy) cho mọi nơi đọc, không ghi đè tệp đo bằng bản thiếu cột
 # Luôn cho phép ít nhất 1 lệnh chạy để máy bận việc khác không làm hàng đợi kẹt vĩnh viễn.
@@ -255,10 +257,20 @@ wait_reason() { # lý do lệnh đầu hàng chưa được nhận, cùng thứ 
   elif [ "$fr" -lt "$mfree" ]; then echo "free RAM low (${fr}MB, needs ${mfree}MB)"
   else echo "waiting for the previous command to finish starting up"; fi
 }
+limit_note() { # vì sao trần CPU đang thấp hơn 100%: pin/máy nóng, hoặc lệnh chạy chậm làm trần tự hạ
+  local n="" pf cc; pf=$(power_factor); cc=$(cpu_ceiling)
+  [ "$pf" -lt 100 ] && n="battery or heat caps CPU at ${pf}%"
+  [ "$cc" -lt 100 ] && n="${n:+$n; }commands ran slow, ceiling lowered to ${cc}%"
+  echo "$n"
+}
+waited_summary() { # từ waits.log (mỗi dòng ~5 giây chờ): tối đa 3 lý do chờ nhiều nhất trong 1 giờ qua
+  [ -f "$Q_DIR/waits.log" ] || return 0
+  awk -v s="$(( $(now) - 3600 ))" '$1>=s{r=$0; sub(/^[0-9]+ /,"",r); sub(/ \(.*/,"",r); n[r]+=5} END{for(k in n) printf "%d\t%s\n", n[k], k}' "$Q_DIR/waits.log" | sort -rn | head -3 | awk -F'\t' '{printf "%s%s %ds", (NR>1?" · ":""), $2, $1}'
+}
 snapshot_tsv() {
   local f p w wc wm st args nrun cap emax efree idle; read -r emax efree idle <<< "$(limits)"; nrun=$(held_slots); cap=$(( nrun + $(headroom) )); [ "$cap" -gt "$MAX_JOBS" ] && cap=$MAX_JOBS
-  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_CPU" "$B_MEM" \
-    "$(machine | cut -d' ' -f1)" "$emax" "$(free_mb)" "$efree" "$(pressure)" "$MAX_PRESSURE" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$cap" "$idle" "$(swap_used_mb)" "$(wait_reason)"
+  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_CPU" "$B_MEM" \
+    "$(machine | cut -d' ' -f1)" "$emax" "$(free_mb)" "$efree" "$(pressure)" "$MAX_PRESSURE" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$cap" "$idle" "$(swap_used_mb)" "$(wait_reason)" "$(limit_note)" "$(waited_summary)"
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue; p=$(readlink "$f"); wc=200; wm=2000
     read -r wc wm 2>/dev/null < "$f.w" || true
@@ -311,7 +323,7 @@ draw_watch() { # một khung theo lưới cột cố định: ba mục RUNNING/W
     function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s  COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
     function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,  i){ printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
       if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",46), substr(cmd,i,cmdw) }
-    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; tot=$13; to=$12; pr_=$9; mp=$10; sw=$16; why=$17 }
+    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; tot=$13; to=$12; pr_=$9; mp=$10; sw=$16; why=$17; note=$18; wsum=$19 }
     $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=full?$6:norm($6); rpause[nr]=($7=="paused") }
     $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5; raw[k]=$6 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
     $1=="HIST"&&$5!="-"{ ++nh; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }
@@ -323,6 +335,8 @@ draw_watch() { # một khung theo lưới cột cố định: ba mục RUNNING/W
       printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,maxl,14), pl(sprintf("%d%% of %d%%",load,maxl),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
       if(pr_>=mp){pc="\033[31m";pg="●";pw="critical"} else if(pr_>=2){pc="\033[33m";pg="▲";pw="elevated"} else {pc="\033[32m";pg="●";pw="normal"}
       printf " %s%s  %s    %s%s%s %s\033[0m  Swap %s\n", lab("Slots"), bar(nr,cap,14,"\033[36m"), pl(nr " of " cap,15), lab("Memory"), pc, pg, pl(pw,12), sz(sw)
+      if(note!="") printf " %s\033[2m%s\033[0m\n", lab("Limit"), substr(note,1,w-10)
+      if(wsum!="") printf " %s\033[2mlast hour: %s\033[0m\n", lab("Waited"), substr(wsum,1,w-20)
       head("RUNNING", "", "36")
       if(!nr) print "   \033[2m(nothing running)\033[0m"; else hdr("TIME","VS LIMIT","CORES","MEM","STATE")
       for(i=1;i<=nr;i++){ el=now-rs[i]
@@ -353,7 +367,8 @@ cmd_watch() { # jobq watch [-n GIÂY]: dùng màn hình phụ để thoát ra te
     [ "$key" = f ] && { [ -n "$full" ] && full="" || full=1; }
   done
 }
-cmd_stats() { # lệnh nào nặng: số lần chạy, CPU/RAM lớn nhất, thời gian trung bình
+cmd_stats() { # lệnh nào nặng: số lần chạy, CPU/RAM lớn nhất, thời gian trung bình; kèm lý do lệnh phải chờ
+  [ -f "$Q_DIR/waits.log" ] && { echo "why the first command in line waited (one sample per 5s):"; cut -d' ' -f2- "$Q_DIR/waits.log" | sed -E 's/ \(.*//' | sort | uniq -c | sort -rn | head -6; echo; }
   [ -f "$HIST" ] || { echo "no history yet"; return 0; }
   awk -F'\t' '{n[$1]++; if($2>c[$1])c[$1]=$2; if($3>m[$1])m[$1]=$3; t[$1]+=$4; cmd[$1]=$5}
     END{for(k in n) printf "%d\t%3d runs  cpu=%.1f  mem=%5dMB  %4ds  %s\n", m[k], n[k], c[k]/100, m[k], t[k]/n[k], cmd[k]}' "$HIST" | sort -rn | cut -f2-
@@ -488,7 +503,7 @@ cmd_run() {
   trap 'release; exit 130' INT TERM
   trap release EXIT
 
-  local first hw_c hw_m age ok la wk=2
+  local first hw_c hw_m age ok la wk=2 wlog=0
   while :; do
     reap
     first=$(ls "$Q_DIR/queue" | sort | head -1)
@@ -506,14 +521,15 @@ cmd_run() {
       if ! fits "$hw_c" "$hw_m" && fits "$W_CPU" "$W_MEM" && [ "$age" -lt "$BACKFILL" ]; then ok=1; fi
     fi
     # chờ khởi động (máy còn rảnh, CPU dưới 1/3 trần, thì nghỉ 1s là đủ): lệnh vừa nhận cần vài giây mới dùng đủ CPU/RAM, nhận tiếp ngay thì số đo còn thấp và dễ nhận quá tay
-    if [ "$ok" = 1 ] && [ "$hn" -gt 0 ]; then la=$(cat "$Q_DIR/last_admit" 2>/dev/null || echo 0); read -r mc _ _ <<< "$(machine)"; cdn=$COOLDOWN; [ "${mc:-0}" -lt $(( MAX_CPU / 3 )) ] && cdn=1; [ $(( $(now) - la )) -ge "$cdn" ] || ok=0; fi
+    if [ "$ok" = 1 ] && [ "$hn" -gt 0 ]; then la=$(cat "$Q_DIR/last_admit" 2>/dev/null || echo 0); read -r mc _ _ <<< "$(machine)"; cdn=$COOLDOWN; [ "${mc:-0}" -lt 30 ] && cdn=1; [ $(( $(now) - la )) -ge "$cdn" ] || ok=0; fi
     if [ "$ok" = 1 ] && gate_ok "$W_CPU" "$W_MEM"; then
       for i in $(seq 1 "$MAX_JOBS"); do
-        ln -s "$$" "$Q_DIR/slots/$i" 2>/dev/null && { got=$i; echo "$W_CPU $W_MEM $(now)" > "$Q_DIR/slots/$i.w"; now > "$Q_DIR/last_admit"; wk=$(( MAX_CPU * NCPU / 100 / (hn + 1) )); [ "$wk" -lt 1 ] && wk=1; [ "$wk" -gt "$NCPU" ] && wk=$NCPU; break; }
+        ln -s "$$" "$Q_DIR/slots/$i" 2>/dev/null && { got=$i; echo "$W_CPU $W_MEM $(now)" > "$Q_DIR/slots/$i.w"; now > "$Q_DIR/last_admit"; wk=$(( 90 * NCPU / 100 / (hn + 1) )); [ "$wk" -lt 1 ] && wk=1; [ "$wk" -gt "$NCPU" ] && wk=$NCPU; break; }
       done
     fi
     unlock
     [ -n "$got" ] && break
+    if [ "$first" = "${ticket##*/}" ] && [ $(( $(now) - wlog )) -ge 5 ]; then wlog=$(now); echo "$wlog $(wait_reason)" >> "$Q_DIR/waits.log"; fi
     sleep 1
   done
   rm -f "$ticket"
@@ -544,10 +560,13 @@ cmd_run() {
   disown "$wd"; { wait "$pid"; } 2>/dev/null; local rc=$?
   kill -- "-$sp" 2>/dev/null; sp=""
   if { [ "$rc" -ne 124 ] && [ "$rc" -lt 128 ]; } || [ -e "$flag" ]; then # ghi lần chạy kết thúc bình thường và cả lần quá hạn, để lần sau biết lệnh này quá to
+    local a_secs a_n; read -r a_secs _ a_n <<< "$(oversize "$key")"
+    { [ -e "$flag" ] || { [ "${a_n:-0}" -ge 2 ] && [ "${a_secs:-0}" -ge 10 ] && [ $(( $(now) - started )) -gt $(( a_secs * 3 / 2 )) ]; }; } && ceil_cut
     read -r mm cp <<< "$(awk '{if($1>m)m=$1; c+=$2; n++} END{printf "%d %d", m, n?c/n:0}' "$samples")"
     printf '%s\t%s\t%s\t%s\t%s\n' "$key" "${cp:-0}" "${mm:-0}" "$(( $(now) - started ))" "$*" >> "$HIST"
     [ "$(wc -l < "$HIST")" -gt 4000 ] && { tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; }
   fi
+  [ -f "$Q_DIR/waits.log" ] && [ "$(wc -l < "$Q_DIR/waits.log")" -gt 4000 ] && { tail -n 2000 "$Q_DIR/waits.log" > "$Q_DIR/waits.log.tmp" && mv "$Q_DIR/waits.log.tmp" "$Q_DIR/waits.log"; }
   rm -f "$samples" "$Q_DIR/frozen.$$"
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$teepid" 2>/dev/null || break; sleep 0.25; done # đợi tee ghi nốt output
   rm -f "$fifo"
