@@ -15,7 +15,7 @@ flowchart LR
 
 ## Cài đặt
 
-Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (webapp, lint rule, `check-skills`), `jq` (eval, các hook và dashboard của `jobq`).
+Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (lint rule, `check-skills`), `jq` (eval, các hook và dashboard của `jobq`).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
@@ -62,7 +62,6 @@ Cờ và trường hợp biên nằm trong `skills/<name>/SKILL.md`.
 ./install.sh --with-scripts        # liên kết jobq, stepper, lint-script vào ~/.local/bin
 jobq run -- pnpm --filter api test # đưa một lệnh vào hàng đợi
 jobq watch                         # màn hình sống ngay trong terminal (bấm q để thoát)
-jobq web                           # dashboard trực tiếp
 ```
 
 Để Claude được nhắc dùng hàng đợi, chép hook `jobq-guard` (chỉ nhắc, không chặn) vào `~/.claude/settings.json` (cần `jq`). Chi tiết: [`scripts/job-queue/README.vi.md`](scripts/job-queue/README.vi.md).

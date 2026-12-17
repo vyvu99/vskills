@@ -6,12 +6,11 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 
 | Component | Purpose |
 |---|---|
-| `jobq` | Queues commands, limits CPU/RAM/concurrency, enforces timeouts, measures weight, writes data for the web page |
+| `jobq` | Queues commands, limits CPU/RAM/concurrency, enforces timeouts, measures weight |
 | `jobq-guard` | Claude Code hook that reminds Claude to queue heavy commands; it never blocks |
 | `jobq-stop-guard` | Optional Claude Code hook that keeps Claude working while a background job is still running |
 | `template.sh` + `lint-script` | Shared template for every test/check script, plus the template linter |
 | `stepper` | Runs heavy scripts step by step; on failure it stops, and a rerun resumes from the failed step |
-| `dashboard.html` | Static page for monitoring the queue, opened with `jobq web` |
 | `check-jobq` | Self-test for the whole toolkit, prints a single `PASS`/`FAIL` line (about 1 minute on a busy machine) |
 
 ## Installation
@@ -32,10 +31,9 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 jobq run -- pnpm --filter api test        # queue, then run
 jobq run -t 1800 -- pnpm test:e2e         # raise the timeout to 30 minutes
 jobq run --cost cpu=3,mem=2000 -- <lệnh>  # declare the weight up front for a command with no history
-jobq watch [-n SECS]                      # live terminal view: CPU/RAM/slot gauges, running time bars, waiting groups, last 8 runs; q to quit
+jobq watch [-n SECS]                      # live terminal view: CPU/RAM/slot gauges, memory pressure and swap, running commands with a column header, why commands are waiting, paused commands, last 8 finished runs; f shows full commands, q quits
 jobq status                               # running and waiting commands (similar waiting ones grouped), active limits, machine load
 jobq stats                                # which commands are heaviest: run count, peak CPU/RAM, duration
-jobq web                                  # open the monitoring page
 jobq clean                                # clean up slots of dead processes, trim history to 2000 lines
 ```
 
@@ -62,6 +60,7 @@ flowchart LR
 - **Throttling by real measurements.** A command that has run for more than 10 seconds is counted by its measured CPU and RAM (no more estimates), so a command lighter than predicted frees room for others, and a heavier one tightens the limit. Newly started commands still use the estimate to be conservative.
 - **Startup cooldown.** After admitting a command, `jobq` waits 3 seconds (`JOBQ_COOLDOWN_SEC`) before admitting the next, so the first one has time to reach its full resource usage and a burst of commands does not all jam up together.
 - **Swap brake.** If swap grows by 256MB (`JOBQ_SWAP_GROWTH_MB`) between two samples taken 5 to 60 seconds apart, `jobq` stops admitting new commands for 30 seconds (`JOBQ_SWAP_BRAKE_SEC`).
+- **Freeze under memory pressure.** When macOS memory pressure reaches critical and two or more commands are running, `jobq` pauses only the newest one (`SIGSTOP`) so older ones finish first. It resumes when pressure drops, or after 30 seconds (`JOBQ_FREEZE_MAX_SEC`) and then waits 20 seconds (`JOBQ_FREEZE_COOL_SEC`) before it may freeze again, so test timeouts are not burned for long. Pausing stops growth but does not give back RAM already used.
 - **Linux.** The paging check, the swap brake and the relaxed limits while you are away rely on macOS tools, so they are off on Linux. CPU and free-RAM limits work on both.
 - **Child environment.** `nice 10` and `taskpolicy -b` (macOS), `NODE_OPTIONS` capping the heap at 3GB, and `JOBQ_WORKERS` (also `UV_THREADPOOL_SIZE`) for child scripts to use as their default worker count: 90% of the cores divided by the number of commands running at the same moment, so a command running alone uses nearly all cores and finishes fast, while a crowd of commands each get few workers and do not fight over the CPU.
 - **Nested calls.** If a child command calls `jobq` again, it runs directly, since the slot is already held.
@@ -72,13 +71,7 @@ There is no config file or command for changing numbers: every limit is derived 
 
 ## Command history and output
 
-Every command run through `jobq run` is saved in `~/.cache/jobq/runs/` (the 50 most recent, older ones are deleted): metadata (`.meta`), raw output (`.log`) and the web page copy (`.js`). Output goes through `tee`, so the caller still sees it immediately as before, but stdout and stderr are merged. Only the last 512KB of output is kept per command. View it in the terminal with `jobq logs`, or click a row in the "Lịch sử lệnh" (command history) section of the monitoring page. A command killed with `kill -9` is finalized with exit code 137 when `jobq` cleans up.
-
-## Monitoring page
-
-`jobq web` copies `dashboard.html` to `~/.cache/jobq/web/` and opens it in the browser. From then on `jobq` writes `snapshot.js` itself whenever a command is queued, starts or finishes, and every 5 seconds while a command is running. The page reloads this file every 3 seconds, while the "Đã chạy" (elapsed) and "Đã chờ" (waited) timers count up every second in the browser. It works over `file://`.
-
-The page fits one screen with no scrolling. Titled cards sit right under the top bar (there is no separate conclusion sentence, to leave height for content; the reason for waiting is shown per command and per slot), including the machine metrics card (CPU with a small chart, free RAM, RAM pressure; highlighted yellow or red only when a real threshold is exceeded). Below it, two columns: the left column holds the "run slots" (slots with a command and a time bar, empty slots ready to accept a command, slots locked with a diagonal-stripe background when the machine is busy) and the queue with reasons; the right column has three tabs: Command history (50 most recent commands, click a row to see output), Heaviest commands and Glossary, each column scrolling on its own. Below 900px width it stacks into one column and the page scrolls normally. The Chrome tab title is short and puts the key numbers first (`2 chạy 3 chờ · jobq`, or `jobq · rảnh` when nothing is running), and the tab icon changes color with the state, so a glance at the tab bar is enough. There is an Auto, Light, Dark toggle that remembers the choice in the browser. It respects the operating system's reduced-motion setting. `jobq` only writes data when there is a command, so when idle the page shows "Lần cuối có lệnh lúc ..." (last command at ...); and if a command is running but the data has been stale for more than 15 seconds, a warning appears (this happens when `jobq` is killed with `kill -9`). Requires a browser that supports CSS `light-dark()` (Chrome 123, Safari 17.5, Firefox 120 or later).
+Every command run through `jobq run` is saved in `~/.cache/jobq/runs/` (the 50 most recent, older ones are deleted): metadata (`.meta`), raw output (`.log`). Output goes through `tee`, so the caller still sees it immediately as before, but stdout and stderr are merged. Only the last 512KB of output is kept per command. View it in the terminal with `jobq logs`. A command killed with `kill -9` is finalized with exit code 137 when `jobq` cleans up.
 
 ## The `jobq-guard` hook
 

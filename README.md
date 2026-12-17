@@ -15,7 +15,7 @@ flowchart LR
 
 ## Install
 
-Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (webapp, lint rules, `check-skills`), `jq` (evals, `jobq` hooks and dashboard).
+Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (lint rules, `check-skills`), `jq` (evals, `jobq` hooks and dashboard).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
@@ -62,7 +62,6 @@ Flags and edge cases are in `skills/<name>/SKILL.md`.
 ./install.sh --with-scripts        # links jobq, stepper, lint-script into ~/.local/bin
 jobq run -- pnpm --filter api test # queue a command
 jobq watch                         # live view in the terminal (q to quit)
-jobq web                           # live dashboard
 ```
 
 To have Claude reminded to use it, copy the `jobq-guard` hook (advisory, never blocks) into `~/.claude/settings.json` (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).

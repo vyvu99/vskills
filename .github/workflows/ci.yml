@@ -27,5 +27,4 @@ jobs:
       - run: ./scripts/test-run-evals.sh
       - run: ./scripts/lint-rules/tests/run.sh
       - run: ./scripts/job-queue/check-jobq
-      - run: node --test web/server.test.mjs
       - run: node --test skills/vreview/scripts/gather-context.test.js

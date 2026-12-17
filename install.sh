@@ -149,8 +149,6 @@ install_skills() {
   [[ -d "$SKILLS_SRC/_vskills-shared" ]] && link "$SKILLS_SRC/_vskills-shared" "$SKILLS_DST/_vskills-shared"
 }
 for t in "${TARGETS[@]}"; do target_info "$t"; install_skills "$SK"; done
-# ── Webapp (always installed — vspecs starts it from here) ──
-[[ -d "$REPO_DIR/web" ]] && link "$REPO_DIR/web" "$HOME/.claude/vskills-web"
 
 # ── Post-install health check ───────────────────────────────────────────────
 # Looks only at this repo's skills and prints only what is wrong: missing SKILL.md,

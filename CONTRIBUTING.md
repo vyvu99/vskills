@@ -10,7 +10,6 @@ Bug reports, ideas and pull requests are welcome. For a large change, open an is
 | `skills/_vskills-shared/` | Reference docs shared by skills |
 | `claude-md/` | Starter rules for `--with-rules` (`CLAUDE.md`, plus `jobq-rules.md` with `--with-scripts`); `optional-rules.md` is not installed |
 | `evals/` | Trigger and behavior evals (`scripts/run-evals.sh`, calls `claude -p`, billable) |
-| `web/` | Local webapp used by `vspecs` |
 | `scripts/` | Opt-in tools: `lint-rules`, `job-queue` |
 
 ## Adding or changing a skill
@@ -33,7 +32,6 @@ node scripts/check-skills.js             # frontmatter, description length, EN/V
 ./scripts/test-run-evals.sh              # eval runner failure paths, with a fake `claude`
 ./scripts/lint-rules/tests/run.sh        # every lint rule and run.sh
 ./scripts/job-queue/check-jobq           # job queue and hooks
-node --test web/server.test.mjs          # webapp server
 ```
 
 A new lint rule needs a fixture under `scripts/lint-rules/tests/<rule-id>/` whose path starts with `bad`; add a `good` one when the rule has exceptions. Rules tied to one project (package names, house conventions) go in the git-ignored `scripts/lint-rules/local/` (`rules/`, `rule-registry.json`, `tests/`), which `run.sh` picks up.

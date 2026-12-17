@@ -6,12 +6,11 @@ Hàng đợi cho các lệnh nặng (test, typecheck, build, e2e, xử lý ảnh
 
 | Thành phần | Việc làm |
 |---|---|
-| `jobq` | Xếp hàng, giới hạn CPU/RAM/số lệnh, timeout, đo mức nặng, ghi dữ liệu cho trang web |
+| `jobq` | Xếp hàng, giới hạn CPU/RAM/số lệnh, timeout, đo mức nặng |
 | `jobq-guard` | Hook của Claude Code, nhắc Claude đưa lệnh nặng vào hàng đợi, không bao giờ chặn |
 | `jobq-stop-guard` | Hook tùy chọn, giữ Claude làm tiếp khi còn job nền đang chạy |
 | `template.sh` + `lint-script` | Khuôn chung cho mọi script test/check và bộ kiểm tra khuôn |
 | `stepper` | Chạy script nặng theo từng bước, lỗi thì dừng và chạy lại tiếp từ bước lỗi |
-| `dashboard.html` | Trang tĩnh theo dõi hàng đợi, mở bằng `jobq web` |
 | `check-jobq` | Tự kiểm tra cả bộ, ra một dòng `PASS`/`FAIL` (khoảng 1 phút khi máy bận) |
 
 ## Cài đặt
@@ -32,10 +31,9 @@ Cần `~/.local/bin` có trong `PATH`. Bước cuối chưa tự động (vì s�
 jobq run -- pnpm --filter api test        # xếp hàng rồi chạy
 jobq run -t 1800 -- pnpm test:e2e         # nới timeout lên 30 phút
 jobq run --cost cpu=3,mem=2000 -- <lệnh>  # khai sẵn mức nặng cho lệnh chưa có lịch sử
-jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM/slot, thanh thời gian lệnh đang chạy, hàng chờ, 8 lệnh gần nhất; bấm q để thoát
+jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM/slot, áp lực RAM và swap, lệnh đang chạy có hàng tiêu đề cột, lý do đang chờ, lệnh bị tạm dừng, 8 lệnh vừa xong; bấm f xem đủ lệnh, q để thoát
 jobq status                               # lệnh đang chạy và đang chờ (lệnh chờ giống nhau gộp một dòng), giới hạn đang áp dụng, tải máy
 jobq stats                                # lệnh nào nặng nhất: số lần, CPU/RAM lớn nhất, thời gian
-jobq web                                  # mở trang theo dõi
 jobq clean                                # dọn chỗ của tiến trình đã chết, cắt lịch sử còn 2000 dòng
 ```
 
@@ -62,6 +60,7 @@ flowchart LR
 - **Điều tiết theo số đo thật.** Lệnh đã chạy quá 10 giây được tính theo CPU và RAM đo thật (không dùng ước lượng nữa), nên lệnh nhẹ hơn dự đoán thì nhường chỗ cho lệnh khác, lệnh nặng hơn dự đoán thì chặn bớt. Lệnh mới chạy vẫn tính theo ước lượng cho thận trọng.
 - **Chờ khởi động.** Sau khi nhận một lệnh, `jobq` đợi 3 giây (`JOBQ_COOLDOWN_SEC`) rồi mới nhận lệnh tiếp, để lệnh kia kịp dùng đủ tài nguyên, tránh nhận một loạt lệnh cùng lúc rồi cùng nghẽn.
 - **Phanh theo swap.** Swap tăng từ 256MB (`JOBQ_SWAP_GROWTH_MB`) giữa hai lần đo cách nhau 5 đến 60 giây thì ngừng nhận lệnh mới 30 giây (`JOBQ_SWAP_BRAKE_SEC`).
+- **Đóng băng khi RAM nguy cấp.** Khi áp lực RAM của macOS ở mức nguy cấp và có từ 2 lệnh chạy, `jobq` tạm dừng riêng lệnh mới nhất (`SIGSTOP`) để các lệnh cũ xong trước. Nó nhả khi áp lực hạ, hoặc sau 30 giây (`JOBQ_FREEZE_MAX_SEC`) rồi chờ 20 giây (`JOBQ_FREEZE_COOL_SEC`) mới được đóng băng lại, để hạn giờ của test không bị tiêu hao lâu. Tạm dừng chỉ chặn lệnh ăn thêm RAM, không trả lại RAM đã dùng.
 - **Linux.** Kiểm tra đẩy RAM ra đĩa, phanh theo swap và việc nới hạn mức khi bạn rời máy đều dựa vào công cụ của macOS, nên trên Linux chúng không chạy. Giới hạn CPU và RAM trống chạy trên cả hai.
 - **Môi trường của lệnh con.** `nice 10` và `taskpolicy -b` (macOS), `NODE_OPTIONS` giới hạn heap 3GB, và `JOBQ_WORKERS` (cùng `UV_THREADPOOL_SIZE`) để script con lấy làm số worker mặc định: 90% số nhân chia cho số lệnh đang chạy cùng lúc, nên lệnh chạy một mình dùng gần hết nhân để xong nhanh, còn đông lệnh thì mỗi lệnh ít worker và không chen nhau CPU.
 - **Gọi lồng nhau.** Lệnh con gọi `jobq` lần nữa thì chạy thẳng, vì đã giữ chỗ.
@@ -72,13 +71,7 @@ Không có tệp cấu hình hay lệnh chỉnh số: mọi giới hạn tự su
 
 ## Lịch sử lệnh và output
 
-Mỗi lệnh chạy qua `jobq run` được lưu vào `~/.cache/jobq/runs/` (50 lệnh gần nhất, cũ hơn bị xoá): thông tin (`.meta`), output thô (`.log`) và bản cho trang web (`.js`). Output đi qua `tee` nên người gọi vẫn thấy ngay như cũ, nhưng stdout và stderr được gộp chung. Mỗi lệnh chỉ giữ 512KB cuối của output. Xem trong terminal bằng `jobq logs`, hoặc bấm vào dòng trong mục "Lịch sử lệnh" của trang theo dõi. Lệnh bị `kill -9` được chốt mã 137 khi `jobq` dọn.
-
-## Trang theo dõi
-
-`jobq web` copy `dashboard.html` vào `~/.cache/jobq/web/` rồi mở bằng trình duyệt. Từ đó `jobq` tự ghi `snapshot.js` khi có lệnh vào hàng, bắt đầu hoặc kết thúc, và mỗi 5 giây khi có lệnh đang chạy. Trang nạp lại file này mỗi 3 giây, còn thời gian "Đã chạy" và "Đã chờ" tự đếm mỗi giây ngay trên trình duyệt. Chạy được qua `file://`.
-
-Trang vừa một màn hình, không phải cuộn. Các ô có tiêu đề nằm ngay dưới thanh trên cùng (không còn câu kết luận riêng để chừa chiều cao cho nội dung; lý do chờ nằm ở từng lệnh và từng chỗ chạy), gồm ô chỉ số máy (CPU kèm biểu đồ nhỏ, RAM còn trống, áp lực RAM; chỉ tô vàng hoặc đỏ khi vượt ngưỡng thật). Bên dưới chia hai cột: cột trái là các "chỗ chạy" (chỗ có lệnh kèm thanh thời gian, chỗ trống sẵn sàng nhận lệnh, chỗ bị khoá nền gạch chéo khi máy bận) và hàng chờ kèm lý do; cột phải có ba tab: Lịch sử lệnh (50 lệnh gần nhất, bấm vào dòng để xem output), Lệnh hay tốn máy và Giải thích từ, mỗi cột cuộn riêng. Dưới 900px chiều rộng thì xếp một cột và trang cuộn bình thường. Tiêu đề tab Chrome ngắn và đặt số quan trọng lên đầu (`2 chạy 3 chờ · jobq`, hoặc `jobq · rảnh` khi không có lệnh), biểu tượng tab đổi màu theo trạng thái, nên liếc thanh tab là biết. Có nút chọn Tự động, Sáng, Tối, nhớ lựa chọn trong trình duyệt. Tôn trọng chế độ giảm chuyển động của hệ điều hành. jobq chỉ ghi dữ liệu khi có lệnh, nên lúc rảnh trang hiện "Lần cuối có lệnh lúc ..."; còn lệnh đang chạy mà dữ liệu đứng yên hơn 15 giây thì có cảnh báo (xảy ra khi `jobq` bị `kill -9`). Cần trình duyệt hỗ trợ CSS `light-dark()` (Chrome 123, Safari 17.5, Firefox 120 trở lên).
+Mỗi lệnh chạy qua `jobq run` được lưu vào `~/.cache/jobq/runs/` (50 lệnh gần nhất, cũ hơn bị xoá): thông tin (`.meta`), output thô (`.log`). Output đi qua `tee` nên người gọi vẫn thấy ngay như cũ, nhưng stdout và stderr được gộp chung. Mỗi lệnh chỉ giữ 512KB cuối của output. Xem trong terminal bằng `jobq logs`. Lệnh bị `kill -9` được chốt mã 137 khi `jobq` dọn.
 
 ## Hook `jobq-guard`
 

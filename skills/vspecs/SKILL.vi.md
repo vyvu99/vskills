@@ -53,8 +53,6 @@ Dừng và chờ user xác nhận trước khi tiếp tục.
 
 ## Bước 3 - Vòng lặp edge case
 
-Trước vòng đầu hỏi một lần bằng `AskUserQuestion` : "Quyết các case này trên một trang trong trình duyệt, hay ngay trong chat?" (**webapp** hoặc **chat**). Dùng lại đáp án cho mọi vòng và cho Bước 5. Nếu mất lựa chọn (ví dụ sau khi context bị compact) thì mặc định về chat thay vì hỏi lại.
-
 Mỗi vòng:
 1. Đọc lại toàn bộ `plans/specs/[feature-slug].md` và code liên quan.
 2. Tự verify mọi chỗ chưa rõ trong code; nếu tìm thật sự không thấy, ghi "searched, not found" và nêu cách verify khác.
@@ -74,8 +72,7 @@ Mỗi vòng:
 `Current` và `[Tên sản phẩm] xử lý như sau` chỉ để quyết `Gap` và `Proposal` trong vòng này. Chúng cũ ngay khi code hoặc đối thủ đổi, nên không bao giờ được copy vào file. Một case trong Edge Cases mang `Situation`, `Impact`, `Gap`, `Proposal`; khi đã quyết thì chuyển sang Decisions (`Case`, `Decision`, `Acceptance`) và rời Edge Cases.
 
 Sau mỗi vòng 5 case:
-- **Mode chat:** chờ user quyết từng case.
-- **Mode webapp:** build một JSON template theo `webapp-templates.md` §(a): một `select` cho mỗi case mà `description` của field mang nguyên văn Situation/Impact/Gap/Proposal của case (option không có description), với option tối thiểu "Chấp nhận đề xuất" / "Từ chối / Out of Scope" / "Sửa lại", để user không chọn mù, cộng một field `text` đi kèm mỗi case cho quyết định khác. Health-check và start webapp theo §(b) nếu chưa chạy, `POST /api/step` (Bash `run_in_background: true`), rồi áp dụng quyết định trả về như flow chat. `400` nghĩa là template sai (§(b)): sửa JSON theo `details` rồi thử lại, vẫn ở mode webapp. Timeout hoặc lỗi kết nối: báo ngắn gọn cho user và hỏi từng case qua chat cho phần còn lại của vòng.
+- Chờ user quyết từng case.
 - Cập nhật file specs trực tiếp (Decisions, Edge Cases, và Out of Scope cho case bị hoãn hoặc từ chối); không recap, không giải thích thay đổi.
 - Chạy mục 5 của Bước 5 trên nội dung vừa ghi, để identifier và marker trạng thái không dồn lại qua nhiều vòng.
 - Tăng bộ đếm của mọi Open Question P1/P2 vẫn chưa resolve (`_(carried over N×)_`, bắt đầu từ 2 lần ở lần tồn đọng đầu).
@@ -95,7 +92,7 @@ Chỉ làm sau khi user xác nhận hết edge case. Điền section `## Experie
 
 ## Bước 5 - Self-check
 
-Trước tiên quét Open Questions tìm item P1/P2 ở `_(carried over 3×)_` trở lên, và resolve từng item với ba lựa chọn: (a) **Resolve now** - biến thành Decision có Acceptance; (b) **Won't Fix / Out of Scope** - chuyển vào `## Out of Scope`, đánh dấu đã đóng và không hỏi lại; (c) **Still open** - xác nhận thật sự còn mở và reset bộ đếm. Mode chat dùng `AskUserQuestion`; mode webapp dùng một `select` cho mỗi câu (cùng ba lựa chọn, đủ context trong `description` của field) theo `webapp-templates.md` §(b), rơi về `AskUserQuestion` khi timeout. Open Question P0 không thuộc bước này; mục 3 chặn chúng.
+Trước tiên quét Open Questions tìm item P1/P2 ở `_(carried over 3×)_` trở lên, và resolve từng item với ba lựa chọn: (a) **Resolve now** - biến thành Decision có Acceptance; (b) **Won't Fix / Out of Scope** - chuyển vào `## Out of Scope`, đánh dấu đã đóng và không hỏi lại; (c) **Still open** - xác nhận thật sự còn mở và reset bộ đếm. Dùng `AskUserQuestion`. Open Question P0 không thuộc bước này; mục 3 chặn chúng.
 
 Sau đó đọc lại cả file và kiểm tra:
 1. Mọi case đã có Decision đều có Acceptance.

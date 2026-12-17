@@ -53,8 +53,6 @@ Stop and wait for the user's confirmation before continuing.
 
 ## Step 3 - Edge case loop
 
-Before the first round ask once with `AskUserQuestion`: "Decide these cases on a page in your browser, or here in the chat?" (**webapp** or **chat**). Reuse the answer for every round and for Step 5. If the choice is lost (for example after a context compaction), default to chat instead of asking again.
-
 Each round:
 1. Re-read `plans/specs/[feature-slug].md` in full and the related code.
 2. Verify anything unclear in the code yourself; if a real search finds nothing, say "searched, not found" and give another way to verify.
@@ -74,8 +72,7 @@ Each round:
 `Current` and `[Product name] handles it as` exist only to decide `Gap` and `Proposal` in this round. They go stale as soon as the code or the competitor changes, so they are never copied into the file. A case in Edge Cases carries `Situation`, `Impact`, `Gap`, `Proposal`; once decided it moves to Decisions (`Case`, `Decision`, `Acceptance`) and leaves Edge Cases.
 
 After each round of 5:
-- **Chat mode:** wait for the user's decision on each case.
-- **Webapp mode:** build one JSON template per `webapp-templates.md` §(a): one `select` per case whose `description` carries that case's full Situation/Impact/Gap/Proposal verbatim (options have no description), with options at least "Accept proposal" / "Reject / Out of Scope" / "Revise", so the user is not choosing blind, plus one paired `text` field per case for an alternative decision. Health-check and start the webapp per §(b) if it is not running, `POST /api/step` (Bash `run_in_background: true`), then apply the returned decisions as the chat flow would. A `400` means an invalid template (§(b)): fix the JSON per `details` and retry, still in webapp mode. A timeout or connection error: tell the user briefly and ask case by case in chat for the rest of the round.
+- Wait for the user's decision on each case.
 - Update the specs file directly (Decisions, Edge Cases, and Out of Scope for deferred or rejected cases); no recap and no explanation of the change.
 - Run Step 5's check 5 on what was just written, so identifiers and status markers do not pile up over several rounds.
 - Bump the counter of every P1/P2 Open Question still unresolved (`_(carried over N×)_`, starting at 2× on the first carry-over).
@@ -95,7 +92,7 @@ Only after the user confirms no more edge cases. Fill the `## Experience Specs` 
 
 ## Step 5 - Self-check
 
-First scan Open Questions for P1/P2 items at `_(carried over 3×)_` or more, and resolve each with three options: (a) **Resolve now** - turn it into a Decision with Acceptance; (b) **Won't Fix / Out of Scope** - move it to `## Out of Scope`, marked closed and never re-asked; (c) **Still open** - confirm it is genuinely open and reset the counter. In chat mode use `AskUserQuestion`; in webapp mode use one `select` per question (same three options, full context in the field's `description`) per `webapp-templates.md` §(b), falling back to `AskUserQuestion` on timeout. P0 Open Questions are not covered here; check 3 blocks them.
+First scan Open Questions for P1/P2 items at `_(carried over 3×)_` or more, and resolve each with three options: (a) **Resolve now** - turn it into a Decision with Acceptance; (b) **Won't Fix / Out of Scope** - move it to `## Out of Scope`, marked closed and never re-asked; (c) **Still open** - confirm it is genuinely open and reset the counter. Ask with `AskUserQuestion`. P0 Open Questions are not covered here; check 3 blocks them.
 
 Then re-read the whole file and check:
 1. Every case with a Decision has an Acceptance.

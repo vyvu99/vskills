@@ -97,14 +97,6 @@ JOBQ_BIN="$HERE/jobq" "$T/self.sh" >/dev/null || fail "script mẫu chạy lỗi
   "$HERE/jobq" run --cost cpu=0.5,mem=100 -- bash -c "echo C >> $T/order" & wait
   [ "$(tr -d '\n' < "$T/order")" = "ACB" ] ) || fail "lệnh nhẹ không chạy lách (thứ tự: $(tr -d '\n' < "$T/order"))"
 
-# 15) trang web tĩnh: snapshot.js hợp lệ, có lệnh đang chạy khi job chạy, rỗng khi xong; script trong trang không lỗi cú pháp
-( export JOBQ_DIR="$T/q7"; "$HERE/jobq" web --no-open >/dev/null
-  "$HERE/jobq" run -- sleep 4 & sleep 2.5
-  sed 's/^window.JOBQ = //; s/;$//' "$JOBQ_DIR/web/snapshot.js" | jq -e '(.running|length)==1 and (.running[0].cmd|test("sleep 4"))' >/dev/null || exit 1
-  wait; sleep 0.5
-  sed 's/^window.JOBQ = //; s/;$//' "$JOBQ_DIR/web/snapshot.js" | jq -e '(.running|length)==0' >/dev/null ) || fail "snapshot.js không phản ánh lệnh đang chạy"
-awk '/<script>/{f=1;next} /<\/script>/{f=0} f' "$HERE/dashboard.html" > "$T/dash.js"
-node --check "$T/dash.js" || fail "script trong dashboard.html lỗi cú pháp"
 
 # 16) hook jobq-guard: chỉ nhắc, không bao giờ chặn (exit 0); "run" = nhắc đẩy vào jobq, "bg" = nhắc chạy nền, "chain"/"split" = nhắc tách, "-" = im lặng
 g() { # $1 kỳ vọng $2 lệnh $3 run_in_background
@@ -163,7 +155,6 @@ run|echo ok; pnpm test
 -|sips -g pixelWidth a.png
 -|node scripts/check-skills.js
 -|ls scripts/check-x.sh
--|jobq web --no-open
 status|jobq status
 bg|jobq run -- pnpm test
 bg|stepper steps
@@ -203,10 +194,6 @@ g - $'cat > f <<EOF\npnpm test\nEOF'
   : > "$JOBQ_DIR/sample.99999999"; "$HERE/jobq" clean >/dev/null
   [ ! -e "$JOBQ_DIR/sample.99999999" ] ) || fail "dừng bất thường để lại file mồ côi hoặc lệnh con mồ côi"
 
-# 21) trang trong thư mục web tự cập nhật khi dashboard.html mới hơn
-( export JOBQ_DIR="$T/q11" JOBQ_FG=1; "$HERE/jobq" web --no-open >/dev/null; echo old > "$JOBQ_DIR/web/index.html";
-  "$HERE/jobq" run -- true; cmp -s "$HERE/dashboard.html" "$JOBQ_DIR/web/index.html" ) || fail "trang trong thư mục web không tự cập nhật"
-
 # 23) jobq split: chia đều, giữ nguyên tên file có khoảng trắng và ngoặc khi dán lại vào lệnh
 [ "$("$HERE/jobq" split 3 -- a b c d e | tr '\n' '|')" = "a b|c d|e|" ] || fail "jobq split chia sai"
 line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $line"
@@ -214,7 +201,7 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
 [ "$(printf 'a\nb\n' | "$HERE/jobq" split 5 | wc -l | tr -d ' ')" -eq 2 ] || fail "jobq split từ stdin hoặc N lớn hơn số file sai"
 "$HERE/jobq" split 0 -- a 2>/dev/null; [ $? -eq 2 ] || fail "jobq split không báo lỗi khi N không hợp lệ"
 
-# 25) lịch sử lệnh: người gọi vẫn thấy output và mã thoát, giữ đúng KEEP_RUNS lệnh, output gồm cả stderr, dọn sạch ống tạm, bản js cho trang hợp lệ
+# 25) lịch sử lệnh: người gọi vẫn thấy output và mã thoát, giữ đúng KEEP_RUNS lệnh, output gồm cả stderr, dọn sạch ống tạm
 ( export JOBQ_DIR="$T/q13" JOBQ_KEEP_RUNS=3
   out=$("$HERE/jobq" run -- bash -c 'echo xin-chao; echo loi-nho >&2; exit 3'); rc=$?
   [ "$rc" -eq 3 ] && echo "$out" | grep -q xin-chao && echo "$out" | grep -q loi-nho || exit 1
@@ -223,8 +210,7 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
   [ "$(ls "$JOBQ_DIR"/runs/*.log | wc -l | tr -d ' ')" -eq 3 ] || exit 3
   [ -z "$(ls "$JOBQ_DIR"/runs/*.fifo 2>/dev/null)" ] || exit 4
   "$HERE/jobq" logs 1 | grep -q lan-4 || exit 5
-  f=$(ls "$JOBQ_DIR"/runs/*.js | head -1); node -e 'global.window={};require(process.argv[1]);const v=Object.values(window.JOBQ_LOGS)[0];process.exit(/lan-/.test(v)?0:1)' "$f" || exit 6
-  "$HERE/jobq" snapshot | sed 's/^window.JOBQ = //; s/;$//' | jq -e '(.history|length)==3 and .history[0].rc==0' >/dev/null || exit 7 ) || fail "lịch sử lệnh hoặc output không đúng (mã $?)"
+  [ "$("$HERE/jobq" logs | wc -l | tr -d ' ')" -eq 3 ] || exit 7 ) || fail "lịch sử lệnh hoặc output không đúng (mã $?)"
 
 # 26) lệnh bị kill -9 được chốt là mã 137 khi dọn
 ( export JOBQ_DIR="$T/q14"; mkdir -p "$JOBQ_DIR/runs"
@@ -238,13 +224,13 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
   "$HERE/jobq" run -- bash -c "date +%s > $T/b.t" & wait
   [ $(( $(cat "$T/b.t") - $(cat "$T/a.t") )) -ge 3 ] ) || fail "chờ khởi động không có tác dụng"
 
-# 28) phanh theo swap: swap đứng yên thì lệnh thứ hai được vào; swap tăng nhanh giữa hai lần đo thì bị giữ lại
+# 28) phanh theo swap (khai điểm nặng nhỏ để RAM thật của máy chạy kiểm tra không làm lệnh thứ hai phải chờ): swap đứng yên thì lệnh thứ hai được vào; swap tăng nhanh giữa hai lần đo thì bị giữ lại
 ( export JOBQ_DIR="$T/q16" JOBQ_FAKE_SWAP_FILE="$T/swap.mb" JOBQ_SWAP_GROWTH_MB=100 JOBQ_SWAP_BRAKE_SEC=20
   echo 1000 > "$T/swap.mb"
-  "$HERE/jobq" run -- sleep 16 & A=$!; sleep 1.5
-  try 4; ok_rc=$?
+  "$HERE/jobq" run --cost cpu=1,mem=100 -- sleep 16 & A=$!; sleep 1.5
+  try 4 --cost cpu=1,mem=100; ok_rc=$?
   sleep 5.5; echo 1300 > "$T/swap.mb"
-  try 4; brake_rc=$?
+  try 4 --cost cpu=1,mem=100; brake_rc=$?
   kill $A 2>/dev/null; wait 2>/dev/null
   [ "$ok_rc" -eq 0 ] && [ "$brake_rc" -eq 75 ] ) || fail "phanh theo swap sai (swap đứng yên phải chạy, swap tăng nhanh phải bị giữ)"
 
@@ -273,4 +259,4 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
 sleep 1; pgrep -f 'sleep 77( |$)' >/dev/null && { pkill -f 'sleep 77( |$)'; fail "tiến trình con tự tách phiên còn sống sau timeout"; }
 
 [ -z "$(find "$T/q/slots" "$T/q/queue" -mindepth 1 2>/dev/null)" ] || fail "còn rác slot/queue"
-echo "PASS: jobq (hàng đợi, điểm nặng, áp lực RAM, chạy lách, đo thật, chờ khởi động, phanh swap, trang web, dọn tiến trình con) + lint-script + stepper"
+echo "PASS: jobq (hàng đợi, điểm nặng, áp lực RAM, chạy lách, đo thật, chờ khởi động, phanh swap, dọn tiến trình con) + lint-script + stepper"

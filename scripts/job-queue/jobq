@@ -6,7 +6,7 @@
 #   jobq split N -- file...   # split a file list into N even batches, one escaped batch per line (paste into jobq run)
 #   jobq logs [N|id]   # last 50 commands with their output (N=1 is the newest)
 #   jobq watch [-n SECS]   # live terminal view: running/waiting commands + last 8, press q to quit
-#   jobq status | stats | clean | web [--no-open]   # web: static monitoring page (no server)
+#   jobq status | stats | clean
 set -u
 
 Q_DIR="${JOBQ_DIR:-$HOME/.cache/jobq}"
@@ -34,7 +34,9 @@ COOLDOWN=${JOBQ_COOLDOWN_SEC:-3}                        # sau khi nhận một l
 WARM_SEC=10                                             # lệnh chạy quá ngần này giây thì tính theo số đo thật thay vì ước lượng
 SWAP_GROWTH_MB=${JOBQ_SWAP_GROWTH_MB:-256}              # swap tăng từ ngần này MB giữa hai lần đo thì phanh
 SWAP_MAX_MB=${JOBQ_SWAP_MAX_MB:-$(( TOTAL_MB / 3 ))}        # swap đang dùng từ ngần này MB (mặc định 33% RAM) thì ngừng nhận lệnh thứ 2 trở đi: máy đã phải đẩy RAM ra đĩa, nhận thêm chỉ làm giật hơn
-SWAP_BRAKE_SEC=${JOBQ_SWAP_BRAKE_SEC:-30}               # thời gian phanh khi swap tăng nhanh
+FREEZE_MAX=${JOBQ_FREEZE_MAX_SEC:-30}                   # một lần đóng băng tối đa ngần này giây, để đồng hồ timeout của test không chạy oan quá lâu
+FREEZE_COOL=${JOBQ_FREEZE_COOL_SEC:-20}                 # sau khi nhả, đợi ngần này giây mới được đóng băng lại
+SWAP_BRAKE_SEC=${JOBQ_SWAP_BRAKE_SEC:-30}             # thời gian phanh khi swap tăng nhanh
 BACKFILL=120                                            # lệnh nhẹ chỉ được chạy lách khi lệnh đầu hàng chờ chưa quá ngần này giây
 NODE_MB=3072                                            # trần heap cho node con
 KEEP_RUNS=${JOBQ_KEEP_RUNS:-50}                         # số lệnh gần nhất được lưu cùng output
@@ -61,7 +63,7 @@ reap() { # xoá slot/ticket của tiến trình đã chết
     [ -e "$f" ] || continue
     p=${f##*-}; alive "$p" || rm -f "$f"
   done
-  for f in "$Q_DIR"/sample.*; do
+  for f in "$Q_DIR"/sample.* "$Q_DIR"/frozen.*; do
     [ -e "$f" ] || continue
     p=${f##*.}; alive "$p" || rm -f "$f"
   done
@@ -117,16 +119,35 @@ oversize() { # $1 key: in "giây_trung_bình RAM_lớn_nhất số_lần" của 
   awk -F'\t' -v k="$1" '$1==k{t[++n]=$4;m[n]=$3} END{for(i=(n>3?n-2:1);i<=n;i++){s+=t[i]; if(m[i]>M)M=m[i]; c++} printf "%d %d %d\n", c?s/c:0, M, n}' "$HIST"
 }
 
-sample() { # $1 pgid $2 tệp ra: mỗi 2s ghi "mem_mb centi_cpu" của cả nhóm tiến trình; làm mới trang web mỗi 5s
-  local lastw=0
+newest_running() { # id của lệnh đang chạy mới nhận nhất
+  local f id en
+  for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
+    IFS=$'\t' read -r id _ en _ < "$f"; [ "$en" = "-" ] && { echo "$id"; return; }
+  done
+}
+freeze_step() { # $1 pgid; biến fz/fz_t/cool do sample() giữ. RAM ở mức nguy cấp mà có từ 2 lệnh trở lên thì đóng băng riêng lệnh mới nhất để các lệnh cũ xong trước, nhả khi hết nguy cấp hoặc sau FREEZE_MAX giây
+  local t; t=$(now)
+  if [ "$fz" = 1 ]; then
+    if [ "$(pressure)" -lt "$MAX_PRESSURE" ] || [ $(( t - fz_t )) -ge "$FREEZE_MAX" ]; then
+      kill -CONT -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=0; cool=$(( t + FREEZE_COOL )); rm -f "$Q_DIR/frozen.$$"
+    fi
+  elif [ "$t" -ge "$cool" ] && [ "$(pressure)" -ge "$MAX_PRESSURE" ] && [ "$(held_slots)" -ge 2 ] && [ "$(newest_running)" = "$runid" ]; then
+    kill -STOP -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=1; fz_t=$t; : > "$Q_DIR/frozen.$$" # để status/watch hiện lệnh đang bị tạm dừng
+  fi
+}
+sample() { # $1 pgid $2 tệp ra: mỗi 2s ghi "mem_mb centi_cpu" của cả nhóm tiến trình
+  local fz=0 fz_t=0 cool=0
   while kill -0 "$1" 2>/dev/null; do
     ps -axo pgid=,rss=,pcpu= | awk -v g="$1" '$1==g{r+=$2;c+=$3} END{printf "%d %d\n", r/1024, c}' >> "$2"
-    [ $(( $(now) - lastw )) -ge 5 ] && { write_snapshot; lastw=$(now); }
+    freeze_step "$1"
     sleep 2
   done
 }
 
-pressure() { sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1; } # Linux không có: coi như bình thường
+pressure() { # JOBQ_FAKE_PRESSURE_FILE dùng cho kiểm thử
+  if [ -n "${JOBQ_FAKE_PRESSURE_FILE:-}" ]; then cat "$JOBQ_FAKE_PRESSURE_FILE" 2>/dev/null || echo 1; return 0; fi
+  sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1 # Linux không có: coi như bình thường
+}
 
 pageouts() { vm_stat 2>/dev/null | awk '/^Pageouts/{gsub(/\./,"",$2); print $2+0}'; }
 cpu_percent() { # % CPU (user+sys) đo trong 1 giây: Linux đọc /proc/stat (JOBQ_PROC_STAT dùng cho kiểm thử), macOS dùng top
@@ -216,7 +237,7 @@ fits() { # $1 centi-cpu $2 mem_mb; cần hn hc hm từ held()
   [ "$hn" -eq 0 ] || { [ "$hn" -lt "$B_JOBS" ] && [ $((hc + $1)) -le "$B_CPU" ] && [ $((hm + $2)) -le "$B_MEM" ]; }
 }
 
-# --- Trang web tĩnh: jobq tự ghi $Q_DIR/web/snapshot.js khi có thay đổi, dashboard.html nạp lại file đó (chạy được qua file://, không cần server) ---
+# --- Số đo cho status/watch ---
 headroom() { # số lệnh nữa có thể nhận ngay lúc này, tính từ CPU và RAM trống theo hạn mức hiện tại chia cho nửa độ nặng của lệnh đầu hàng chờ (chưa có lệnh chờ thì lấy 1 nhân, 1GB); máy đang giật hoặc thiếu RAM thì bằng 0
   local cpu po idle mcpu mfree _i wc=$DEF_C wm=$DEF_M first n_cpu n_mem n rc rm; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
   if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${cpu:-0}" -ge "$mcpu" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo 0; return; fi
@@ -224,10 +245,20 @@ headroom() { # số lệnh nữa có thể nhận ngay lúc này, tính từ CPU
   wc=$(( wc * 3 / 4 )); [ "$wc" -lt 25 ] && wc=25; [ "$wm" -lt 100 ] && wm=100; read -r rc rm <<< "$(ramp)"
   n_cpu=$(( ((mcpu - cpu) * NCPU - rc) / wc )); n_mem=$(( ($(free_mb) - mfree - rm) / wm )); n=$n_cpu; [ "$n_mem" -lt "$n" ] && n=$n_mem; [ "$n" -lt 0 ] && n=0; echo "$n"
 }
+wait_reason() { # lý do lệnh đầu hàng chưa được nhận, cùng thứ tự kiểm với gate_ok; rỗng khi không ai chờ
+  [ -n "$(ls "$Q_DIR/queue" 2>/dev/null)" ] || return 0
+  local cpu po idle mcpu mfree _i fr; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"; fr=$(free_mb)
+  if [ "$(pressure)" -ge "$MAX_PRESSURE" ]; then echo "memory pressure is critical"
+  elif [ "$(swap_used_mb)" -ge "$SWAP_MAX_MB" ]; then echo "swap is nearly full"
+  elif [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo "machine is paging to disk"
+  elif [ "${cpu:-0}" -ge "$mcpu" ]; then echo "CPU busy (${cpu}% of ${mcpu}%)"
+  elif [ "$fr" -lt "$mfree" ]; then echo "free RAM low (${fr}MB, needs ${mfree}MB)"
+  else echo "waiting for the previous command to finish starting up"; fi
+}
 snapshot_tsv() {
   local f p w wc wm st args nrun cap emax efree idle; read -r emax efree idle <<< "$(limits)"; nrun=$(held_slots); cap=$(( nrun + $(headroom) )); [ "$cap" -gt "$MAX_JOBS" ] && cap=$MAX_JOBS
-  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_CPU" "$B_MEM" \
-    "$(machine | cut -d' ' -f1)" "$emax" "$(free_mb)" "$efree" "$(pressure)" "$MAX_PRESSURE" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$cap" "$idle"
+  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_CPU" "$B_MEM" \
+    "$(machine | cut -d' ' -f1)" "$emax" "$(free_mb)" "$efree" "$(pressure)" "$MAX_PRESSURE" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$cap" "$idle" "$(swap_used_mb)" "$(wait_reason)"
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue; p=$(readlink "$f"); wc=200; wm=2000
     read -r wc wm 2>/dev/null < "$f.w" || true
@@ -236,7 +267,7 @@ snapshot_tsv() {
       read -r am ac 2>/dev/null <<< "$(tail -n 1 "$Q_DIR/sample.$p" 2>/dev/null)"
       case "${am:-x}${ac:-x}" in *[!0-9]*) ;; *) wc=$ac; wm=$am ;; esac
     fi
-    printf 'RUN\t%s\t%s\t%s\t%s\t%s\n' "$p" "$wc" "$wm" "$(( $(now) - ${st:-0} ))" "$(cmd_of "$p")"
+    printf 'RUN\t%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$wc" "$wm" "$(( $(now) - ${st:-0} ))" "$(cmd_of "$p")" "$([ -e "$Q_DIR/frozen.$p" ] && echo paused)"
   done
   for f in "$Q_DIR"/queue/*; do
     [ -e "$f" ] || continue; p=${f##*-}; wc=200; wm=2000
@@ -251,35 +282,6 @@ snapshot_tsv() {
 cmd_of() { # lệnh người dùng gõ, bỏ phần bọc jobq và ký tự điều khiển
   ps -p "$1" -o args= 2>/dev/null | sed -E 's/^.*jobq run( -[stw] [0-9]+| --cost [^ ]+)* -- //' | tr '\t\r\n' '   '
 }
-snapshot_js() {
-  snapshot_tsv | awk -F'\t' '
-    function q(s){gsub(/\\/,"\\\\",s); gsub(/"/,"\\\"",s); return "\"" s "\""}
-    function join(a,n,  i,o){for(i=1;i<=n;i++)o=o (i>1?",":"") a[i]; return o}
-    $1=="META"{m=sprintf("\"jobs\":%d,\"cpu\":%d,\"mem\":%d,\"load\":%s,\"maxLoad\":%s,\"freeMb\":%d,\"minFreeMb\":%d,\"pressure\":%d,\"maxPressure\":%d,\"ts\":%d,\"timeout\":%d,\"totalMb\":%d,\"cap\":%d,\"idle\":%d",$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)}
-    $1=="RUN"{r[++nr]=sprintf("{\"pid\":%d,\"cpu\":%d,\"mem\":%d,\"started\":%d,\"cmd\":%s}",$2,$3,$4,$5,q($6))}
-    $1=="WAIT"{w[++nw]=sprintf("{\"pid\":%d,\"cpu\":%d,\"mem\":%d,\"queued\":%d,\"cmd\":%s}",$2,$3,$4,$5,q($6))}
-    function nz(x){return x=="-"?"null":x+0}
-    $1=="HIST"{h[++nh]=sprintf("{\"id\":%s,\"start\":%d,\"end\":%s,\"rc\":%s,\"secs\":%s,\"cwd\":%s,\"cmd\":%s}",q($2),$3,nz($4),nz($5),nz($6),q($7),q($8))}
-    $1=="STAT"{s[++ns]=sprintf("{\"runs\":%d,\"cpu\":%d,\"mem\":%d,\"secs\":%d,\"cmd\":%s}",$2,$3,$4,$5,q($6))}
-    END{printf "window.JOBQ = {%s,\"running\":[%s],\"waiting\":[%s],\"stats\":[%s],\"history\":[%s]};\n", m, join(r,nr), join(w,nw), join(s,ns), join(h,nh)}'
-}
-write_snapshot() { # chỉ ghi khi người dùng đã bật trang web bằng `jobq web`; ghi nguyên tử để trình duyệt không đọc nửa chừng
-  [ -d "$Q_DIR/web" ] || return 0
-  local src; src="$(dirname "$(readlink -f "$0")")/dashboard.html"
-  cmp -s "$src" "$Q_DIR/web/index.html" || cp "$src" "$Q_DIR/web/index.html" # so nội dung (không so giờ sửa, chỉ chính xác tới giây) để trang luôn là bản mới nhất
-  snapshot_js > "$Q_DIR/web/snapshot.js.$$" 2>/dev/null && mv "$Q_DIR/web/snapshot.js.$$" "$Q_DIR/web/snapshot.js"
-  return 0
-}
-cmd_web() { # jobq web [--no-open]
-  mkdir -p "$Q_DIR/web" "$Q_DIR/slots" "$Q_DIR/queue"; reap
-  cp "$(dirname "$(readlink -f "$0")")/dashboard.html" "$Q_DIR/web/index.html"
-  write_snapshot
-  echo "$Q_DIR/web/index.html"
-  [ "${1:-}" = "--no-open" ] || { command -v open >/dev/null && open "$Q_DIR/web/index.html"; }
-  return 0
-}
-
-# Gom các lệnh chờ giống nhau (chỉ khác tên tệp, số lô, tệp log) thành một dòng để hàng chờ dài vẫn đọc được.
 AWK_GROUP='function norm(c){ sub(/^sh -c /,"",c); gsub(/[^ \/]+\.(mjs|cjs|js|ts|tsx|sh)/,"*",c); gsub(/[^ ]+\.log/,"*",c); gsub(/[0-9]+\/[0-9]+/,"*",c); gsub(/exit=.*$/,"",c); gsub(/[ ;]+$/,"",c); return c }
   function mmss(s){ s=s<0?0:s; return sprintf("%02d:%02d", int(s/60), s%60) }
   function sz(m){ return (m>=1024) ? sprintf("%.1fGB", m/1024) : (m "MB") }
@@ -288,39 +290,55 @@ AWK_GROUP='function norm(c){ sub(/^sh -c /,"",c); gsub(/[^ \/]+\.(mjs|cjs|js|ts|
 cmd_status() {
   mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap
   snapshot_tsv | awk -F'\t' -v now="$(now)" -v w="${COLUMNS:-110}" "$AWK_GROUP"'
-    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; minf=$8; pr=$9 }
-    $1=="RUN"{ r[++nr]=sprintf("RUN  %-6s %s cpu=%.1f mem=%s  %s", $2, mmss(now-$5), $3/100, sz($4), substr(norm($6),1,w-40)) }
+    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; minf=$8; pr=$9; why=$17 }
+    $1=="RUN"{ r[++nr]=sprintf("RUN  %-6s %s cpu=%.1f mem=%s  %s%s", $2, mmss(now-$5), $3/100, sz($4), ($7=="paused"?"[paused: low RAM] ":""), substr(norm($6),1,w-40)) }
     $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
     END{ printf "running %d · waiting %d · can take %d more | cpu=%s%%/%s%% free=%dMB/%d mem-pressure=%d\n", nr, nw, (cap>nr ? cap-nr : 0), load, maxl, fr, minf, pr
       for(i=1;i<=nr;i++) print r[i]
+      if(nw && why!="") printf "WAIT reason: %s\n", why
       for(i=1;i<=ng;i++){ k=order[i]; printf "WAIT %s %s  %s\n", cnt(n[k]), mmss(now-first[k]), substr(k,1,w-18) } }'
   return 0
 }
 
-draw_watch() { # một khung: thanh đo CPU/RAM/slot, thanh thời gian từng lệnh đang chạy, hàng chờ gom nhóm, lịch sử có ✓/✗
-  snapshot_tsv | awk -F'\t' -v now="$(now)" -v w="${COLUMNS:-110}" "$AWK_GROUP"'
+draw_watch() { # một khung theo lưới cột cố định: ba mục RUNNING/WAITING/RECENT dùng chung các cột nên cột COMMAND thẳng hàng xuyên suốt; ô nào có màu thì đệm khoảng trắng TRƯỚC khi tô để không lệch
+  snapshot_tsv | awk -F'\t' -v now="$(now)" -v clk="$(date +%H:%M:%S)" -v w="${COLUMNS:-110}" -v full="${JOBQ_FULL:-}" "$AWK_GROUP"'
     function rep(c,n,  o){ while(n-- > 0) o=o c; return o }
-    function bar(v,mx,len,  n,f,col){ f=mx>0?v/mx:0; if(f>1)f=1; n=int(f*len+0.5); col=f>0.9?"\033[31m":(f>0.7?"\033[33m":"\033[32m"); return col rep("█",n) "\033[2m" rep("░",len-n) "\033[0m" }
-    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; tot=$13; to=$12 }
-    $1=="RUN"{ ++nr; rp[nr]=$2; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=norm($6) }
-    $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
-    $1=="HIST"{ ++nh; hid[nh]=$2; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }
+    function pl(s,n){ while(length(s)<n) s=s " "; return s }
+    function pr(s,n){ while(length(s)<n) s=" " s; return s }
+    function bar(v,mx,len,fix,  n,f,col){ f=mx>0?v/mx:0; if(f>1)f=1; n=int(f*len+0.5); col=fix!=""?fix:(f>0.9?"\033[31m":(f>0.7?"\033[33m":"\033[32m")); return col rep("█",n) "\033[2m" rep("░",len-n) "\033[0m" }
+    function head(t,extra,col){ printf "\n \033[1;%sm%s\033[0m%s\n", col, t, (extra!="" ? "  \033[2m" extra "\033[0m" : "") }
+    function lab(s){ return "\033[2m" pl(s,7) "\033[0m" }
+    function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s  COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
+    function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,  i){ printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
+      if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",46), substr(cmd,i,cmdw) }
+    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; tot=$13; to=$12; pr_=$9; mp=$10; sw=$16; why=$17 }
+    $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=full?$6:norm($6); rpause[nr]=($7=="paused") }
+    $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5; raw[k]=$6 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
+    $1=="HIST"&&$5!="-"{ ++nh; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }
     END{
-      printf "\033[1mCPU \033[0m %s %3d%%/%d%%   ", bar(load,maxl,16), load, maxl
-      printf "\033[1mRAM \033[0m %s %s free   ", bar(tot-fr,tot,16), sz(fr)
-      printf "\033[1mSlot\033[0m %s %d/%d\n\n", bar(nr,cap,8), nr, cap
-      printf "\033[1;36mRUNNING (%d)\033[0m\n", nr
-      if(!nr) print "  \033[2m(none)\033[0m"
-      for(i=1;i<=nr;i++){ el=now-rs[i]; printf "  \033[32m●\033[0m %s %s  cpu=%.1f mem=%s  %s\n", bar(el,to,10), mmss(el), rc[i]/100, sz(rm[i]), substr(rcmd[i],1,w-48) }
-      printf "\n\033[1;33mWAITING (%d)\033[0m\n", nw
-      if(!nw) print "  \033[2m(none)\033[0m"
-      for(i=1;i<=ng;i++){ k=order[i]; printf "  \033[33m○\033[0m %s %s  %s\n", cnt(n[k]), mmss(now-first[k]), substr(k,1,w-16) }
-      print "\n\033[1mRECENT\033[0m"
-      for(i=1;i<=nh && i<=8;i++){ ok=(hrc[i]=="0"); run=(hrc[i]=="-"); printf "  %s %6s  %s\n", run?"\033[36m●\033[0m":(ok?"\033[32m✓\033[0m":"\033[31m✗ " hrc[i] "\033[0m"), (hs[i]=="-"?"":hs[i] "s"), substr(hc[i],1,w-14) }
+      nr+=0; nw+=0; nh+=0; ng+=0
+      cmdw=w-46; if(cmdw<16) cmdw=16
+      left=sprintf(" jobq  %d running . %d waiting", nr, nw); pad=(w-1)-length(left)-length(clk); if(pad<1)pad=1
+      printf " \033[1mjobq\033[0m  \033[2m%d running · %d waiting\033[0m%s\033[2m%s\033[0m\n \033[2m%s\033[0m\n", nr, nw, rep(" ",pad), clk, rep("─",w-2)
+      printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,maxl,14), pl(sprintf("%d%% of %d%%",load,maxl),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
+      if(pr_>=mp){pc="\033[31m";pg="●";pw="critical"} else if(pr_>=2){pc="\033[33m";pg="▲";pw="elevated"} else {pc="\033[32m";pg="●";pw="normal"}
+      printf " %s%s  %s    %s%s%s %s\033[0m  Swap %s\n", lab("Slots"), bar(nr,cap,14,"\033[36m"), pl(nr " of " cap,15), lab("Memory"), pc, pg, pl(pw,12), sz(sw)
+      head("RUNNING", "", "36")
+      if(!nr) print "   \033[2m(nothing running)\033[0m"; else hdr("TIME","VS LIMIT","CORES","MEM","STATE")
+      for(i=1;i<=nr;i++){ el=now-rs[i]
+        row(rpause[i]?"‖":"●", rpause[i]?"\033[33m":"\033[32m", mmss(el), bar(el,to,8), pr(sprintf("%.1f",rc[i]/100),5), pr(sz(rm[i]),7), rpause[i]?"\033[1;33m":"\033[32m", rpause[i]?"PAUSED":"running", rcmd[i]) }
+      head("WAITING", (nw && why!="") ? "· " why : "", "33")
+      if(!nw) print "   \033[2m(queue is empty)\033[0m"; else hdr("WAIT","COUNT","","","STATE")
+      for(i=1;i<=ng;i++){ k=order[i]; c=n[k]
+        row("○", "\033[33m", mmss(now-first[k]), pl(c>1?"x" c:"",8), pr("",5), pr("",7), "\033[33m", "waiting", full?raw[k]:k) }
+      head("RECENT", "", "37")
+      if(!nh) print "   \033[2m(no finished commands yet)\033[0m"; else hdr("TOOK","RESULT","","","STATE")
+      for(i=1;i<=nh && i<=8;i++){ ok=(hrc[i]=="0"); cc=ok?"\033[32m":"\033[31m"
+        row(ok?"✓":"✗", cc, pr(hs[i] "s",5), cc pl(ok?"ok":"exit " hrc[i],8) "\033[0m", pr("",5), pr("",7), cc, ok?"done":"failed", hc[i]) }
     }'
 }
 cmd_watch() { # jobq watch [-n GIÂY]: dùng màn hình phụ để thoát ra terminal không bị bẩn; vẽ đè lên khung cũ nên không nhấp nháy
-  local every=2 key; [ "${1:-}" = "-n" ] && every=${2:-2}
+  local every=2 key full=""; [ "${1:-}" = "-n" ] && every=${2:-2}
   case "$every" in ''|*[!0-9]*|0) echo "jobq: -n needs a positive whole number of seconds" >&2; exit 2 ;; esac
   [ -t 1 ] || { echo "jobq: watch needs a terminal (use 'jobq status' when writing to a file)" >&2; exit 2; }
   mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"
@@ -328,10 +346,11 @@ cmd_watch() { # jobq watch [-n GIÂY]: dùng màn hình phụ để thoát ra te
   printf '\033[?1049h\033[?25l'
   while :; do
     reap
-    local frame; frame=$(printf '\033[1mjobq watch\033[0m \033[2m· refresh every %ss · q to quit\033[0m\n\n' "$every"; draw_watch)
+    local frame; frame=$(JOBQ_FULL=$full draw_watch; printf '\n \033[2mrefreshes every %ss · f: %s full commands · q: quit\033[0m\n' "$every" "$([ -n "$full" ] && echo hide || echo show)")
     printf '\033[H%s\033[J' "$(printf '%s\n' "$frame" | sed $'s/$/\\\033[K/')"
     key=""; read -rs -t "$every" -n1 key 2>/dev/null || true
     [ "$key" = q ] && exit 0
+    [ "$key" = f ] && { [ -n "$full" ] && full="" || full=1; }
   done
 }
 cmd_stats() { # lệnh nào nặng: số lần chạy, CPU/RAM lớn nhất, thời gian trung bình
@@ -357,22 +376,20 @@ cmd_split() { # chia file thành N lô liền nhau (giữ các file cùng thư m
   done
 }
 
-# --- Lịch sử lệnh: mỗi lệnh có runs/<id>.meta (1 dòng, cách nhau bằng tab, ô trống ghi "-"), runs/<id>.log (output thô), runs/<id>.js (cho trang web) ---
+# --- Lịch sử lệnh: mỗi lệnh có runs/<id>.meta (1 dòng, cách nhau bằng tab, ô trống ghi "-"), runs/<id>.log (output thô) ---
 fmt_time() { date -r "$1" +%H:%M:%S 2>/dev/null || date -d "@$1" +%H:%M:%S; }
 meta_write() { # id start end rc secs cwd cmd
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$Q_DIR/runs/$1.meta.tmp" && mv "$Q_DIR/runs/$1.meta.tmp" "$Q_DIR/runs/$1.meta"
 }
-seal_log() { # cắt output quá dài (giữ phần cuối) và tạo bản .js để trang web nạp được qua file://
-  local id=$1 log="$Q_DIR/runs/$1.log" v; [ -f "$log" ] || return 0
+seal_log() { # cắt output quá dài (giữ phần cuối)
+  local id=$1 log="$Q_DIR/runs/$1.log"; [ -f "$log" ] || return 0
   if [ "$(wc -c < "$log")" -gt $(( LOG_MAX_KB * 1024 )) ]; then tail -c $(( LOG_MAX_KB * 1024 )) "$log" > "$log.tmp" && mv "$log.tmp" "$log"; fi
-  command -v jq >/dev/null || return 0
-  v=$(jq -Rs . < "$log" 2>/dev/null) && [ -n "$v" ] && printf 'window.JOBQ_LOGS=window.JOBQ_LOGS||{};window.JOBQ_LOGS["%s"]=%s;\n' "$id" "$v" > "$Q_DIR/runs/$id.js"
   return 0
 }
 prune_runs() { # chỉ giữ KEEP_RUNS lệnh gần nhất
   local f n=0
   for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
-    n=$((n + 1)); [ "$n" -gt "$KEEP_RUNS" ] && rm -f "${f%.meta}.meta" "${f%.meta}.log" "${f%.meta}.js"
+    n=$((n + 1)); [ "$n" -gt "$KEEP_RUNS" ] && rm -f "${f%.meta}.meta" "${f%.meta}.log"
   done
   return 0
 }
@@ -456,17 +473,16 @@ cmd_run() {
   read -r W_CPU W_MEM <<< "$(estimate "$key")"
   case "$COST" in *cpu=*) W_CPU=$(cc "$(echo "$COST" | sed -E 's/.*cpu=([0-9.]+).*/\1/')") ;; esac
   case "$COST" in *mem=*) W_MEM=$(echo "$COST" | sed -E 's/.*mem=([0-9]+).*/\1/') ;; esac
-  echo "$W_CPU $W_MEM" > "$ticket"; write_snapshot # lệnh khác đọc điểm nặng của lệnh đầu hàng để quyết định chạy lách
+  echo "$W_CPU $W_MEM" > "$ticket" # lệnh khác đọc điểm nặng của lệnh đầu hàng để quyết định chạy lách
 
   release() {
     [ -n "$sp" ] && kill -- "-$sp" 2>/dev/null
     [ -n "$wd" ] && kill -- "-$wd" 2>/dev/null
-    [ -n "$pid" ] && alive "$pid" && { kids=$(tree_pids "$pid"); kill -TERM -- "-$pid" $kids 2>/dev/null; sleep 1; kill -KILL -- "-$pid" $kids 2>/dev/null; }
+    [ -n "$pid" ] && alive "$pid" && { kids=$(tree_pids "$pid"); kill -CONT -- "-$pid" $kids 2>/dev/null; kill -TERM -- "-$pid" $kids 2>/dev/null; sleep 1; kill -KILL -- "-$pid" $kids 2>/dev/null; }
     [ -n "$got" ] && [ "$(readlink "$Q_DIR/slots/$got" 2>/dev/null)" = "$$" ] && rm -f "$Q_DIR/slots/$got" "$Q_DIR/slots/$got.w"
     finish_run 130
-    rm -f "$ticket" "$flag" "$samples" ${fifo:+"$fifo"}
+    rm -f "$ticket" "$flag" "$samples" "$Q_DIR/frozen.$$" ${fifo:+"$fifo"}
     [ "$(cat "$Q_DIR/admit.lock/pid" 2>/dev/null)" = "$$" ] && unlock
-    write_snapshot
     return 0
   }
   trap 'release; exit 130' INT TERM
@@ -500,7 +516,7 @@ cmd_run() {
     [ -n "$got" ] && break
     sleep 1
   done
-  rm -f "$ticket"; write_snapshot
+  rm -f "$ticket"
 
   # Lưu lịch sử + output: lệnh ghi qua ống tên (fifo) vào tee, tee vừa in ra cho người gọi vừa ghi vào tệp. stdout và stderr được gộp chung.
   mkdir -p "$Q_DIR/runs"
@@ -532,7 +548,7 @@ cmd_run() {
     printf '%s\t%s\t%s\t%s\t%s\n' "$key" "${cp:-0}" "${mm:-0}" "$(( $(now) - started ))" "$*" >> "$HIST"
     [ "$(wc -l < "$HIST")" -gt 4000 ] && { tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; }
   fi
-  rm -f "$samples"
+  rm -f "$samples" "$Q_DIR/frozen.$$"
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$teepid" 2>/dev/null || break; sleep 0.25; done # đợi tee ghi nốt output
   rm -f "$fifo"
   if [ -e "$flag" ]; then
@@ -559,8 +575,6 @@ case "${1:-}" in
   watch) shift; cmd_watch "$@" ;;
   split) shift; cmd_split "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  web) shift; cmd_web "$@" ;;
-  snapshot) snapshot_js ;;
   clean) mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap; [ -f "$HIST" ] && tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; echo "jobq: removed dead slots/tickets, history trimmed to 2000 lines" ;;
   *) sed -n '2,8p' "$0" >&2; exit 2 ;;
 esac
