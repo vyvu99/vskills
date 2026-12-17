@@ -14,6 +14,7 @@ A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and wri
 
 - A feature isn't done while the UI doesn't reflect the backend. For API, job or CLI work, say "no UI impact".
 - On-screen text says which part of the page it is about. A note about one part (a progress bar computed from one assessment period) must not read as if the whole page (a person's profile) belongs to that period.
+- On-screen text is short, plain and written for the person reading it. Name things the way that person would, not by an internal label or a process word ("surprise questions", "audited", "AI-generated"), and leave out filler that sounds machine-written or makes the reader feel caught out. Read each label once as the reader, and cut it if they would ask "why is this telling me that?".
 
 ## Delegation
 
