@@ -15,7 +15,7 @@ flowchart LR
 
 ## Install
 
-Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (lint rules, `check-skills`), `jq` (evals, `jobq` hooks and dashboard).
+Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (lint rules, `check-skills`), `jq` (evals, `jobq` hooks).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills

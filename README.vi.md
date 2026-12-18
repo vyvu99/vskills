@@ -15,7 +15,7 @@ flowchart LR
 
 ## Cài đặt
 
-Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (lint rule, `check-skills`), `jq` (eval, các hook và dashboard của `jobq`).
+Cần một CLI đọc được skill `SKILL.md` (Claude Code, Codex, Gemini CLI…), `git` và `bash`. Tùy chọn: `gh` (skill GitHub), Node.js (lint rule, `check-skills`), `jq` (eval, các hook của `jobq`).
 
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
