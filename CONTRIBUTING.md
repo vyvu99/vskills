@@ -8,7 +8,7 @@ Bug reports, ideas and pull requests are welcome. For a large change, open an is
 |---|---|
 | `skills/<name>/SKILL.md`, `SKILL.vi.md` | One skill, English and Vietnamese with the same line count |
 | `skills/_vskills-shared/` | Reference docs shared by skills |
-| `claude-md/` | Starter rules for `--with-rules` (`CLAUDE.md`, plus `jobq-rules.md` with `--with-scripts`); `optional-rules.md` is not installed |
+| `claude-md/` | Starter rules the installer uses when you have no `~/.claude/CLAUDE.md` (`CLAUDE.md`, plus `jobq-rules.md`); `optional-rules.md` is not installed |
 | `evals/` | Trigger and behavior evals (`scripts/run-evals.sh`, calls `claude -p`, billable) |
 | `scripts/` | Opt-in tools: `lint-rules`, `job-queue` |
 

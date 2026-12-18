@@ -16,10 +16,10 @@ Hàng đợi cho các lệnh nặng (test, typecheck, build, e2e, xử lý ảnh
 ## Cài đặt
 
 ```bash
-./install.sh --with-scripts   # link thư mục này vào ~/.claude/scripts/job-queue và jobq, stepper, lint-script vào ~/.local/bin
+./install.sh   # link thư mục này vào ~/.claude/scripts/job-queue và jobq, stepper, lint-script vào ~/.local/bin
 ```
 
-Cần `~/.local/bin` có trong `PATH`. Bước cuối chưa tự động (vì sẽ sửa `settings.json` của bạn): gắn hook vào `~/.claude/settings.json`, thêm vào mảng `hooks.PreToolUse`:
+Cần `~/.local/bin` có trong `PATH`. Bộ cài cũng thêm hook (cần `jq`): `jobq-guard` ở PreToolUse và `jobq-stop-guard` ở Stop cho Claude, Codex, Command Code và Factory Droid, và `opencode-plugin/` cho OpenCode. Plugin chạy cùng `jobq-guard` và thêm lời nhắc vào kết quả của lệnh. Muốn gắn hook Claude bằng tay, thêm vào mảng `hooks.PreToolUse` trong `~/.claude/settings.json`:
 
 ```json
 { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-guard", "timeout": 5 }] }

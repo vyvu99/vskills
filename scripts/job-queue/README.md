@@ -16,10 +16,10 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 ## Installation
 
 ```bash
-./install.sh --with-scripts   # link this folder into ~/.claude/scripts/job-queue and jobq, stepper, lint-script into ~/.local/bin
+./install.sh   # links this folder into ~/.claude/scripts/job-queue and jobq, stepper, lint-script into ~/.local/bin
 ```
 
-`~/.local/bin` must be in `PATH`. The last step is not automated (it would edit your `settings.json`): attach the hook in `~/.claude/settings.json` by adding to the `hooks.PreToolUse` array:
+`~/.local/bin` must be in `PATH`. The installer also adds the hooks (needs `jq`): `jobq-guard` on PreToolUse and `jobq-stop-guard` on Stop for Claude, Codex, Command Code and Factory Droid, and `opencode-plugin/` for OpenCode. The plugin runs the same `jobq-guard` and appends its reminder to the command's result. To attach the Claude hook by hand, add to `hooks.PreToolUse` in `~/.claude/settings.json`:
 
 ```json
 { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-guard", "timeout": 5 }] }

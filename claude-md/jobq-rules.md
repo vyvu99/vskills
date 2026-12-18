@@ -1,6 +1,6 @@
 ## Job Queue
 
-Rules for `scripts/job-queue`. `install.sh --with-rules --with-scripts` appends this file to the starter rules.
+Rules for `scripts/job-queue`. `install.sh` appends this file to the starter rules when it creates `~/.claude/CLAUDE.md`.
 
 - Run every heavy command (tests, typecheck, build, e2e, `check-*` scripts) through the job queue: `jobq run -- <command>` (see `scripts/job-queue`). It caps the machine at 2 concurrent heavy jobs, waits while load/RAM is high, applies a timeout and lowers CPU/IO priority. Never run them directly or fan them out yourself (`&`, `xargs -P`, parallel subagents); exit 124 means the command ran past its limit — split it into shorter batches and push each batch again; never raise `-t`, never skip. Scripts you write should read `JOBQ_WORKERS` as their default worker count.
 - Run EVERY `jobq run`/`stepper` with `run_in_background: true` (a hook reminds you; put `JOBQ_FG=1` in front only when the next step needs the result and no independent work remains). While it runs, do other work; you are notified on exit, so never poll or `sleep`. Never use load, RAM or `jobq status` to decide whether to push: the queue never fills, so push all independent commands at once, one background call each.

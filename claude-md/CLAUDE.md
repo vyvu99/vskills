@@ -1,6 +1,6 @@
 # General Engineering Rules
 
-A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and write to. `--with-rules` uses it only when you have no `~/.claude/CLAUDE.md` of your own (see `install.sh`). It is copied, not symlinked, so edit it freely. Stack-specific and personal-taste rules are in `claude-md/optional-rules.md`.
+A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and write to. `install.sh` uses it only when you have no `~/.claude/CLAUDE.md` of your own (see `install.sh`). It is copied, not symlinked, so edit it freely. Stack-specific and personal-taste rules are in `claude-md/optional-rules.md`.
 
 ## Principles
 

@@ -5,7 +5,7 @@
 
 🌐 English | [Tiếng Việt](README.vi.md)
 
-Skills for the full life of a coding task: spec, plan, build, review, fix. Each skill is a plain `SKILL.md` symlinked into `~/.claude/skills` (Claude Code) and, with `--target`, the skills folders of Codex, Gemini CLI, Copilot CLI, OpenCode, Kiro and Command Code. No plugin layer, no config file.
+Skills for the full life of a coding task: spec, plan, build, review, fix. Each skill is a plain `SKILL.md` symlinked into the skills folder of every AI coding CLI found on your machine. No plugin layer, no config file.
 
 ```mermaid
 flowchart LR
@@ -15,8 +15,7 @@ flowchart LR
 
 ## Install
 
-Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, Gemini CLI…), `git` and `bash`. Optional: `gh` (GitHub skills), Node.js (lint rules, `check-skills`), `jq` (evals, `jobq` hooks).
-
+Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, OpenCode…), `git` and `bash`. Optional: `jq` (hooks, evals), `gh` (GitHub skills), Node.js (lint rules, `check-skills`).
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
 ./install.sh
@@ -25,14 +24,16 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skills are written for Claude Code, and the behaviour evals run only there. On other CLIs the installer links the files and each skill carries a tool-name note, but nobody has verified that the workflows behave the same.
 
-| Flag | Effect |
+There are no install options except `--dry-run` (print what would happen, change nothing). The installer looks for each CLI (its command on `PATH`, or its config folder; Claude Code always) and, for every one it finds:
+
+| Step | What it does |
 |---|---|
-| `--lang=vi` | Install the Vietnamese variant of every skill |
-| `--target=<list>` | Comma list of `claude` (default), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `qwen`, `amp`, `kilo`, `crush`, `zed`, `goose`, `cline`, `junie`, `agents`, or `all`. Links skills into each CLI's skills folder. Cursor, Windsurf, Roo, Factory Droid, Warp, Devin CLI and Pi read the shared `~/.agents/skills`, so `agents` covers them |
-| `--with-scripts` | Also install lint rules and the `jobq` job queue |
-| `--with-rules` | Replace each target's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) with your `~/.claude/CLAUDE.md` (the repo starter if you have none); the old file is kept as `.bak.<timestamp>` |
-| `--with-hooks` | With `--with-scripts` and `jq`, add the `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop) hooks to the CLIs whose hook config is documented: `claude`, `codex`, `commandcode`, `droid` (the shell tool's matcher name is set per CLI). Existing hook files are backed up and your own hooks kept; running it twice adds nothing. The `vsweep` stop guard is added for `claude` only, because only Claude can arm it. Other CLIs are skipped: OpenCode and Amp take hooks as JavaScript plugins that cannot hold a turn open, and Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format |
-| `--dry-run` | Print what would happen, change nothing |
+| Skills | Symlinks every skill into the CLI's skills folder. Claude, Gemini, Copilot, OpenCode, Kiro, Command Code, Cline and Junie have their own; Codex, Qwen, Amp, Kilo, Crush, Zed, Goose, Factory Droid, Cursor, Windsurf, Warp, Devin CLI, Pi and Roo read the shared `~/.agents/skills` |
+| Scripts | Links the lint rules and the `jobq` job queue into `~/.claude/scripts`, and `jobq`, `stepper`, `lint-script` into `~/.local/bin` |
+| Instruction file | Links the CLI's instruction file (`AGENTS.md`, `GEMINI.md`…) to your `~/.claude/CLAUDE.md`, so one edit reaches all. A file the CLI already has is kept; with no `CLAUDE.md` yet, the repo starter creates it |
+| Hooks | With `jq`, adds the `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop) hooks to Claude, Codex, Command Code and Factory Droid, and a reminder plugin to OpenCode. The shell tool's name differs per CLI, so each gets its own matcher. Your hook files are backed up and your own hooks kept; running again adds nothing. The `vsweep` stop guard goes to Claude only, because only Claude can arm it |
+
+Other CLIs get skills but no hooks: Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format. Skills come in Vietnamese when your locale starts with `vi`, English otherwise.
 
 Skills are symlinks, so editing the repo edits the installed skill. Edit the files in the repo folder, not through `~/.claude/skills/...`: some tools refuse to write through a symlink. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
 
@@ -61,12 +62,12 @@ Flags and edge cases are in `skills/<name>/SKILL.md`.
 `jobq` keeps the machine responsive when Claude launches heavy commands: it runs a few at a time, limits derived from your CPU and RAM, and reports commands that exceed their time limit so they can be split.
 
 ```bash
-./install.sh --with-scripts        # links jobq, stepper, lint-script into ~/.local/bin
+./install.sh                        # also links jobq, stepper, lint-script into ~/.local/bin
 jobq run -- pnpm --filter api test # queue a command
 jobq watch                         # live view in the terminal (q to quit)
 ```
 
-To have Claude reminded to use it, copy the `jobq-guard` hook (advisory, never blocks) into `~/.claude/settings.json` (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
+The installer also adds the `jobq-guard` hook (advisory, never blocks) to the CLIs that support hooks, so the agent is reminded to use it (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
 
 ## Contributing
 

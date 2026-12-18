@@ -5,7 +5,7 @@
 
 🌐 [English](README.md) | Tiếng Việt
 
-Bộ skill cho toàn bộ vòng đời một task lập trình: specs, plan, code, review, sửa. Mỗi skill là một tệp `SKILL.md` thuần, được symlink vào `~/.claude/skills` (Claude Code) và, với `--target`, thư mục skill của Codex, Gemini CLI, Copilot CLI, OpenCode, Kiro, Command Code. Không có lớp plugin, không có tệp cấu hình.
+Bộ skill cho toàn bộ vòng đời một task lập trình: specs, plan, code, review, sửa. Mỗi skill là một tệp `SKILL.md` thuần, được symlink vào thư mục skill của mọi CLI lập trình AI tìm thấy trên máy bạn. Không có lớp plugin, không có tệp cấu hình.
 
 ```mermaid
 flowchart LR
@@ -25,14 +25,16 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skill được viết cho Claude Code, và eval hành vi chỉ chạy ở đó. Với CLI khác, bộ cài đã đặt symlink và mỗi skill có ghi chú đổi tên công cụ, nhưng chưa ai kiểm chứng các quy trình chạy giống nhau.
 
-| Cờ | Tác dụng |
+Bộ cài không có tuỳ chọn nào ngoài `--dry-run` (in ra việc sẽ làm, không đổi gì). Nó tự tìm từng CLI (lệnh nằm trong `PATH`, hoặc thư mục cấu hình của CLI đó; Claude Code luôn được tính) rồi với mỗi CLI tìm thấy:
+
+| Bước | Việc làm |
 |---|---|
-| `--lang=vi` | Cài bản tiếng Việt của mọi skill |
-| `--target=<danh sách>` | Danh sách cách nhau bằng dấu phẩy: `claude` (mặc định), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `qwen`, `amp`, `kilo`, `crush`, `zed`, `goose`, `cline`, `junie`, `agents`, hoặc `all`. Đặt symlink skill vào thư mục skill của từng CLI. Cursor, Windsurf, Roo, Factory Droid, Warp, Devin CLI và Pi đọc thư mục chung `~/.agents/skills`, nên `agents` đã bao phủ |
-| `--with-scripts` | Cài thêm lint rule và hàng đợi lệnh `jobq` |
-| `--with-rules` | Thay tệp chỉ dẫn của từng đích (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) bằng `~/.claude/CLAUDE.md` của bạn (chưa có thì dùng quy tắc khởi tạo của repo); tệp cũ được giữ lại thành `.bak.<giờ>` |
-| `--with-hooks` | Kèm `--with-scripts` và `jq`: thêm hook `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop) vào các CLI có định dạng hook đã được tài liệu mô tả: `claude`, `codex`, `commandcode`, `droid` (tên công cụ chạy lệnh được đặt riêng cho từng CLI). Tệp hook cũ được sao lưu, hook của bạn được giữ, chạy hai lần không thêm trùng. Hook chặn dừng của `vsweep` chỉ thêm cho `claude`, vì chỉ Claude mới bật được nó. CLI khác bị bỏ qua: OpenCode và Amp nhận hook dưới dạng plugin JavaScript, không giữ được lượt làm việc; Gemini, Copilot, Qwen, Cursor, Kiro, Goose và Cline dùng tên sự kiện khác hoặc chưa có định dạng cấp người dùng được xác minh |
-| `--dry-run` | In ra việc sẽ làm, không đổi gì |
+| Skill | Symlink mọi skill vào thư mục skill của CLI. Claude, Gemini, Copilot, OpenCode, Kiro, Command Code, Cline và Junie có thư mục riêng; Codex, Qwen, Amp, Kilo, Crush, Zed, Goose, Factory Droid, Cursor, Windsurf, Warp, Devin CLI, Pi và Roo đọc thư mục chung `~/.agents/skills` |
+| Script | Liên kết lint rule và hàng đợi lệnh `jobq` vào `~/.claude/scripts`, và `jobq`, `stepper`, `lint-script` vào `~/.local/bin` |
+| Tệp chỉ dẫn | Liên kết tệp chỉ dẫn của CLI (`AGENTS.md`, `GEMINI.md`…) tới `~/.claude/CLAUDE.md` của bạn, sửa một nơi là mọi CLI thấy. Tệp CLI đã có thì giữ nguyên; chưa có `CLAUDE.md` thì tạo từ quy tắc khởi tạo của repo |
+| Hook | Có `jq` thì thêm hook `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop) cho Claude, Codex, Command Code và Factory Droid, và plugin nhắc nhở cho OpenCode. Tên công cụ chạy lệnh mỗi CLI một khác nên mỗi CLI có matcher riêng. Tệp hook cũ được sao lưu, hook của bạn được giữ, chạy lại không thêm trùng. Hook chặn dừng của `vsweep` chỉ thêm cho Claude, vì chỉ Claude bật được nó |
+
+CLI khác chỉ có skill, không có hook: Gemini, Copilot, Qwen, Cursor, Kiro, Goose và Cline dùng tên sự kiện khác hoặc chưa có định dạng cấp người dùng được xác minh. Skill là bản tiếng Việt khi ngôn ngữ máy bắt đầu bằng `vi`, còn lại là tiếng Anh.
 
 Skill là symlink nên sửa trong repo là sửa skill đã cài. Hãy sửa tệp trong thư mục repo, không sửa qua `~/.claude/skills/...`: một số công cụ từ chối ghi qua symlink. Tệp, thư mục hoặc symlink của riêng bạn ở đích được đổi tên thành `<path>.bak.<timestamp>`, không bao giờ bị xóa. Chạy lại sẽ gỡ các skill đã bị xóa khỏi repo.
 
@@ -61,12 +63,12 @@ Cờ và trường hợp biên nằm trong `skills/<name>/SKILL.md`.
 `jobq` giữ cho máy luôn mượt khi Claude chạy lệnh nặng: chỉ chạy vài lệnh cùng lúc, giới hạn tự suy ra từ CPU và RAM, và báo các lệnh quá giới hạn thời gian để chia nhỏ.
 
 ```bash
-./install.sh --with-scripts        # liên kết jobq, stepper, lint-script vào ~/.local/bin
+./install.sh                        # cũng liên kết jobq, stepper, lint-script vào ~/.local/bin
 jobq run -- pnpm --filter api test # đưa một lệnh vào hàng đợi
 jobq watch                         # màn hình sống ngay trong terminal (bấm q để thoát)
 ```
 
-Để Claude được nhắc dùng hàng đợi, chép hook `jobq-guard` (chỉ nhắc, không chặn) vào `~/.claude/settings.json` (cần `jq`). Chi tiết: [`scripts/job-queue/README.vi.md`](scripts/job-queue/README.vi.md).
+Bộ cài cũng thêm hook `jobq-guard` (chỉ nhắc, không chặn) cho các CLI hỗ trợ hook, để agent được nhắc dùng hàng đợi (cần `jq`). Chi tiết: [`scripts/job-queue/README.vi.md`](scripts/job-queue/README.vi.md).
 
 ## Đóng góp
 

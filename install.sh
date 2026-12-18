@@ -1,41 +1,27 @@
 #!/bin/bash
-# Symlink skills (+ optionally scripts, starter rules) into ~/.claude,
-# and remove any previously-installed skill symlinks whose source was since
-# deleted from this repo.
-# Usage: ./install.sh [--dry-run] [--with-scripts] [--with-rules] [--with-hooks] [--lang=en|vi] [--target=<list>] [--help]
-# --target: comma list of claude (default), codex, gemini, copilot, opencode, kiro, commandcode, qwen, amp, kilo, crush, zed, goose, droid, cline, junie, agents, all.
-#   Each links the skills into that CLI's skills folder; --with-rules replaces that CLI's instruction file
-#   (CLAUDE.md / AGENTS.md / GEMINI.md / copilot-instructions.md) with your ~/.claude/CLAUDE.md (the repo starter if you have none), keeping a .bak copy.
-#   --with-hooks adds the job-queue hooks (needs --with-scripts and jq) to the CLIs whose hook format is documented:
-#   claude, codex, commandcode, droid. The others have no hook entry; see README.
-#   codex, agents, qwen, amp, kilo, crush, zed and goose use ~/.agents/skills, the shared folder many other CLIs also read; cline and junie have their own.
+# Installs vskills for every AI coding CLI found on this machine. Run it again after a pull to update.
+# Usage: ./install.sh [--dry-run]
+# A CLI counts as found when its command is on PATH or its config folder exists (Claude Code always counts). For each one it:
+#   - symlinks the skills into the CLI's skills folder (many CLIs share ~/.agents/skills);
+#   - links this repo's scripts into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
+#   - adds the job-queue hooks where the CLI's hook format is documented (needs jq);
+#   - links the CLI's instruction file to your ~/.claude/CLAUDE.md, only when it has none (the repo starter fills in a missing one).
+# A file of yours that is in the way is moved aside to <name>.bak.<timestamp>, never deleted.
+# Skills come in Vietnamese (SKILL.vi.md) when your locale is vi, English otherwise.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=false
-WITH_SCRIPTS=false
-WITH_RULES=false
-WITH_HOOKS=false
-LANG_CHOICE=en
-TARGET=claude
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
-    --with-scripts) WITH_SCRIPTS=true ;;
-    --with-rules) WITH_RULES=true ;;
-    --with-hooks) WITH_HOOKS=true ;;
-    --lang=*) LANG_CHOICE="${arg#--lang=}" ;;
-    --target=*) TARGET="${arg#--target=}" ;;
     -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "[install] unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
-
-case "$LANG_CHOICE" in
-  en|vi) ;;
-  *) echo "[install] unsupported --lang=$LANG_CHOICE (use en or vi)" >&2; exit 2 ;;
-esac
+LANG_CHOICE=en
+case "${LC_ALL:-${LANG:-}}" in vi*) LANG_CHOICE=vi ;; esac
 
 # target_info <name> — sets SK (skills folder) and MD (instruction file, empty if none)
 target_info() {
@@ -47,27 +33,50 @@ target_info() {
     opencode)    SK="$HOME/.config/opencode/skills"; MD="$HOME/.config/opencode/AGENTS.md" ;;
     kiro)        SK="$HOME/.kiro/skills";            MD="" ;;
     commandcode) SK="$HOME/.commandcode/skills";     MD="$HOME/.commandcode/AGENTS.md" ;;
-    agents)      SK="$HOME/.agents/skills";          MD="" ;;
-    # These read ~/.agents/skills themselves; each entry only adds its own instruction file for --with-rules.
+    # These read ~/.agents/skills themselves; each entry only adds its own instruction file.
     qwen)        SK="$HOME/.agents/skills";          MD="$HOME/.qwen/QWEN.md" ;;
     amp)         SK="$HOME/.agents/skills";          MD="$HOME/.config/amp/AGENTS.md" ;;
     kilo)        SK="$HOME/.agents/skills";          MD="$HOME/.config/kilo/AGENTS.md" ;;
     crush)       SK="$HOME/.agents/skills";          MD="$HOME/.config/crush/CRUSH.md" ;;
     zed)         SK="$HOME/.agents/skills";          MD="$HOME/.config/zed/AGENTS.md" ;;
     goose)       SK="$HOME/.agents/skills";          MD="$HOME/.config/goose/.goosehints" ;;
-    # These two do not read ~/.agents/skills, so they get their own folder.
     droid)       SK="$HOME/.agents/skills";          MD="" ;;
+    # These two do not read ~/.agents/skills, so they get their own folder.
     cline)       SK="$HOME/.cline/skills";           MD="$HOME/.agents/AGENTS.md" ;;
     junie)       SK="$HOME/.junie/skills";           MD="$HOME/.junie/AGENTS.md" ;;
-    *) return 1 ;;
+    # Cursor, Windsurf, Warp, Devin, Pi and Roo read the shared folder and need nothing of their own.
+    agents)      SK="$HOME/.agents/skills";          MD="" ;;
   esac
 }
-KNOWN_TARGETS="claude, codex, gemini, copilot, opencode, kiro, commandcode, qwen, amp, kilo, crush, zed, goose, droid, cline, junie, agents"
-[[ "$TARGET" == all ]] && TARGET="claude,codex,gemini,copilot,opencode,kiro,commandcode,qwen,amp,kilo,crush,zed,goose,droid,cline,junie"
-[[ -n "${TARGET//,/}" ]] || { echo "[install] --target= is empty (use $KNOWN_TARGETS or all; see --help)" >&2; exit 2; }
-IFS=',' read -ra TARGETS <<< "$TARGET"
-for t in "${TARGETS[@]}"; do
-  target_info "$t" || { echo "[install] unsupported --target=$t (use $KNOWN_TARGETS or all)" >&2; exit 2; }
+# found <name> — is that CLI on this machine: a command on PATH, or its config folder
+found() {
+  local -a cmds=() dirs=(); local c d
+  case "$1" in
+    claude) return 0 ;;
+    codex)       cmds=(codex);               dirs=("$HOME/.codex") ;;
+    gemini)      cmds=(gemini);              dirs=("$HOME/.gemini") ;;
+    copilot)     cmds=(copilot);             dirs=("$HOME/.copilot") ;;
+    opencode)    cmds=(opencode);            dirs=("$HOME/.config/opencode") ;;
+    kiro)        cmds=(kiro-cli kiro);       dirs=("$HOME/.kiro") ;;
+    commandcode) cmds=(cmd commandcode);     dirs=("$HOME/.commandcode") ;;
+    qwen)        cmds=(qwen);                dirs=("$HOME/.qwen") ;;
+    amp)         cmds=(amp);                 dirs=("$HOME/.config/amp") ;;
+    kilo)        cmds=(kilo);                dirs=("$HOME/.config/kilo") ;;
+    crush)       cmds=(crush);               dirs=("$HOME/.config/crush") ;;
+    zed)         cmds=(zed);                 dirs=("$HOME/.config/zed") ;;
+    goose)       cmds=(goose);               dirs=("$HOME/.config/goose") ;;
+    droid)       cmds=(droid);               dirs=("$HOME/.factory") ;;
+    cline)       cmds=(cline);               dirs=("$HOME/.cline") ;;
+    junie)                                   dirs=("$HOME/.junie") ;;
+    agents)      cmds=(cursor windsurf warp devin pi); dirs=("$HOME/.agents" "$HOME/.cursor" "$HOME/.codeium" "$HOME/.warp" "$HOME/.config/devin" "$HOME/.pi" "$HOME/.roo") ;;
+  esac
+  for c in ${cmds[@]+"${cmds[@]}"}; do command -v "$c" >/dev/null && return 0; done
+  for d in ${dirs[@]+"${dirs[@]}"}; do [[ -d "$d" ]] && return 0; done
+  return 1
+}
+TARGETS=()
+for t in claude codex gemini copilot opencode kiro commandcode qwen amp kilo crush zed goose droid cline junie agents; do
+  if found "$t"; then TARGETS+=("$t"); fi
 done
 log() { echo "[install] $*"; }
 # Arguments are passed through as-is (no eval), so quotes or spaces in a path stay literal.
@@ -93,7 +102,7 @@ link() {
 }
 
 # ── Skills (always installed) ───────────────────────────────────────────────
-# SKILL.md itself is symlinked per-file (not the whole dir) so --lang can pick
+# SKILL.md itself is symlinked per-file (not the whole dir) so the locale can pick
 # SKILL.md (English, default) or SKILL.<lang>.md (e.g. SKILL.vi.md) as the source
 # while the destination filename stays exactly "SKILL.md", as Claude Code requires.
 SKILLS_SRC="$REPO_DIR/skills"
@@ -116,7 +125,7 @@ install_skills() {
       fi
       link "$src_file" "$dst_dir/SKILL.md"
       # Everything else a skill ships (references/, scripts/, helper executables such as
-      # stop-guard.sh) is linked as is; only SKILL*.md is subject to --lang.
+      # stop-guard.sh) is linked as is; only SKILL*.md is subject to the language.
       for entry in "${skill_dir}"*; do
         case "${entry##*/}" in SKILL.md|SKILL.*.md|__pycache__) continue ;; esac
         [[ -e "$entry" ]] && link "$entry" "$dst_dir/${entry##*/}"
@@ -190,61 +199,40 @@ print_health_check() {
   log "health check: $((count - problems))/$count skills OK in $SKILLS_DST"
 }
 
-# ── Scripts (opt-in — personal lint rules, may not fit your codebase) ──────
-if $WITH_SCRIPTS; then
-  SCRIPTS_SRC="$REPO_DIR/scripts"
-  SCRIPTS_DST="$HOME/.claude/scripts"
+# ── Scripts: this repo's scripts, and the job-queue commands on PATH ────────
+SCRIPTS_SRC="$REPO_DIR/scripts"
+SCRIPTS_DST="$HOME/.claude/scripts"
+for script_dir in "$SCRIPTS_SRC"/*/; do
+  link "${script_dir%/}" "$SCRIPTS_DST/$(basename "$script_dir")"
+done
+for bin in jobq stepper lint-script; do
+  link "$SCRIPTS_DST/job-queue/$bin" "$HOME/.local/bin/$bin"
+done
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) log "add ~/.local/bin to your PATH so the jobq command is found" ;; esac
 
-  if [[ -d "$SCRIPTS_SRC" ]]; then
-    for script_dir in "$SCRIPTS_SRC"/*/; do
-      name="$(basename "$script_dir")"
-      link "${script_dir%/}" "$SCRIPTS_DST/$name"
-    done
-    # job-queue ships commands meant to be on PATH (the queue, the step runner, the script linter).
-    if [[ -d "$SCRIPTS_SRC/job-queue" ]]; then
-      for bin in jobq stepper lint-script; do
-        link "$SCRIPTS_DST/job-queue/$bin" "$HOME/.local/bin/$bin"
-      done
-      log "job-queue: make sure ~/.local/bin is on PATH, then add the jobq-guard hook to ~/.claude/settings.json (see scripts/job-queue/README.md)"
-    fi
-  fi
-else
-  log "skipped scripts/ (lint rules) — pass --with-scripts to install"
+# ── Instruction files: ~/.claude/CLAUDE.md is the one source ─────────────────
+# Other CLIs link to it so every one follows the same rules and an edit reaches all. A file a CLI already has is kept.
+RULES_SRC="$HOME/.claude/CLAUDE.md"
+if [[ ! -e "$RULES_SRC" ]]; then
+  run mkdir -p "$HOME/.claude"
+  run cp "$REPO_DIR/claude-md/CLAUDE.md" "$RULES_SRC"
+  if $DRY_RUN; then echo "[dry-run] append claude-md/jobq-rules.md to $RULES_SRC"
+  else { echo; cat "$REPO_DIR/claude-md/jobq-rules.md"; } >> "$RULES_SRC"; fi
+  log "created $RULES_SRC from the repo starter"
 fi
-
-# ── Rules (opt-in; replaces each target's instruction file after backing it up) ──
-# Source is your own ~/.claude/CLAUDE.md so every CLI follows the same rules; the repo's
-# starter is only the fallback for a user who has none yet.
-# Copied, not symlinked: this is a personal file you're meant to edit right
-# away, not something that should silently change when the repo updates.
-if $WITH_RULES; then
-  STARTER_SRC="$REPO_DIR/claude-md/CLAUDE.md"
-  RULES_SRC="$HOME/.claude/CLAUDE.md"
-  [[ -f "$RULES_SRC" ]] || RULES_SRC="$STARTER_SRC"
-  for t in "${TARGETS[@]}"; do
-    target_info "$t"
-    [[ -n "$MD" ]] || { log "no instruction file for target $t — skipping its rules"; continue; }
-    # The source can be the target itself (claude); moving it aside would delete the rules we copy from.
-    [[ "$MD" -ef "$RULES_SRC" ]] && { log "up to date: $MD is the rules source"; continue; }
-    # Passing --with-rules is the explicit choice to replace; the old file is moved aside, not deleted.
-    if [[ -e "$MD" ]]; then
-      run mv "$MD" "$MD.bak.$(date +%Y%m%d%H%M%S)"
-      log "backed up existing $MD"
-    fi
+for t in "${TARGETS[@]}"; do
+  target_info "$t"
+  [[ -n "$MD" && "$MD" != "$RULES_SRC" ]] || continue
+  if [[ "$MD" -ef "$RULES_SRC" ]]; then log "up to date: $MD"
+  elif [[ -e "$MD" || -L "$MD" ]]; then log "kept your $MD"
+  else
     run mkdir -p "$(dirname "$MD")"
-    run cp "$RULES_SRC" "$MD"
-    log "copied $RULES_SRC → $MD (edit freely, not synced)"
-    # The job queue rules only make sense when jobq is installed; your own CLAUDE.md is never altered.
-    if $WITH_SCRIPTS && [[ "$RULES_SRC" == "$STARTER_SRC" ]]; then
-      if $DRY_RUN; then echo "[dry-run] append claude-md/jobq-rules.md to $MD"
-      else { echo; cat "$REPO_DIR/claude-md/jobq-rules.md"; } >> "$MD"; fi
-    fi
-  done
-else
-  log "skipped starter rules — pass --with-rules to install (replaces your existing instruction file, keeping a .bak copy)"
-fi
+    run ln -s "$RULES_SRC" "$MD"
+    log "linked: $MD → $RULES_SRC"
+  fi
+done
 
-# ── Hooks (opt-in; merges entries into each CLI's own hook config, keeping a .bak copy) ──
+# ── Hooks: merged into each CLI's own hook config, keeping a .bak copy ──────
 # hook_info <target> — sets HK_FILE (hook config, empty = no documented hook format), HK_PATH (jq path to the
 # events object) and HK_BASH (the shell tool's matcher name, which differs per CLI).
 hook_info() {
@@ -256,6 +244,18 @@ hook_info() {
     *)           HK_FILE="" ;;
   esac
 }
+# write_json <file> <current> <new> <what> — writes new over file (backing it up) unless nothing changed.
+write_json() {
+  local file="$1" current="$2" new="$3" what="$4"
+  if [[ "$(printf '%s' "$current" | jq -cS .)" == "$(printf '%s' "$new" | jq -cS .)" ]]; then
+    log "hooks: $what already in $file"; return
+  fi
+  if $DRY_RUN; then echo "[dry-run] add $what to $file"; return; fi
+  mkdir -p "$(dirname "$file")"
+  [[ -f "$file" ]] && cp -p "$file" "$file.bak.$(date +%Y%m%d%H%M%S)"
+  printf '%s\n' "$new" > "$file"
+  log "hooks: added $what to $file"
+}
 # add_hook <event> <matcher> <command> <script name> — adds the entry unless a hook running that script is already there.
 add_hook() {
   local ev="$1" matcher="$2" cmd="$3" key="$4" current new
@@ -265,33 +265,33 @@ add_hook() {
     | if any(($h[$ev] // [])[]?.hooks[]?; (.command // "") | contains($k)) then .
       else setpath($p; $h + {($ev): (($h[$ev] // []) + [{hooks: [{type: "command", command: $c}]} + (if $m == "" then {} else {matcher: $m} end)])})
       end')" || { log "hooks: $HK_FILE is not valid JSON, left alone"; return; }
-  if [[ "$(printf '%s' "$current" | jq -cS .)" == "$(printf '%s' "$new" | jq -cS .)" ]]; then
-    log "hooks: $key already in $HK_FILE"; return
-  fi
-  if $DRY_RUN; then echo "[dry-run] add $ev hook $key to $HK_FILE"; return; fi
-  mkdir -p "$(dirname "$HK_FILE")"
-  [[ -f "$HK_FILE" ]] && cp -p "$HK_FILE" "$HK_FILE.bak.$(date +%Y%m%d%H%M%S)"
-  printf '%s\n' "$new" > "$HK_FILE"
-  log "hooks: added $ev hook $key to $HK_FILE"
+  write_json "$HK_FILE" "$current" "$new" "$ev hook $key"
 }
-if $WITH_HOOKS; then
-  if ! $WITH_SCRIPTS; then log "hooks: the job-queue hooks need --with-scripts, skipping"
-  elif ! command -v jq >/dev/null; then log "hooks: jq is required, skipping"
-  else
-    JQ_DIR="$HOME/.claude/scripts/job-queue"
-    for t in "${TARGETS[@]}"; do
-      hook_info "$t"
-      [[ -n "$HK_FILE" ]] || { log "hooks: no documented hook format for $t, skipping"; continue; }
-      add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$JQ_DIR/jobq-guard")" jobq-guard
-      add_hook Stop "" "$(printf '%q' "$JQ_DIR/jobq-stop-guard")" jobq-stop-guard
-      # The sweep guard is armed with a Claude session id, so no other CLI can arm it.
-      [[ "$t" == claude ]] && add_hook Stop "" "bash $(printf '%q' "$HOME/.claude/skills/vsweep/stop-guard.sh")" vsweep/stop-guard.sh
-    done
-  fi
+# OpenCode takes hooks as a JavaScript plugin, listed in its config.
+add_opencode_plugin() {
+  local file="$HOME/.config/opencode/opencode.json" plugin="$SCRIPTS_DST/job-queue/opencode-plugin" current new
+  [[ -f "$file" || ! -e "${file}c" ]] || { log "hooks: ${file}c may hold comments jq cannot keep, add $plugin to its plugins yourself"; return; }
+  current="$(cat "$file" 2>/dev/null || true)"; [[ -n "$current" ]] || current='{}'
+  new="$(printf '%s' "$current" | jq --arg p "$plugin" '.plugins = ((.plugins // []) | if index($p) then . else . + [$p] end)')" \
+    || { log "hooks: $file is not valid JSON, left alone"; return; }
+  write_json "$file" "$current" "$new" "jobq reminder plugin"
+}
+if ! command -v jq >/dev/null; then
+  log "hooks: jq is required, skipping"
+else
+  for t in "${TARGETS[@]}"; do
+    if [[ "$t" == opencode ]]; then add_opencode_plugin; continue; fi
+    hook_info "$t"
+    [[ -n "$HK_FILE" ]] || continue
+    add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-guard")" jobq-guard
+    add_hook Stop "" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-stop-guard")" jobq-stop-guard
+    # The sweep guard is armed with a Claude session id, so no other CLI can arm it.
+    [[ "$t" == claude ]] && add_hook Stop "" "bash $(printf '%q' "$HOME/.claude/skills/vsweep/stop-guard.sh")" vsweep/stop-guard.sh
+  done
 fi
 
 if ! $DRY_RUN; then
   for t in "${TARGETS[@]}"; do target_info "$t"; print_health_check "$SK"; done
 fi
 
-log "Done. (lang: $LANG_CHOICE)"
+log "Done for: ${TARGETS[*]}. (lang: $LANG_CHOICE)"
