@@ -1,6 +1,6 @@
 # Audit checklist (core)
 
-Judgement calls only. Overflow, target size, contrast, control names, input text size and font-size/radius counts are measured by `scripts/ui-check.js`, so they are not listed. Flag only what actually hurts visual or UX quality. Class names are shorthand; translate to the project's styling system and breakpoints.
+Judgement calls only. Overflow, target size, contrast, control names, input text size, font-size/radius counts, text leaving its card, clipped text, touching or overlapping controls and uneven card rows are measured by `scripts/ui-check.js`, so they are not listed. Flag only what actually hurts visual or UX quality. Class names are shorthand; translate to the project's styling system and breakpoints.
 
 ## Type, scale, color, depth
 - [ ] Hierarchy readable at a glance: heading, body, caption, muted?

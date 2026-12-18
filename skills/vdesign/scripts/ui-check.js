@@ -41,7 +41,7 @@
     const style = (el) => win.getComputedStyle(el);
     const narrow = win.innerWidth <= 768;
     const overflow = [], scrollers = [], targets = [], unnamed = [], smallInputs = [], contrast = new Map();
-    const flagged = [], sizes = new Map(), radii = new Map();
+    const flagged = [], sizes = new Map(), radii = new Map(), seen = [];
     let unmeasured = 0;
     const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
     const ancestors = function* (el) {
@@ -56,6 +56,7 @@
       const s = style(el);
       const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
       const control = el.matches('a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem]');
+      seen.push({ el, r, s, ownText, control });
 
       // A wide child inside a horizontal scroll area (table wrapper, carousel) is intended. A large area that
       // scrolls both ways is an app shell, where sideways scroll is a bug.
@@ -120,6 +121,78 @@
       if (ratio < need && !contrast.has(pair)) contrast.set(pair, `${pair} at ${name(el)}`);
     }
 
+    // Relations between elements, which the per-element checks above cannot see.
+    const spill = [], clipped = [], touching = [], uneven = [];
+    const num = (v) => parseFloat(v) || 0;
+    const isCard = ({ s, r }) => r.width >= 80 && r.height >= 40 && s.display !== 'table-cell' &&
+      (['Top', 'Right', 'Bottom', 'Left'].every((k) => num(s['border' + k + 'Width']) >= 1 && s['border' + k + 'Style'] !== 'none') ||
+        (s.boxShadow !== 'none' && num(s.borderTopLeftRadius) > 0));
+    const cards = seen.filter(isCard);
+    const textRect = (el) => {
+      const range = doc.createRange();
+      let box = null;
+      for (const n of el.childNodes) {
+        if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        range.selectNodeContents(n);
+        const b = range.getBoundingClientRect();
+        box = box ? { left: Math.min(box.left, b.left), top: Math.min(box.top, b.top), right: Math.max(box.right, b.right), bottom: Math.max(box.bottom, b.bottom) } : b;
+      }
+      return box;
+    };
+    const spilled = new Set();
+    for (const n of seen) {
+      if (!n.ownText || n.r.width < 8 || n.r.height < 8) continue;
+      const hides = /hidden|clip/.test(n.s.overflowX + n.s.overflowY);
+      if (hides && !n.el.title && !n.el.closest('[title], [aria-label]') &&
+        (n.el.scrollWidth > n.el.clientWidth + 1 || n.el.scrollHeight > n.el.clientHeight + 1))
+        clipped.push(`${name(n.el)} ${n.el.scrollWidth}x${n.el.scrollHeight} in ${n.el.clientWidth}x${n.el.clientHeight}`);
+      const card = cards.filter((c) => c.el.contains(n.el)).pop();
+      const t = card && textRect(n.el);
+      if (!t || spilled.has(card.el)) continue;
+      const by = Math.round(Math.max(t.bottom - card.r.bottom, t.right - card.r.right, card.r.top - t.top, card.r.left - t.left));
+      if (by > 1) { spilled.add(card.el); spill.push(`${name(n.el)} leaves ${name(card.el)} by ${by}px`); }
+    }
+
+    // Touching or overlapping: sweep boxes by top edge; one side of a pair must be a control or card.
+    const cardSet = new Set(cards.map((c) => c.el));
+    const boxes = seen.filter((n) => (n.control || cardSet.has(n.el) || (n.ownText && n.r.width >= 8)) &&
+      !/absolute|fixed|sticky/.test(n.s.position)).sort((a, b) => a.r.top - b.r.top);
+    const solid = (n) => n.control || cardSet.has(n.el);
+    const flat = (a, b, side) => num(a.s['border' + side[0] + 'Radius']) === 0 && num(b.s['border' + side[1] + 'Radius']) === 0;
+    const pairs = new Set();
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length && boxes[j].r.top < boxes[i].r.bottom + 2; j++) {
+        const a = boxes[i], b = boxes[j];
+        if ((!solid(a) && !solid(b)) || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const gx = Math.max(b.r.left - a.r.right, a.r.left - b.r.right);
+        const gy = Math.max(b.r.top - a.r.bottom, a.r.top - b.r.bottom);
+        const sideBySide = gx >= 0 && gx < 2 && gy < -Math.min(a.r.height, b.r.height) / 2;
+        const stacked = gy >= 0 && gy < 2 && gx < -Math.min(a.r.width, b.r.width) / 2;
+        const overlap = gx < -2 && gy < -2;
+        // Joined segments (radius 0 on the facing corners) are meant to touch.
+        const joined = (sideBySide && (a.r.left < b.r.left ? flat(a, b, ['TopRight', 'TopLeft']) : flat(b, a, ['TopRight', 'TopLeft']))) ||
+          (stacked && (a.r.top < b.r.top ? flat(a, b, ['BottomLeft', 'TopLeft']) : flat(b, a, ['BottomLeft', 'TopLeft'])));
+        if (!(sideBySide || stacked || overlap) || joined) continue;
+        const key = a.el.parentElement === b.el.parentElement ? name(a.el.parentElement) : '';
+        if (key && pairs.has(key)) continue;
+        if (key) pairs.add(key);
+        touching.push(`${name(a.el)} ${overlap ? 'overlaps' : 'touches'} ${name(b.el)}`);
+      }
+    }
+
+    // Cards laid out as one row of a grid or flex parent must have the same height.
+    const rows = new Map();
+    for (const c of cards) {
+      const p = c.el.parentElement;
+      if (p && /flex|grid/.test(style(p).display)) rows.set(p, [...(rows.get(p) || []), c]);
+    }
+    for (const [p, list2] of rows) {
+      const first = list2[0];
+      const row = list2.filter((c) => Math.abs(c.r.top - first.r.top) <= 2);
+      const heights = row.map((c) => Math.round(c.r.height));
+      if (row.length > 1 && Math.max(...heights) - Math.min(...heights) > 1) uneven.push(`${name(p)} cards ${heights.join('/')}px`);
+    }
+
     if (!overflow.length && doc.documentElement.scrollWidth > vw + 1)
       overflow.push(`page scrolls sideways: ${doc.documentElement.scrollWidth}px`);
     const failedRequests = win.performance.getEntriesByType('resource')
@@ -127,10 +200,15 @@
     const tokens = (map) => [...map].sort((a, b) => parseFloat(a[0]) - parseFloat(b[0])).map(([k, n]) => `${k}×${n}`).join(' ');
     return {
       failed: overflow.length + contrast.size + unnamed.length + failedRequests.length +
+        spill.length + clipped.length + touching.length + uneven.length +
         (narrow ? targets.length + smallInputs.length : 0),
       lines: [
         list('FAIL overflow', overflow),
         list('FAIL contrast', [...contrast.values()]),
+        list('FAIL text leaves its card', spill),
+        list('FAIL text clipped without a tooltip', clipped),
+        list('FAIL elements touching or overlapping', touching),
+        list('FAIL cards in one row differ in height', uneven),
         list('FAIL control without a name', unnamed),
         list(narrow ? 'FAIL target under 44px' : 'info target under 44px', targets),
         list(narrow ? 'FAIL input text under 16px' : 'info input text under 16px', smallInputs),

@@ -63,6 +63,7 @@ Việc thuần UI (chỉ style hoặc layout, không có business logic) đượ
 - Làm theo plan (Mode A) hoặc mô tả (Mode B).
 - Trước khi viết hoặc sửa bất kỳ script nào (test, kiểm tra, build, dữ liệu), đọc `../_vskills-shared/script-performance.md` và làm theo.
 - Khi cả backend và frontend bị ảnh hưởng thì implement cả hai; backend đổi mà UI chưa phản ánh là chưa xong.
+- Sau khi đổi UI, chạy `../vdesign/scripts/ui-check.js` trên trang đã đổi ở 375, 768 và 1280px, ở đúng các trạng thái thay đổi chạm tới (dữ liệu dài, hộp thoại mở); còn FAIL là chưa xong.
 - Đổi schema DB thì chạy lệnh sinh migration của project (`db:generate` hoặc tương đương).
 - Mode A: khi các bước Validate của một phase đã pass, đổi Status của nó trong bảng Phases của `plan.md` thành `done`; chạy lại thì bỏ qua phase `done`.
 

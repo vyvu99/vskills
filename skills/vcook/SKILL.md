@@ -63,6 +63,7 @@ Pure UI work (style or layout only, no business logic) may skip test-first; stat
 - Follow the plan (Mode A) or the description (Mode B).
 - Before writing or changing any script (test, check, build, data), read `../_vskills-shared/script-performance.md` and follow it.
 - When both backend and frontend are affected, implement both; a backend change the UI does not reflect is unfinished.
+- After a UI change, run `../vdesign/scripts/ui-check.js` on the changed page at 375, 768 and 1280px, in the states the change touches (long data, dialog open); a FAIL is unfinished work.
 - After a DB schema change, run the project's migration generate command (`db:generate` or equivalent).
 - Mode A: when a phase's Validate steps pass, set its Status to `done` in `plan.md`'s Phases table; a re-run skips `done` phases.
 

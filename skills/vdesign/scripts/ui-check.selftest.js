@@ -32,6 +32,12 @@ body{margin:0;font:16px sans-serif;color:#111;background:#fff}
 <p style="color:oklch(0.8 0 0)">faint text</p>
 <button id="tiny" style="width:20px;height:20px;padding:0"></button>
 <button id="fine" style="width:48px;height:48px">ok</button>
+<div id="gap" style="display:flex;gap:16px;margin:8px 0"><button style="width:48px;height:48px;border-radius:6px">a</button><button style="width:48px;height:48px;border-radius:6px;margin-left:-16px">b</button></div>
+<div role="group" style="display:flex;margin:8px 0"><button style="width:48px;height:48px;border-radius:0">x</button><button style="width:48px;height:48px;border-radius:0">y</button></div>
+<div id="spill" style="width:100px;height:40px;border:1px solid #888;border-radius:4px;margin:8px 0">line one<br>line two<br>line three</div>
+<div id="fits" style="width:100px;border:1px solid #888;border-radius:4px;padding:4px;margin:8px 0">fits inside</div>
+<div id="clip" style="width:60px;overflow:hidden;white-space:nowrap;margin:8px 0">this text is far too long</div>
+<div id="row" style="display:flex;gap:8px;margin:8px 0"><div style="width:120px;height:60px;border:1px solid #888;border-radius:4px">short</div><div style="width:120px;height:90px;border:1px solid #888;border-radius:4px">tall</div></div>
 </main><script>
 addEventListener('load', async () => {
   if (top !== self) return;
@@ -62,6 +68,10 @@ try {
     assert(/FAIL contrast \(1\)/.test(narrow), 'oklch text must be measured');
     assert(/FAIL target under 44px \(1\): button#tiny/.test(narrow));
     assert(/info target under 44px/.test(wide));
+    assert(/FAIL elements touching or overlapping \(1\): button/.test(wide), 'overlapping pair flagged once, joined group allowed');
+    assert(/FAIL text leaves its card \(1\): div#spill/.test(wide), 'only the card that is too short');
+    assert(/FAIL text clipped without a tooltip \(1\): div#clip/.test(wide));
+    assert(/FAIL cards in one row differ in height \(1\)/.test(wide));
     assert(/FAIL control without a name \(1\): button#tiny/.test(wide));
     assert(/font sizes \(\d, limit 7\)/.test(wide));
     assert(/FAIL console error \(1\): boom after install/.test(out));

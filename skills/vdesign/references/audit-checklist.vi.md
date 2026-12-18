@@ -1,6 +1,6 @@
 # Checklist audit (lõi)
 
-Chỉ những việc cần phán đoán. Tràn ngang, cỡ vùng chạm, tương phản, tên control, cỡ chữ ô nhập và số cỡ chữ/bo góc do `scripts/ui-check.js` đo, nên không liệt kê. Chỉ flag cái thực sự làm xấu hình thức hoặc trải nghiệm. Tên class là viết tắt; dịch sang hệ styling và breakpoint của project.
+Chỉ những việc cần phán đoán. Tràn ngang, cỡ vùng chạm, tương phản, tên control, cỡ chữ ô nhập, số cỡ chữ/bo góc, chữ tràn khỏi thẻ, chữ bị cắt, nút dính hay đè nhau và thẻ lệch cao do `scripts/ui-check.js` đo, nên không liệt kê. Chỉ flag cái thực sự làm xấu hình thức hoặc trải nghiệm. Tên class là viết tắt; dịch sang hệ styling và breakpoint của project.
 
 ## Chữ, tỉ lệ, màu, chiều sâu
 - [ ] Thứ bậc đọc được ngay: heading, body, caption, muted?
