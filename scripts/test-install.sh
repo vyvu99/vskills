@@ -9,14 +9,20 @@ export HOME="$TMP/it's home"
 mkdir -p "$REPO" "$HOME"
 cp -R "$ROOT/install.sh" "$ROOT/skills" "$ROOT/claude-md" "$ROOT/scripts" "$REPO/"
 fail() { echo "FAIL test-install: $*" >&2; exit 1; }
-# A bare PATH, so a CLI installed on the machine running the test does not count as found.
-install() { PATH=/usr/bin:/bin bash "$REPO/install.sh" "$@" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "install.sh $*"; }; }
+# A bare PATH plus stub commands, so only the CLIs this test names count as found, never ones on the machine running it.
+mkdir -p "$TMP/bin"; for c in gemini copilot opencode kiro-cli cmd codex droid; do : >"$TMP/bin/$c"; chmod +x "$TMP/bin/$c"; done
+PATH_TEST="$TMP/bin:/usr/bin:/bin"
+install() { PATH="$PATH_TEST" bash "$REPO/install.sh" "$@" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "install.sh $*"; }; }
 
 # Only the CLIs found on the machine are installed: Claude Code always, the rest by their config folder.
+PATH_TEST=/usr/bin:/bin
 install --dry-run
 [[ -z "$(ls -A "$HOME")" ]] || fail "dry run wrote into HOME"
+mkdir -p "$HOME/.gemini" "$HOME/.commandcode" "$HOME/.codex"
 install
-[[ ! -e "$HOME/.gemini" && ! -e "$HOME/.commandcode" ]] || fail "installed for a CLI that is not there"
+[[ ! -e "$HOME/.gemini/skills" && ! -e "$HOME/.codex/hooks.json" ]] || fail "installed for a CLI whose command is not there"
+rm -rf "$HOME/.gemini" "$HOME/.commandcode" "$HOME/.codex"
+PATH_TEST="$TMP/bin:/usr/bin:/bin"
 
 mkdir -p "$HOME/.agents" "$HOME/.gemini" "$HOME/.copilot" "$HOME/.config/opencode" "$HOME/.kiro" "$HOME/.commandcode" "$HOME/.cline" "$HOME/.junie"
 install
@@ -51,9 +57,9 @@ install
 grep -q 'skills OK' "$TMP/log" || fail "health check summary missing"
 rm "$REPO/skills/vplan/check-plan"; install
 [[ ! -L "$SKILLS/vplan/check-plan" ]] || fail "link to a removed helper not cleaned"
-PATH=/usr/bin:/bin bash "$REPO/install.sh" --target=all >"$TMP/out" 2>&1 && fail "options that no longer exist must be refused"
+PATH="$PATH_TEST" bash "$REPO/install.sh" --target=all >"$TMP/out" 2>&1 && fail "options that no longer exist must be refused"
 grep -q 'unknown option' "$TMP/out" || fail "unknown option gives no usage message"
-PATH=/usr/bin:/bin bash "$REPO/install.sh" --lang=xx >"$TMP/out" 2>&1 && fail "unsupported --lang must be refused"
+PATH="$PATH_TEST" bash "$REPO/install.sh" --lang=xx >"$TMP/out" 2>&1 && fail "unsupported --lang must be refused"
 install --lang=vi
 [[ "$(readlink "$HOME/.claude/skills/vcook/SKILL.md")" == */skills/vcook/SKILL.vi.md ]] || fail "--lang=vi did not link the Vietnamese skill"
 install --lang=en

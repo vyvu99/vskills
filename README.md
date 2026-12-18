@@ -24,7 +24,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skills are written for Claude Code, and the behaviour evals run only there. On other CLIs the installer links the files and each skill carries a tool-name note, but nobody has verified that the workflows behave the same.
 
-There are two options: `--dry-run` (print what would happen, change nothing) and `--lang=vi` (install the Vietnamese variant of every skill; `en` is the default). The installer looks for each CLI (its command on `PATH`, or its config folder; Claude Code always) and, for every one it finds:
+There are two options: `--dry-run` (print what would happen, change nothing) and `--lang=vi` (install the Vietnamese variant of every skill; `en` is the default). The installer looks for each CLI (its command on `PATH`; for editors and extensions with no command, such as Cline, Zed, Junie and Cursor, its config folder; Claude Code always). A leftover folder of a removed CLI does not count and, for every one it finds:
 
 | Step | What it does |
 |---|---|

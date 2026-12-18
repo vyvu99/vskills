@@ -25,7 +25,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skill được viết cho Claude Code, và eval hành vi chỉ chạy ở đó. Với CLI khác, bộ cài đã đặt symlink và mỗi skill có ghi chú đổi tên công cụ, nhưng chưa ai kiểm chứng các quy trình chạy giống nhau.
 
-Bộ cài có hai tuỳ chọn: `--dry-run` (in ra việc sẽ làm, không đổi gì) và `--lang=vi` (cài bản tiếng Việt của mọi skill; mặc định là `en`). Nó tự tìm từng CLI (lệnh nằm trong `PATH`, hoặc thư mục cấu hình của CLI đó; Claude Code luôn được tính) rồi với mỗi CLI tìm thấy:
+Bộ cài có hai tuỳ chọn: `--dry-run` (in ra việc sẽ làm, không đổi gì) và `--lang=vi` (cài bản tiếng Việt của mọi skill; mặc định là `en`). Nó tự tìm từng CLI (lệnh nằm trong `PATH`; với trình soạn thảo và tiện ích không có lệnh như Cline, Zed, Junie, Cursor thì xét thư mục cấu hình; Claude Code luôn được tính). Thư mục còn sót của một CLI đã gỡ không được tính rồi với mỗi CLI tìm thấy:
 
 | Bước | Việc làm |
 |---|---|

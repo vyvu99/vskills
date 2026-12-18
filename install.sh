@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs vskills for every AI coding CLI found on this machine. Run it again after a pull to update.
 # Usage: ./install.sh [--dry-run] [--lang=en|vi]
-# A CLI counts as found when its command is on PATH or its config folder exists (Claude Code always counts). For each one it:
+# A CLI counts as found when its command is on PATH (editors and extensions without a command: when their config folder exists). Claude Code always counts. For each one it:
 #   - symlinks the skills into the CLI's skills folder (many CLIs share ~/.agents/skills);
 #   - links this repo's scripts into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
 #   - adds the job-queue hooks where the CLI's hook format is documented (needs jq);
@@ -56,24 +56,25 @@ target_info() {
     agents)      SK="$HOME/.agents/skills";          MD="" ;;
   esac
 }
-# found <name> — is that CLI on this machine: a command on PATH, or its config folder
+# found <name> — is that CLI on this machine? Command-line tools count by their command on PATH; editors and
+# extensions with no command (Cline, Zed, Junie, Cursor, Windsurf, Warp…) by their config folder. A leftover folder of a removed CLI does not count.
 found() {
   local -a cmds=() dirs=(); local c d
   case "$1" in
     claude) return 0 ;;
-    codex)       cmds=(codex);               dirs=("$HOME/.codex") ;;
-    gemini)      cmds=(gemini);              dirs=("$HOME/.gemini") ;;
-    copilot)     cmds=(copilot);             dirs=("$HOME/.copilot") ;;
-    opencode)    cmds=(opencode);            dirs=("$HOME/.config/opencode") ;;
-    kiro)        cmds=(kiro-cli kiro);       dirs=("$HOME/.kiro") ;;
-    commandcode) cmds=(cmd commandcode);     dirs=("$HOME/.commandcode") ;;
-    qwen)        cmds=(qwen);                dirs=("$HOME/.qwen") ;;
-    amp)         cmds=(amp);                 dirs=("$HOME/.config/amp") ;;
-    kilo)        cmds=(kilo);                dirs=("$HOME/.config/kilo") ;;
-    crush)       cmds=(crush);               dirs=("$HOME/.config/crush") ;;
+    codex)       cmds=(codex) ;;
+    gemini)      cmds=(gemini) ;;
+    copilot)     cmds=(copilot) ;;
+    opencode)    cmds=(opencode) ;;
+    kiro)        cmds=(kiro-cli kiro) ;;
+    commandcode) cmds=(cmd commandcode) ;;
+    qwen)        cmds=(qwen) ;;
+    amp)         cmds=(amp) ;;
+    kilo)        cmds=(kilo) ;;
+    crush)       cmds=(crush) ;;
     zed)         cmds=(zed);                 dirs=("$HOME/.config/zed") ;;
-    goose)       cmds=(goose);               dirs=("$HOME/.config/goose") ;;
-    droid)       cmds=(droid);               dirs=("$HOME/.factory") ;;
+    goose)       cmds=(goose) ;;
+    droid)       cmds=(droid) ;;
     cline)       cmds=(cline);               dirs=("$HOME/.cline") ;;
     junie)                                   dirs=("$HOME/.junie") ;;
     agents)      cmds=(cursor windsurf warp devin pi); dirs=("$HOME/.agents" "$HOME/.cursor" "$HOME/.codeium" "$HOME/.warp" "$HOME/.config/devin" "$HOME/.pi" "$HOME/.roo") ;;
