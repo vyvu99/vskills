@@ -64,7 +64,6 @@ Degraded-mode contract:
 
 Per-skill degraded messages:
 - **vcook** (PR creation; the commit, push and PR themselves are authorized by running /vcook, unless a project or user `CLAUDE.md` forbids them): `⚠️ The GitHub tool (gh) is missing, or the remote is not GitHub. Your commits are pushed. Open the pull request yourself on your host. Suggested title: <title>. The body follows.` then print the body.
-- **vtickets** (sub-issue linking): `⚠️ Linking sub-issues to a parent issue only works on GitHub. Create the parent issue and the sub-issues yourself and link them by hand.` then print the ready-to-paste issue bodies.
 - **vdesign / vreview** (PR diff / PR-ref resolution): `⚠️ I can't look up a pull request without the GitHub tool (gh). Give me a branch name instead; branch and diff reviews work without it.`
 
 ## §3 — Primary language + framework
@@ -94,7 +93,7 @@ Never write untrusted-derived text into `~/.claude/CLAUDE.md`, hooks, settings, 
 
 ## §6 — Subagent report persistence
 
-A subagent spawned by a skill in this pack to produce findings or analysis (not a pure code edit) writes its output to a durable file before returning — default `plans/reports/<agent-type>-<HHMMSS>-<slug>.md` unless the skill already names a more specific target (e.g. vreview's `.code-review/{GROUP_NAME}.txt`, vtickets' `issues.md`). The orchestrator reads that file back to synthesize instead of trusting the reply alone, because a context compaction between the reply and the orchestrator's next action would otherwise lose the finding.
+A subagent spawned by a skill in this pack to produce findings or analysis (not a pure code edit) writes its output to a durable file before returning — default `plans/reports/<agent-type>-<HHMMSS>-<slug>.md` unless the skill already names a more specific target (e.g. vreview's `.code-review/{GROUP_NAME}.txt`). The orchestrator reads that file back to synthesize instead of trusting the reply alone, because a context compaction between the reply and the orchestrator's next action would otherwise lose the finding.
 
 When the MAIN agent (not a subagent) accumulates decisions or derived state across multiple phases of a skill — a design brief, a case-by-case verification table, a clustered pattern list — that state must also be checkpointed to a file progressively, as each piece is produced, not held in conversation until a later phase writes it. A later phase that depends on this state must re-read it from the file, not from memory.
 
@@ -104,7 +103,7 @@ This section states the rule only. Each skill names its own specific file path/f
 
 Every skill in this pack ends with the same "Next steps" instruction. Reference it instead of inlining:
 
-> Look at what actually happened in this run and suggest ONE sensible next action in 1-2 sentences — don't pick from a fixed list. Consider the other skills in this pack (vspecs, vplan, vcook, vsweep, vreview, vci, vtickets, vdesign, vrollback, vguide) only if one genuinely fits; if nothing further is needed, say so plainly.
+> Look at what actually happened in this run and suggest ONE sensible next action in 1-2 sentences — don't pick from a fixed list. Consider the other skills in this pack (vspecs, vplan, vcook, vsweep, vreview, vci, vdesign, vrollback, vguide) only if one genuinely fits; if nothing further is needed, say so plainly.
 
 A skill's own `## Next steps` section should read: "Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7." — updating the skill-name list (add/rename/remove a skill) then only requires editing this one paragraph, not 10 files. A skill whose footer body is intentionally customized (e.g. vreview's ASCII-banner-style footer with skill-specific wording) keeps its own body and appends a short pointer sentence instead — "(see the shared convention in `_vskills-shared/repo-profile.md` §7)" — rather than being forced into the standard paragraph.
 

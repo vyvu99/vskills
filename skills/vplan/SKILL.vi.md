@@ -141,7 +141,7 @@ Trước khi handoff, kiểm tra và sửa mọi chỗ fail:
 
 Nếu specs thiếu một case cần user quyết (không suy ra được từ code) thì dừng và gợi ý `/vspecs` để bổ sung.
 
-Sau đó đưa cho user lệnh để tự gõ, vì model không gọi được hai skill này: `/vcook <plan-path>` để implement, hoặc `/vtickets <plan-dir>` trước để tạo GitHub tracking issue.
+Sau đó đưa cho user lệnh để tự gõ, vì model không gọi được skill này: `/vcook <plan-path>` để implement.
 
 ## Next steps
 

@@ -141,7 +141,7 @@ Before handoff, check and fix anything that fails:
 
 If the specs lack a case that needs a user decision (not inferable from code), stop and suggest `/vspecs` to add it.
 
-Then give the user the commands to type, since neither skill can be invoked by the model: `/vcook <plan-path>` to implement, or `/vtickets <plan-dir>` first for GitHub tracking issues.
+Then give the user the commands to type, since the model cannot invoke it: `/vcook <plan-path>` to implement.
 
 ## Next steps
 

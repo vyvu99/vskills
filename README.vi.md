@@ -48,7 +48,6 @@ Skill là symlink nên sửa trong repo là sửa skill đã cài. Hãy sửa t�
 | `vplan` | Đối chiếu từng case với code (PASS/FAIL/MISSING), viết plan theo pha | `/vplan plans/specs/rebooking.md` |
 | `vcook`* | Tạo branch, viết test trước, code, review, mở PR từ plan hoặc task | `/vcook plans/rebooking` |
 | `vreview` | Review diff, PR, branch hoặc thư mục ra `.code-review/REPORT.md`; `--fix` sửa theo mức ưu tiên | `/vreview #482` |
-| `vtickets`* | Tạo hoặc đồng bộ epic và sub-issue GitHub từ plan | `/vtickets plans/rebooking` |
 | `vci` | Format, typecheck, build, lint (thêm test với `--test`) trên repo JS/TS, tự sửa lỗi | `/vci --changed` |
 | `vdesign` | Thiết kế lại trang hoặc component: nghiên cứu, audit, sửa, kiểm ở 375/768/1280px | `/vdesign /clients/[id]` |
 | `vsweep` | Rà backlog không cần canh đến hạn chót; mục chưa rõ thành quyết định chờ xử lý | `/vsweep --until 06:00` |

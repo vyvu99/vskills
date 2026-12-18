@@ -47,7 +47,6 @@ Skills are symlinks, so editing the repo edits the installed skill. Edit the fil
 | `vplan` | Checks each spec case against the code (PASS/FAIL/MISSING), writes a phased plan | `/vplan plans/specs/rebooking.md` |
 | `vcook`* | Branch, tests first, code, review, PR from a plan or a task | `/vcook plans/rebooking` |
 | `vreview` | Reviews a diff, PR, branch or directory into `.code-review/REPORT.md`; `--fix` fixes it by priority | `/vreview #482` |
-| `vtickets`* | Creates or syncs a GitHub epic and sub-issues from a plan | `/vtickets plans/rebooking` |
 | `vci` | Format, typecheck, build, lint (and tests with `--test`) across a JS/TS repo, fixing what fails | `/vci --changed` |
 | `vdesign` | Redesigns a page or component: research, audit, fix, verify at 375/768/1280px | `/vdesign /clients/[id]` |
 | `vsweep` | Unattended, time-boxed pass over a backlog; unclear items become pending decisions | `/vsweep --until 06:00` |
