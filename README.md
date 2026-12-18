@@ -5,72 +5,102 @@
 
 🌐 English | [Tiếng Việt](README.vi.md)
 
-Skills for the full life of a coding task: spec, plan, build, review, fix. Each skill is a plain `SKILL.md` symlinked into the skills folder of every AI coding CLI found on your machine. No plugin layer, no config file.
+**Skills that carry a coding task from idea to pull request: spec, plan, build, check, review, fix.**
+Each skill is a plain `SKILL.md` file. One command links them into every AI coding CLI on your machine. No plugin layer, no config file.
+
+## The flow
 
 ```mermaid
 flowchart LR
-    idea(["idea / bug"]) --> specs["/vspecs"] --> plan["/vplan"] --> cook["/vcook"] --> review["/vreview"] --> fix["/vreview --fix"] --> ship(["ship"])
-    fix -. more issues .-> review
+    start(["Idea or bug"]) --> specs["/vspecs<br/>what to build"]
+    specs --> plan["/vplan<br/>how to build it"]
+    plan --> cook["/vcook<br/>build it"]
+    cook --> ci["/vci<br/>format, types, build"]
+    ci --> review["/vreview<br/>find problems"]
+    review -->|issues| fix["/vreview --fix<br/>fix them"]
+    fix --> review
+    review -->|clean| ship(["Ship"])
+
+    classDef step fill:#e8f1ff,stroke:#3b82f6,color:#0b2a5b
+    classDef edge fill:#e9f9ee,stroke:#22a559,color:#0b3d1f
+    class specs,plan,cook,ci,review,fix step
+    class start,ship edge
 ```
 
 ## Install
 
-Requires a CLI that loads `SKILL.md` skills (Claude Code, Codex, OpenCode…), `git` and `bash`. Optional: `jq` (hooks, evals), `gh` (GitHub skills), Node.js (lint rules, `check-skills`).
 ```bash
 git clone git@github.com:vyvu99/vskills.git && cd vskills
 ./install.sh
 ```
 
+Needs `bash` and `git`. Optional: `jq` (hooks), `gh` (GitHub skills), Node.js (lint rules). Run it again after a `git pull` to update.
+
+The installer finds the AI CLIs on your machine and sets up each one:
+
+```mermaid
+flowchart LR
+    run(["./install.sh"]) --> find{"Which AI CLIs<br/>are installed?"}
+    find --> skills["Skills<br/>linked into each CLI"]
+    find --> rules["Rules<br/>one CLAUDE.md for all"]
+    find --> hooks["Hooks<br/>job queue reminders"]
+    find --> scripts["Scripts<br/>jobq and lint rules"]
+
+    classDef go fill:#fff4e0,stroke:#f59e0b,color:#5b3a00
+    classDef out fill:#e8f1ff,stroke:#3b82f6,color:#0b2a5b
+    class run,find go
+    class skills,rules,hooks,scripts out
+```
+
+| CLI | Skills | Hooks |
+|---|:---:|:---:|
+| Claude Code, Codex, Command Code, Factory Droid | ✓ | ✓ |
+| OpenCode | ✓ | ✓ (plugin) |
+| Gemini, Copilot, Kiro, Qwen, Goose, Cline | ✓ | not yet |
+| Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | not yet |
+
+A CLI counts as installed when its command is on your `PATH`. Editors with no command (Cline, Zed, Junie, Cursor) count by their config folder.
+
+- **Safe by default.** Nothing of yours is deleted. A file in the way is moved to `<name>.bak.<time>`, your own hooks and instruction files are kept, and running again adds nothing twice.
+- **Edit in the repo.** Skills are symlinks, so edit the files in this folder, not through `~/.claude/skills/...`.
+- **Two options.** `--dry-run` shows what would happen and changes nothing. `--lang=vi` installs the Vietnamese skills (`en` is the default).
+
 > [!NOTE]
-> Skills are written for Claude Code, and the behaviour evals run only there. On other CLIs the installer links the files and each skill carries a tool-name note, but nobody has verified that the workflows behave the same.
-
-There are two options: `--dry-run` (print what would happen, change nothing) and `--lang=vi` (install the Vietnamese variant of every skill; `en` is the default). The installer looks for each CLI (its command on `PATH`; for editors and extensions with no command, such as Cline, Zed, Junie and Cursor, its config folder; Claude Code always). A leftover folder of a removed CLI does not count and, for every one it finds:
-
-| Step | What it does |
-|---|---|
-| Skills | Symlinks every skill into the CLI's skills folder. Claude, Gemini, Copilot, OpenCode, Kiro, Command Code, Cline and Junie have their own; Codex, Qwen, Amp, Kilo, Crush, Zed, Goose, Factory Droid, Cursor, Windsurf, Warp, Devin CLI, Pi and Roo read the shared `~/.agents/skills` |
-| Scripts | Links the lint rules and the `jobq` job queue into `~/.claude/scripts`, and `jobq`, `stepper`, `lint-script` into `~/.local/bin` |
-| Instruction file | Links the CLI's instruction file (`AGENTS.md`, `GEMINI.md`…) to your `~/.claude/CLAUDE.md`, so one edit reaches all. A file the CLI already has is kept; with no `CLAUDE.md` yet, the repo starter creates it |
-| Hooks | With `jq`, adds the `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop) hooks to Claude, Codex, Command Code and Factory Droid, and a reminder plugin to OpenCode. The shell tool's name differs per CLI, so each gets its own matcher. Your hook files are backed up and your own hooks kept; running again adds nothing. The `vsweep` stop guard goes to Claude only, because only Claude can arm it |
-
-Other CLIs get skills but no hooks: Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format. Without `--lang`, a locale starting with `vi` gives the Vietnamese skills, anything else English.
-
-Skills are symlinks, so editing the repo edits the installed skill. Edit the files in the repo folder, not through `~/.claude/skills/...`: some tools refuse to write through a symlink. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
+> Skills are written for Claude Code, and the behavior tests run only there. On other CLIs the files link and load, but nobody has checked that the workflows behave the same.
 
 ## Skills
 
-`*` runs only when invoked by hand.
+`*` runs only when you type it.
 
 | Skill | What it does | Example |
 |---|---|---|
-| `vspecs` | Writes plain-language feature specs, deciding edge cases with you | `/vspecs Feature: rebooking` |
-| `vplan` | Checks each spec case against the code (PASS/FAIL/MISSING), writes a phased plan | `/vplan plans/specs/rebooking.md` |
+| `vspecs` | Writes plain-language feature specs, settling edge cases with you | `/vspecs Feature: rebooking` |
+| `vplan` | Checks each spec case against the code, writes a phased plan | `/vplan plans/specs/rebooking.md` |
 | `vcook`* | Branch, tests first, code, review, PR from a plan or a task | `/vcook plans/rebooking` |
-| `vreview` | Reviews a diff, PR, branch or directory into `.code-review/REPORT.md`; `--fix` fixes it by priority | `/vreview #482` |
-| `vci` | Format, typecheck, build, lint (and tests with `--test`) across a JS/TS repo, fixing what fails | `/vci --changed` |
-| `vdesign` | Redesigns a page or component: research, audit, fix, verify at 375/768/1280px | `/vdesign /clients/[id]` |
-| `vsweep` | Unattended, time-boxed pass over a backlog; unclear items become pending decisions | `/vsweep --until 06:00` |
-| `vretro` | Scans chats and memory over a period, writes a proposal report to improve everything in vskills: skills, CLAUDE.md, scripts, lint, hooks | `/vretro --from 7d` |
-| `vrollback`* | Rolls back one migration on a local dev database, with confirmation | `/vrollback 0007_add_status` |
-| `vguide` | Writes a role-based user guide for a product or feature | `/vguide Feature: checkout` |
+| `vci` | Format, typecheck, build, lint (and tests) across a JS/TS repo, fixing what fails | `/vci --changed` |
+| `vreview` | Reviews a diff, PR, branch or folder into `.code-review/REPORT.md`; `--fix` repairs it by priority | `/vreview #482` |
+| `vdesign` | Redesigns a page or component: research, audit, fix, check at 3 screen sizes | `/vdesign /clients/[id]` |
+| `vsweep` | Works through a backlog unattended with a deadline; unclear items wait for your decision | `/vsweep --until 06:00` |
+| `vguide` | Writes a user guide per role for a product or feature | `/vguide Feature: checkout` |
+| `vrollback`* | Rolls back one migration on a local dev database, after you confirm | `/vrollback 0007_add_status` |
+| `vretro` | Looks back over a period and proposes improvements to skills, rules, scripts and hooks | `/vretro --from 7d` |
 
-Flags and edge cases are in `skills/<name>/SKILL.md`.
+Flags and edge cases live in `skills/<name>/SKILL.md`.
 
 ## Job queue (optional)
 
-`jobq` keeps the machine responsive when Claude launches heavy commands: it runs a few at a time, limits derived from your CPU and RAM, and reports commands that exceed their time limit so they can be split.
+`jobq` keeps your machine responsive when an agent starts heavy commands. It runs a few at a time, sizes the limit from your CPU and RAM, and tells the agent to split a command that runs too long. The installer adds a reminder hook so agents use it.
 
 ```bash
-./install.sh                        # also links jobq, stepper, lint-script into ~/.local/bin
-jobq run -- pnpm --filter api test # queue a command
-jobq watch                         # live view in the terminal (q to quit)
+jobq run -- pnpm --filter api test   # queue a command
+jobq watch                           # live view (q to quit)
 ```
 
-The installer also adds the `jobq-guard` hook (advisory, never blocks) to the CLIs that support hooks, so the agent is reminded to use it (needs `jq`). Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
+Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the repo layout and checks. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and checks. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
