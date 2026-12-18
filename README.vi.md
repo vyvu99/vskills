@@ -28,9 +28,10 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 | Cờ | Tác dụng |
 |---|---|
 | `--lang=vi` | Cài bản tiếng Việt của mọi skill |
-| `--target=<danh sách>` | Danh sách cách nhau bằng dấu phẩy: `claude` (mặc định), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `agents`, hoặc `all`. Đặt symlink skill vào thư mục skill của từng CLI |
+| `--target=<danh sách>` | Danh sách cách nhau bằng dấu phẩy: `claude` (mặc định), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `qwen`, `amp`, `kilo`, `crush`, `zed`, `goose`, `cline`, `junie`, `agents`, hoặc `all`. Đặt symlink skill vào thư mục skill của từng CLI. Cursor, Windsurf, Roo, Factory Droid, Warp, Devin CLI và Pi đọc thư mục chung `~/.agents/skills`, nên `agents` đã bao phủ |
 | `--with-scripts` | Cài thêm lint rule và hàng đợi lệnh `jobq` |
 | `--with-rules` | Thay tệp chỉ dẫn của từng đích (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) bằng `~/.claude/CLAUDE.md` của bạn (chưa có thì dùng quy tắc khởi tạo của repo); tệp cũ được giữ lại thành `.bak.<giờ>` |
+| `--with-hooks` | Kèm `--with-scripts` và `jq`: thêm hook `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop) vào các CLI có định dạng hook đã được tài liệu mô tả: `claude`, `codex`, `commandcode`, `droid` (tên công cụ chạy lệnh được đặt riêng cho từng CLI). Tệp hook cũ được sao lưu, hook của bạn được giữ, chạy hai lần không thêm trùng. Hook chặn dừng của `vsweep` chỉ thêm cho `claude`, vì chỉ Claude mới bật được nó. CLI khác bị bỏ qua: OpenCode và Amp nhận hook dưới dạng plugin JavaScript, không giữ được lượt làm việc; Gemini, Copilot, Qwen, Cursor, Kiro, Goose và Cline dùng tên sự kiện khác hoặc chưa có định dạng cấp người dùng được xác minh |
 | `--dry-run` | In ra việc sẽ làm, không đổi gì |
 
 Skill là symlink nên sửa trong repo là sửa skill đã cài. Hãy sửa tệp trong thư mục repo, không sửa qua `~/.claude/skills/...`: một số công cụ từ chối ghi qua symlink. Tệp, thư mục hoặc symlink của riêng bạn ở đích được đổi tên thành `<path>.bak.<timestamp>`, không bao giờ bị xóa. Chạy lại sẽ gỡ các skill đã bị xóa khỏi repo.
@@ -49,7 +50,7 @@ Skill là symlink nên sửa trong repo là sửa skill đã cài. Hãy sửa t�
 | `vci` | Format, typecheck, build, lint (thêm test với `--test`) trên repo JS/TS, tự sửa lỗi | `/vci --changed` |
 | `vdesign` | Thiết kế lại trang hoặc component: nghiên cứu, audit, sửa, kiểm ở 375/768/1280px | `/vdesign /clients/[id]` |
 | `vsweep` | Rà backlog không cần canh đến hạn chót; mục chưa rõ thành quyết định chờ xử lý | `/vsweep --until 06:00` |
-| `vretro` | Rà chat và ghi nhớ trong một khoảng thời gian, viết báo cáo đề xuất cải thiện skill, luật, script, lint, hook | `/vretro --from 7d` |
+| `vretro` | Rà chat và ghi nhớ trong một khoảng thời gian, viết báo cáo đề xuất cải thiện mọi thứ trong vskills: skill, CLAUDE.md, script, lint, hook | `/vretro --from 7d` |
 | `vrollback`* | Rollback một migration trên database dev cục bộ, có xác nhận | `/vrollback 0007_add_status` |
 | `vguide` | Viết hướng dẫn sử dụng theo vai trò cho sản phẩm hoặc tính năng | `/vguide Feature: checkout` |
 

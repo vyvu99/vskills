@@ -28,9 +28,10 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 | Flag | Effect |
 |---|---|
 | `--lang=vi` | Install the Vietnamese variant of every skill |
-| `--target=<list>` | Comma list of `claude` (default), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `agents`, or `all`. Links skills into each CLI's skills folder |
+| `--target=<list>` | Comma list of `claude` (default), `codex`, `gemini`, `copilot`, `opencode`, `kiro`, `commandcode`, `qwen`, `amp`, `kilo`, `crush`, `zed`, `goose`, `cline`, `junie`, `agents`, or `all`. Links skills into each CLI's skills folder. Cursor, Windsurf, Roo, Factory Droid, Warp, Devin CLI and Pi read the shared `~/.agents/skills`, so `agents` covers them |
 | `--with-scripts` | Also install lint rules and the `jobq` job queue |
 | `--with-rules` | Replace each target's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) with your `~/.claude/CLAUDE.md` (the repo starter if you have none); the old file is kept as `.bak.<timestamp>` |
+| `--with-hooks` | With `--with-scripts` and `jq`, add the `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop) hooks to the CLIs whose hook config is documented: `claude`, `codex`, `commandcode`, `droid` (the shell tool's matcher name is set per CLI). Existing hook files are backed up and your own hooks kept; running it twice adds nothing. The `vsweep` stop guard is added for `claude` only, because only Claude can arm it. Other CLIs are skipped: OpenCode and Amp take hooks as JavaScript plugins that cannot hold a turn open, and Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format |
 | `--dry-run` | Print what would happen, change nothing |
 
 Skills are symlinks, so editing the repo edits the installed skill. Edit the files in the repo folder, not through `~/.claude/skills/...`: some tools refuse to write through a symlink. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
@@ -49,7 +50,7 @@ Skills are symlinks, so editing the repo edits the installed skill. Edit the fil
 | `vci` | Format, typecheck, build, lint (and tests with `--test`) across a JS/TS repo, fixing what fails | `/vci --changed` |
 | `vdesign` | Redesigns a page or component: research, audit, fix, verify at 375/768/1280px | `/vdesign /clients/[id]` |
 | `vsweep` | Unattended, time-boxed pass over a backlog; unclear items become pending decisions | `/vsweep --until 06:00` |
-| `vretro` | Scans chats and memory over a period, writes a proposal report to improve skills, rules, scripts, lint and hooks | `/vretro --from 7d` |
+| `vretro` | Scans chats and memory over a period, writes a proposal report to improve everything in vskills: skills, CLAUDE.md, scripts, lint, hooks | `/vretro --from 7d` |
 | `vrollback`* | Rolls back one migration on a local dev database, with confirmation | `/vrollback 0007_add_status` |
 | `vguide` | Writes a role-based user guide for a product or feature | `/vguide Feature: checkout` |
 

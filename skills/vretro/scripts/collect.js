@@ -69,6 +69,7 @@ function classifyArea(text) {
   const lint = /\b(ts-[a-z0-9-]+)\b/.exec(text);
   if (lint) return `lint:${lint[1]}`;
   if (/jobq/i.test(text)) return 'script:jobq';
+  if (/CLAUDE\.md|AGENTS\.md/.test(text)) return 'claude-md';
   return 'khác';
 }
 
