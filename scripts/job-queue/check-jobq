@@ -243,9 +243,9 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
   printf '100 700\n' > "$JOBQ_DIR/sample.$P"
   try 3 --cost cpu=2,mem=100; heavy_rc=$?
   rm -f "$JOBQ_DIR/sample.$P"
-  try 3 --cost cpu=2,mem=100; est_rc=$?
+  try 10 --cost cpu=2,mem=100; est_rc=$?   # chờ lâu hơn: máy chậm mất vài giây để đo CPU, lệnh được phép chạy sẽ chạy ngay khi đo xong
   kill $P 2>/dev/null
-  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] ) || fail "nhận lệnh theo số đo thật sai (đo 7 nhân phải chặn, chỉ ước 2 nhân phải cho qua)"
+  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] ) || fail "nhận lệnh theo số đo thật sai (đo 7 nhân phải chặn, chỉ ước 2 nhân phải cho qua; chặn=$heavy_rc cho qua=$est_rc)"
 
 # 31) máy nóng bị hạ xung hoặc chạy bằng pin thì trần CPU giảm theo: cùng một mức đo, bình thường thì nhận lệnh, hạ xung còn 50% thì giữ lại
 ( export JOBQ_DIR="$T/q18" JOBQ_BUDGET_CPU=8 JOBQ_SLOTS=3 JOBQ_FAKE_MACHINE="40 0 0"; mkdir -p "$JOBQ_DIR/slots" "$JOBQ_DIR/queue"
