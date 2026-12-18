@@ -36,21 +36,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 
 Cần `bash` và `git`. Có thêm thì tốt: `jq` (hook), `gh` (skill dùng GitHub), Node.js (lint rule). Muốn cập nhật thì chạy lại sau mỗi lần `git pull`.
 
-Bộ cài tự tìm các CLI AI trên máy và thiết lập cho từng CLI:
-
-```mermaid
-flowchart LR
-    run(["./install.sh"]) --> find{"Máy có<br/>CLI AI nào?"}
-    find --> skills["Skill<br/>liên kết vào từng CLI"]
-    find --> rules["Quy tắc<br/>một CLAUDE.md cho tất cả"]
-    find --> hooks["Hook<br/>nhắc dùng hàng đợi lệnh"]
-    find --> scripts["Script<br/>jobq và lint rule"]
-
-    classDef go fill:#fff4e0,stroke:#f59e0b,color:#5b3a00
-    classDef out fill:#e8f1ff,stroke:#3b82f6,color:#0b2a5b
-    class run,find go
-    class skills,rules,hooks,scripts out
-```
+Bộ cài tự tìm các CLI AI trên máy và thiết lập cho từng CLI: skill, một tệp quy tắc dùng chung, hook và script của hàng đợi lệnh.
 
 | CLI | Skill | Hook |
 |---|:---:|:---:|

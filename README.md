@@ -36,21 +36,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 
 Needs `bash` and `git`. Optional: `jq` (hooks), `gh` (GitHub skills), Node.js (lint rules). Run it again after a `git pull` to update.
 
-The installer finds the AI CLIs on your machine and sets up each one:
-
-```mermaid
-flowchart LR
-    run(["./install.sh"]) --> find{"Which AI CLIs<br/>are installed?"}
-    find --> skills["Skills<br/>linked into each CLI"]
-    find --> rules["Rules<br/>one CLAUDE.md for all"]
-    find --> hooks["Hooks<br/>job queue reminders"]
-    find --> scripts["Scripts<br/>jobq and lint rules"]
-
-    classDef go fill:#fff4e0,stroke:#f59e0b,color:#5b3a00
-    classDef out fill:#e8f1ff,stroke:#3b82f6,color:#0b2a5b
-    class run,find go
-    class skills,rules,hooks,scripts out
-```
+The installer finds the AI CLIs on your machine and sets up each one: skills, one shared rules file, job queue hooks and scripts.
 
 | CLI | Skills | Hooks |
 |---|:---:|:---:|
