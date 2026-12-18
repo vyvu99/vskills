@@ -187,10 +187,15 @@
       if (p && /flex|grid/.test(style(p).display)) rows.set(p, [...(rows.get(p) || []), c]);
     }
     for (const [p, list2] of rows) {
-      const first = list2[0];
-      const row = list2.filter((c) => Math.abs(c.r.top - first.r.top) <= 2);
-      const heights = row.map((c) => Math.round(c.r.height));
-      if (row.length > 1 && Math.max(...heights) - Math.min(...heights) > 1) uneven.push(`${name(p)} cards ${heights.join('/')}px`);
+      const byTop = new Map();
+      for (const c of list2) {
+        const key = [...byTop.keys()].find((t) => Math.abs(t - c.r.top) <= 2) ?? c.r.top;
+        byTop.set(key, [...(byTop.get(key) || []), c]);
+      }
+      for (const row of byTop.values()) {
+        const heights = row.map((c) => Math.round(c.r.height));
+        if (row.length > 1 && Math.max(...heights) - Math.min(...heights) > 1) uneven.push(`${name(p)} cards ${heights.join('/')}px`);
+      }
     }
 
     if (!overflow.length && doc.documentElement.scrollWidth > vw + 1)

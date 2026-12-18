@@ -212,7 +212,7 @@ function readMemory(win, projectFilter, cov) {
 
 function clusterKey(e) {
   const t = String(e.text || '').replace(/\/[\w./@-]+/g, '/P').replace(/[0-9a-f]{8,}|\d+/g, 'N').replace(/\s+/g, ' ').slice(0, 70);
-  return [e.kind, e.mkind || '', e.area || '', e.tool_name || '', e.kind === 'prompt' || e.kind === 'memory' ? e.id : t].join('|');
+  return [e.kind, e.mkind || '', e.area || '', e.tool_name || '', t].join('|');
 }
 // Sự kiện giống nhau (cùng loại, khu vực, đầu câu đã bỏ số và đường dẫn) gộp một id cụm.
 function clusterId(e) {

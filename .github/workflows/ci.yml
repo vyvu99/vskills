@@ -24,3 +24,5 @@ jobs:
       - run: ./scripts/lint-rules/tests/run.sh
       - run: ./scripts/job-queue/check-jobq
       - run: node --test skills/vreview/scripts/gather-context.test.js
+      - run: node --test skills/vretro/scripts/collect.test.js
+      - run: node skills/vdesign/scripts/ui-check.selftest.js

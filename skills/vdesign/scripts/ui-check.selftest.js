@@ -19,6 +19,8 @@ function findChrome() {
 
 const chrome = findChrome();
 if (!chrome) {
+  // On CI a missing Chrome must fail, or the test would pass without testing anything.
+  if (process.env.CI) { process.stderr.write('FAIL ui-check self-test: no headless Chrome found on CI\n'); process.exit(1); }
   process.stdout.write('SKIP ui-check self-test: no headless Chrome found (pass its path as the argument)\n');
   process.exit(0);
 }
@@ -38,6 +40,7 @@ body{margin:0;font:16px sans-serif;color:#111;background:#fff}
 <div id="fits" style="width:100px;border:1px solid #888;border-radius:4px;padding:4px;margin:8px 0">fits inside</div>
 <div id="clip" style="width:60px;overflow:hidden;white-space:nowrap;margin:8px 0">this text is far too long</div>
 <div id="row" style="display:flex;gap:8px;margin:8px 0"><div style="width:120px;height:60px;border:1px solid #888;border-radius:4px">short</div><div style="width:120px;height:90px;border:1px solid #888;border-radius:4px">tall</div></div>
+<div id="rows2" style="display:grid;grid-template-columns:120px 120px;gap:8px;margin:8px 0"><div style="height:60px;border:1px solid #888;border-radius:4px">a</div><div style="height:60px;border:1px solid #888;border-radius:4px">b</div><div style="height:60px;border:1px solid #888;border-radius:4px">c</div><div style="height:90px;border:1px solid #888;border-radius:4px">d</div></div>
 </main><script>
 addEventListener('load', async () => {
   if (top !== self) return;
@@ -71,7 +74,7 @@ try {
     assert(/FAIL elements touching or overlapping \(1\): button/.test(wide), 'overlapping pair flagged once, joined group allowed');
     assert(/FAIL text leaves its card \(1\): div#spill/.test(wide), 'only the card that is too short');
     assert(/FAIL text clipped without a tooltip \(1\): div#clip/.test(wide));
-    assert(/FAIL cards in one row differ in height \(1\)/.test(wide));
+    assert(/FAIL cards in one row differ in height \(2\)/.test(wide) && /div#rows2 "abcd" cards 62\/92px/.test(wide), 'a later row of a grid is checked too');
     assert(/FAIL control without a name \(1\): button#tiny/.test(wide));
     assert(/font sizes \(\d, limit 7\)/.test(wide));
     assert(/FAIL console error \(1\): boom after install/.test(out));
