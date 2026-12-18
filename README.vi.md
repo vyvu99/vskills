@@ -25,7 +25,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skill được viết cho Claude Code, và eval hành vi chỉ chạy ở đó. Với CLI khác, bộ cài đã đặt symlink và mỗi skill có ghi chú đổi tên công cụ, nhưng chưa ai kiểm chứng các quy trình chạy giống nhau.
 
-Bộ cài không có tuỳ chọn nào ngoài `--dry-run` (in ra việc sẽ làm, không đổi gì). Nó tự tìm từng CLI (lệnh nằm trong `PATH`, hoặc thư mục cấu hình của CLI đó; Claude Code luôn được tính) rồi với mỗi CLI tìm thấy:
+Bộ cài có hai tuỳ chọn: `--dry-run` (in ra việc sẽ làm, không đổi gì) và `--lang=vi` (cài bản tiếng Việt của mọi skill; mặc định là `en`). Nó tự tìm từng CLI (lệnh nằm trong `PATH`, hoặc thư mục cấu hình của CLI đó; Claude Code luôn được tính) rồi với mỗi CLI tìm thấy:
 
 | Bước | Việc làm |
 |---|---|
@@ -34,7 +34,7 @@ Bộ cài không có tuỳ chọn nào ngoài `--dry-run` (in ra việc sẽ là
 | Tệp chỉ dẫn | Liên kết tệp chỉ dẫn của CLI (`AGENTS.md`, `GEMINI.md`…) tới `~/.claude/CLAUDE.md` của bạn, sửa một nơi là mọi CLI thấy. Tệp CLI đã có thì giữ nguyên; chưa có `CLAUDE.md` thì tạo từ quy tắc khởi tạo của repo |
 | Hook | Có `jq` thì thêm hook `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop) cho Claude, Codex, Command Code và Factory Droid, và plugin nhắc nhở cho OpenCode. Tên công cụ chạy lệnh mỗi CLI một khác nên mỗi CLI có matcher riêng. Tệp hook cũ được sao lưu, hook của bạn được giữ, chạy lại không thêm trùng. Hook chặn dừng của `vsweep` chỉ thêm cho Claude, vì chỉ Claude bật được nó |
 
-CLI khác chỉ có skill, không có hook: Gemini, Copilot, Qwen, Cursor, Kiro, Goose và Cline dùng tên sự kiện khác hoặc chưa có định dạng cấp người dùng được xác minh. Skill là bản tiếng Việt khi ngôn ngữ máy bắt đầu bằng `vi`, còn lại là tiếng Anh.
+CLI khác chỉ có skill, không có hook: Gemini, Copilot, Qwen, Cursor, Kiro, Goose và Cline dùng tên sự kiện khác hoặc chưa có định dạng cấp người dùng được xác minh. Không có `--lang` thì ngôn ngữ máy bắt đầu bằng `vi` sẽ cài bản tiếng Việt, còn lại là tiếng Anh.
 
 Skill là symlink nên sửa trong repo là sửa skill đã cài. Hãy sửa tệp trong thư mục repo, không sửa qua `~/.claude/skills/...`: một số công cụ từ chối ghi qua symlink. Tệp, thư mục hoặc symlink của riêng bạn ở đích được đổi tên thành `<path>.bak.<timestamp>`, không bao giờ bị xóa. Chạy lại sẽ gỡ các skill đã bị xóa khỏi repo.
 

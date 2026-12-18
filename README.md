@@ -24,7 +24,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 > [!NOTE]
 > Skills are written for Claude Code, and the behaviour evals run only there. On other CLIs the installer links the files and each skill carries a tool-name note, but nobody has verified that the workflows behave the same.
 
-There are no install options except `--dry-run` (print what would happen, change nothing). The installer looks for each CLI (its command on `PATH`, or its config folder; Claude Code always) and, for every one it finds:
+There are two options: `--dry-run` (print what would happen, change nothing) and `--lang=vi` (install the Vietnamese variant of every skill; `en` is the default). The installer looks for each CLI (its command on `PATH`, or its config folder; Claude Code always) and, for every one it finds:
 
 | Step | What it does |
 |---|---|
@@ -33,7 +33,7 @@ There are no install options except `--dry-run` (print what would happen, change
 | Instruction file | Links the CLI's instruction file (`AGENTS.md`, `GEMINI.md`…) to your `~/.claude/CLAUDE.md`, so one edit reaches all. A file the CLI already has is kept; with no `CLAUDE.md` yet, the repo starter creates it |
 | Hooks | With `jq`, adds the `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop) hooks to Claude, Codex, Command Code and Factory Droid, and a reminder plugin to OpenCode. The shell tool's name differs per CLI, so each gets its own matcher. Your hook files are backed up and your own hooks kept; running again adds nothing. The `vsweep` stop guard goes to Claude only, because only Claude can arm it |
 
-Other CLIs get skills but no hooks: Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format. Skills come in Vietnamese when your locale starts with `vi`, English otherwise.
+Other CLIs get skills but no hooks: Gemini, Copilot, Qwen, Cursor, Kiro, Goose and Cline use other event names or have no verified user-level format. Without `--lang`, a locale starting with `vi` gives the Vietnamese skills, anything else English.
 
 Skills are symlinks, so editing the repo edits the installed skill. Edit the files in the repo folder, not through `~/.claude/skills/...`: some tools refuse to write through a symlink. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
 

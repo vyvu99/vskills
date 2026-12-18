@@ -53,6 +53,11 @@ rm "$REPO/skills/vplan/check-plan"; install
 [[ ! -L "$SKILLS/vplan/check-plan" ]] || fail "link to a removed helper not cleaned"
 PATH=/usr/bin:/bin bash "$REPO/install.sh" --target=all >"$TMP/out" 2>&1 && fail "options that no longer exist must be refused"
 grep -q 'unknown option' "$TMP/out" || fail "unknown option gives no usage message"
+PATH=/usr/bin:/bin bash "$REPO/install.sh" --lang=xx >"$TMP/out" 2>&1 && fail "unsupported --lang must be refused"
+install --lang=vi
+[[ "$(readlink "$HOME/.claude/skills/vcook/SKILL.md")" == */skills/vcook/SKILL.vi.md ]] || fail "--lang=vi did not link the Vietnamese skill"
+install --lang=en
+[[ "$(readlink "$HOME/.claude/skills/vcook/SKILL.md")" == */skills/vcook/SKILL.md ]] || fail "--lang=en did not link the English skill"
 
 # Hooks: merged into each documented hook config, once, with the shell tool's own matcher name.
 if command -v jq >/dev/null; then

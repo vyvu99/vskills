@@ -1,27 +1,35 @@
 #!/bin/bash
 # Installs vskills for every AI coding CLI found on this machine. Run it again after a pull to update.
-# Usage: ./install.sh [--dry-run]
+# Usage: ./install.sh [--dry-run] [--lang=en|vi]
 # A CLI counts as found when its command is on PATH or its config folder exists (Claude Code always counts). For each one it:
 #   - symlinks the skills into the CLI's skills folder (many CLIs share ~/.agents/skills);
 #   - links this repo's scripts into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
 #   - adds the job-queue hooks where the CLI's hook format is documented (needs jq);
 #   - links the CLI's instruction file to your ~/.claude/CLAUDE.md, only when it has none (the repo starter fills in a missing one).
 # A file of yours that is in the way is moved aside to <name>.bak.<timestamp>, never deleted.
-# Skills come in Vietnamese (SKILL.vi.md) when your locale is vi, English otherwise.
+# --lang picks the skill language: en or vi (SKILL.vi.md). Without it, a vi locale gives Vietnamese, anything else English.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=false
+LANG_CHOICE=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
+    --lang=*) LANG_CHOICE="${arg#--lang=}" ;;
     -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "[install] unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
-LANG_CHOICE=en
-case "${LC_ALL:-${LANG:-}}" in vi*) LANG_CHOICE=vi ;; esac
+if [[ -z "$LANG_CHOICE" ]]; then
+  LANG_CHOICE=en
+  case "${LC_ALL:-${LANG:-}}" in vi*) LANG_CHOICE=vi ;; esac
+fi
+case "$LANG_CHOICE" in
+  en|vi) ;;
+  *) echo "[install] unsupported --lang=$LANG_CHOICE (use en or vi)" >&2; exit 2 ;;
+esac
 
 # target_info <name> — sets SK (skills folder) and MD (instruction file, empty if none)
 target_info() {
