@@ -8,6 +8,8 @@ RULE_ID="ts-process-env-direct-access"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx|js|mjs)$ ]] || continue
   [[ -f "$file" ]] || continue
+  # Script dòng lệnh phải in ra màn hình và đọc biến môi trường trực tiếp; không phải code máy chủ
+  head -1 "$file" | grep -q '^#!.*node' && continue
   # Skip canonical config files — these ARE the allowed access points
   [[ "$file" =~ (^|/)env\.(ts|mjs|js)$ ]] && continue
   [[ "$file" =~ (^|/)config\.(ts|mjs|js)$ ]] && continue

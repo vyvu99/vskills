@@ -97,6 +97,7 @@ Resolve the VCS profile first (`repo-profile.md` §2; if the file is absent assu
 - The caller said "commit only, no PR" (for example a pipeline that opens one PR for many tasks) -> commit, then stop: no push, no PR, no issue edit.
 - Follow `.github/pull_request_template.md` exactly when it exists, otherwise Summary / Changes / Test plan. Title in English, concise.
 - Description language: `repo-profile.md` §4. Write it for non-engineers: user and business impact, no code jargon, in plain sentences per `_vskills-shared/plain-writing.md`.
+- Before any push, `git fetch origin <base>` and rebase the branch onto it. Never merge the PR: the user merges it by hand.
 - Full gh mode -> push; an open PR exists -> `gh pr edit` its title and body to match the whole diff, otherwise `gh pr create --base <base from Step 2>`. Degraded -> push; local-only -> nothing to push. In both, print the §2 vcook message and the composed title and body for the user to paste.
 - Linked issue (`--issue`, the plan, or `<plan-dir>/issues.md`): put `Closes #<issue>` at the top of the PR body. From `issues.md` take each sub-issue whose phases are all done, never the epic.
 

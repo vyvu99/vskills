@@ -33,7 +33,7 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 | `--with-rules` | Replace each target's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`…) with your `~/.claude/CLAUDE.md` (the repo starter if you have none); the old file is kept as `.bak.<timestamp>` |
 | `--dry-run` | Print what would happen, change nothing |
 
-Skills are symlinks, so editing the repo edits the installed skill. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
+Skills are symlinks, so editing the repo edits the installed skill. Edit the files in the repo folder, not through `~/.claude/skills/...`: some tools refuse to write through a symlink. A file, folder or symlink of your own at a destination is moved to `<path>.bak.<timestamp>`, never deleted. Re-running removes skills that were deleted from the repo.
 
 ## Skills
 
@@ -49,6 +49,7 @@ Skills are symlinks, so editing the repo edits the installed skill. A file, fold
 | `vci` | Format, typecheck, build, lint (and tests with `--test`) across a JS/TS repo, fixing what fails | `/vci --changed` |
 | `vdesign` | Redesigns a page or component: research, audit, fix, verify at 375/768/1280px | `/vdesign /clients/[id]` |
 | `vsweep` | Unattended, time-boxed pass over a backlog; unclear items become pending decisions | `/vsweep --until 06:00` |
+| `vretro` | Scans chats and memory over a period, writes a proposal report to improve skills, rules, scripts, lint and hooks | `/vretro --from 7d` |
 | `vrollback`* | Rolls back one migration on a local dev database, with confirmation | `/vrollback 0007_add_status` |
 | `vguide` | Writes a role-based user guide for a product or feature | `/vguide Feature: checkout` |
 

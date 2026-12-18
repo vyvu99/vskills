@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 
 const SCRIPT = path.join(__dirname, 'collect.js');
+const { clusters } = require('./collect.js');
 
 function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'retro-'));
@@ -19,6 +20,7 @@ function fixture() {
   fs.writeFileSync(path.join(dir, 'abcd1234.jsonl'), [
     row({ type: 'user', message: { content: '<command-name>/vreview</command-name>' } }),
     row({ type: 'user', message: { content: 'sai rồi, làm lại' } }),
+    row({ type: 'user', message: { content: '/vsweep --until 06:00' } }),
     row({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }),
     row({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'BLOCKED: node_modules' }] } }),
     'không phải json',
@@ -37,7 +39,7 @@ test('gom đủ sự kiện, đếm dòng hỏng, bỏ ngoài khoảng', () => {
   assert.strictEqual(r.status, 0, r.stderr);
   const d = JSON.parse(fs.readFileSync(path.join(out, 'retro-dossier.json'), 'utf8'));
   const kinds = d.events.map(e => e.kind).sort();
-  assert.deepStrictEqual(kinds, ['prompt', 'skill', 'tool_block']);
+  assert.deepStrictEqual(kinds, ['prompt', 'prompt', 'skill', 'skill', 'tool_block']);
   assert.strictEqual(d.cov.badLines, 1);
   assert.ok(d.events.find(e => e.kind === 'prompt').correction);
 });
@@ -49,6 +51,6 @@ test('--verify báo thiếu id rồi qua khi đã nhắc đủ', () => {
   fs.writeFileSync(final, 'chưa nhắc gì');
   assert.strictEqual(run(home, '--verify', final).status, 1);
   const d = JSON.parse(fs.readFileSync(path.join(out, 'retro-dossier.json'), 'utf8'));
-  fs.writeFileSync(final, d.events.map(e => e.id).join('\n'));
+  fs.writeFileSync(final, clusters(d.events).map(c => c.id).join('\n'));
   assert.strictEqual(run(home, '--verify', final).status, 0);
 });

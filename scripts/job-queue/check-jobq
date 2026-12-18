@@ -168,13 +168,15 @@ g split 'jobq run -- turbo run build' true
 g queued 'jobq run -- turbo run build --filter=api' true
 g - $'cat > f <<EOF\npnpm test\nEOF'
 
-# 17) jobq-stop-guard: chỉ chặn khi còn job nền của phiên, mỗi job một lần, không đòi gì về nội dung câu trả lời
+# 17) jobq-stop-guard: chỉ chặn khi còn job nền của phiên, tối đa một lần mỗi 10 phút, không đòi gì về nội dung câu trả lời
 ( export JOBQ_DIR="$T/qs"; mkdir -p "$T/sess"
   sg() { jq -n --arg d "$T/sess" '{cwd:$d,session_id:"s1"}' | "$HERE/jobq-stop-guard"; }
   [ -z "$(sg)" ] || exit 1
   ( cd "$T/sess" && exec "$HERE/jobq" run -- sleep 8 >/dev/null ) & sleep 1.5
   out=$(sg); echo "$out" | jq -e '.decision=="block" and (.reason|test("still running")) and (.reason|test("English|task list")|not)' >/dev/null || exit 1
-  [ -z "$(sg)" ] || exit 1; wait ) || fail "jobq-stop-guard sai"
+  [ -z "$(sg)" ] || exit 1
+  ( cd "$T/sess" && exec "$HERE/jobq" run -- sleep 4 >/dev/null ) & sleep 1.5
+  [ -z "$(sg)" ] || exit 1; wait ) || fail "jobq-stop-guard sai (job mới trong 10 phút phải im lặng)"
 
 # 17b) trần CPU trên Linux đọc từ /proc/stat (giả lập bằng tệp), không phụ thuộc top của macOS
 ( export JOBQ_DIR="$T/qc" JOBQ_PROC_STAT="$T/stat"; unset JOBQ_FAKE_MACHINE

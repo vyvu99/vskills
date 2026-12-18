@@ -38,7 +38,7 @@ Chỉ nạp một file trong `references/` khi bước của nó yêu cầu.
 | `--diff` | File UI trong `git diff --name-only HEAD` cộng `git ls-files --others --exclude-standard` |
 | `--creative` | Đi với mọi target: hiệu ứng điện ảnh, theo `references/creative-mode.md` |
 
-**Showpiece bar:** user nêu đích cấp giải thưởng, hoặc nói trang vẫn chưa ấn tượng sau một lần redesign.
+**Showpiece bar:** user nêu đích cấp giải thưởng, hoặc nói trang vẫn chưa ấn tượng sau một lần redesign. Nếu họ không nói phần nào, hỏi phần nào trước; làm lại cả trang theo đoán đã bị từ chối nhiều lần.
 
 ## Lần chạy dừng chờ user ở đâu
 

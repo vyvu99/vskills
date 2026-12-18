@@ -97,6 +97,7 @@ Xác định VCS profile trước (`repo-profile.md` §2; nếu thiếu file th�
 - Caller nói "chỉ commit, không PR" (ví dụ pipeline mở 1 PR cho nhiều task) -> commit rồi dừng: không push, không PR, không sửa issue.
 - Theo đúng `.github/pull_request_template.md` nếu có, không thì Summary / Changes / Test plan. Title tiếng Anh, ngắn gọn.
 - Ngôn ngữ description: `repo-profile.md` §4. Viết cho người không phải engineer: tác động tới user và business, không jargon code, câu xuôi theo `_vskills-shared/plain-writing.md`.
+- Trước mọi lần push, `git fetch origin <base>` rồi rebase nhánh lên đó. Không bao giờ tự gộp PR: người dùng tự tay gộp.
 - Full gh mode -> push; đã có PR đang mở thì `gh pr edit` title và body cho khớp toàn bộ diff, chưa có thì `gh pr create --base <base từ Bước 2>`. Degraded -> push; local-only -> không có gì để push. Cả hai trường hợp in message vcook của §2 và title cùng body đã soạn để user dán.
 - Issue liên quan (`--issue`, plan, hoặc `<plan-dir>/issues.md`): đặt `Closes #<issue>` ở đầu body PR. Từ `issues.md` lấy từng sub-issue đã xong hết phase, không bao giờ lấy epic.
 

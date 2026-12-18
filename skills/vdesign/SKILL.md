@@ -38,7 +38,7 @@ Load a file under `references/` only when its step says so.
 | `--diff` | UI files in `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` |
 | `--creative` | With any target: cinematic effects, per `references/creative-mode.md` |
 
-**Showpiece bar:** the user names an award-level target, or says the page is still not impressive after a redesign.
+**Showpiece bar:** the user names an award-level target, or says the page is still not impressive after a redesign. If they do not say which part, ask which part first; a full redo that guesses has been rejected repeatedly.
 
 ## Where the run stops for the user
 
