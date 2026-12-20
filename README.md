@@ -82,13 +82,13 @@ jobq run -- pnpm --filter api test   # queue a command
 jobq watch                           # live view (q to quit)
 ```
 
-Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
+Details: [`tools/job-queue/README.md`](tools/job-queue/README.md).
 
 ## Commit reminder (on by default)
 
 Before the first `git commit` of a set of changes, a hook asks the agent four questions about what else the change touches: what it removed or renamed, what else shows the same data, which units of the same kind are not updated yet, and what is left of the plan. The agent answers, then runs the same commit again and it passes. Changes that are only docs or lock files are skipped. Turn it off with `VSKILLS_RELATED_GUARD=off`.
 
-Details: [`scripts/guards/README.md`](scripts/guards/README.md).
+Details: [`tools/guards/README.md`](tools/guards/README.md).
 
 ## Contributing
 

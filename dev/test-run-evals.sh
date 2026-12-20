@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME" "$T/bin"
 # run on a committed copy so the runner's "repo changed" check is deterministic
-R="$T/repo"; mkdir "$R" && cp -R "$ROOT/dev" "$ROOT/scripts" "$ROOT/skills" "$R/"
+R="$T/repo"; mkdir "$R" && cp -R "$ROOT/dev" "$ROOT/tools" "$ROOT/skills" "$R/"
 git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm x
 fail() { echo "FAIL: $*"; tail -n 8 "$T/out"; exit 1; }
 cat > "$T/bin/claude" <<'FAKE'

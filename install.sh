@@ -3,7 +3,7 @@
 # Usage: ./install.sh [--dry-run] [--lang=en|vi]
 # A CLI counts as found when its command is on PATH (editors and extensions without a command: when their config folder exists). Claude Code always counts. For each one it:
 #   - symlinks the skills into the CLI's skills folder (many CLIs share ~/.agents/skills);
-#   - links this repo's scripts into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
+#   - links this repo's tools/ into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
 #   - adds the job-queue hooks where the CLI's hook format is documented (needs jq);
 #   - links the CLI's instruction file to your ~/.claude/CLAUDE.md, only when it has none (the repo starter fills in a missing one).
 # A file of yours that is in the way is moved aside to <name>.bak.<timestamp>, never deleted.
@@ -208,8 +208,8 @@ print_health_check() {
   log "health check: $((count - problems))/$count skills OK in $SKILLS_DST"
 }
 
-# ── Scripts: this repo's scripts, and the job-queue commands on PATH ────────
-SCRIPTS_SRC="$REPO_DIR/scripts"
+# ── Tools: this repo's tools/, and the job-queue commands on PATH ────────
+SCRIPTS_SRC="$REPO_DIR/tools"
 SCRIPTS_DST="$HOME/.claude/scripts"
 for script_dir in "$SCRIPTS_SRC"/*/; do
   link "${script_dir%/}" "$SCRIPTS_DST/$(basename "$script_dir")"

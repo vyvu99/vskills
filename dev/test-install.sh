@@ -7,7 +7,7 @@ trap 'rm -rf "$TMP"' EXIT
 REPO="$TMP/it's a repo"
 export HOME="$TMP/it's home"
 mkdir -p "$REPO" "$HOME"
-cp -R "$ROOT/install.sh" "$ROOT/skills" "$ROOT/claude-md" "$ROOT/scripts" "$REPO/"
+cp -R "$ROOT/install.sh" "$ROOT/skills" "$ROOT/claude-md" "$ROOT/tools" "$REPO/"
 fail() { echo "FAIL test-install: $*" >&2; exit 1; }
 # A bare PATH plus stub commands, so only the CLIs this test names count as found, never ones on the machine running it.
 mkdir -p "$TMP/bin"; for c in gemini copilot opencode kiro-cli cmd codex droid; do : >"$TMP/bin/$c"; chmod +x "$TMP/bin/$c"; done

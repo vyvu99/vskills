@@ -41,7 +41,7 @@ command -v claude >/dev/null 2>&1 || die "claude not found on PATH"
 [ -n "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}${CLAUDE_CODE_USE_BEDROCK:-}${CLAUDE_CODE_USE_VERTEX:-}" ] \
   || die "no credentials for the temporary HOME: export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token)"
 
-# timeout / gtimeout detection -- same fallback pattern as scripts/lint-rules/run.sh.
+# timeout / gtimeout detection -- same fallback pattern as tools/lint-rules/run.sh.
 # One hung `claude -p` call must not hang the whole suite.
 if command -v timeout &>/dev/null; then
   TIMEOUT_CMD="timeout 120s"

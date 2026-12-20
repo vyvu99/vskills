@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-related-guard: feeds sample commands to related-guard against throwaway git repos and compares exit codes. Usage: scripts/guards/check-related-guard
+# check-related-guard: feeds sample commands to related-guard against throwaway git repos and compares exit codes. Usage: tools/guards/check-related-guard
 # Prints one PASS/FAIL line and exits non-zero on a wrong case.
 set -euo pipefail
 

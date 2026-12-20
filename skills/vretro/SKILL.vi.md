@@ -21,7 +21,7 @@ $ARGUMENTS
 ## Quy tắc
 
 - Thẳng thắn và dám nghĩ lớn: khi bằng chứng ủng hộ, đề xuất đổi hẳn cấu trúc, thay hẳn một skill, thêm skill mới, xóa một skill, hay bất cứ điều gì làm vskills tốt hơn. Đừng thu một ý lớn thành bản vá nhỏ; đặt nó vào mục "Thay đổi lớn" riêng, kèm bằng chứng, chi phí và thứ sẽ vỡ. Lớn không bao giờ là lý do để bỏ qua.
-- Phạm vi là mọi thứ trong repo vskills: `skills/`, `claude-md/`, `scripts/` (jobq, lint rule, hook), `dev/` (kiểm tra, evals), `install.sh`, README. Mỗi đề xuất nêu một file nằm trong đó. Chỗ cần sửa nằm ngoài (`~/.claude/CLAUDE.md` riêng của người dùng, CLAUDE.md của một dự án, ghi nhớ) thì cho vào danh sách ngắn "Ngoài vskills", không đưa vào bảng đề xuất.
+- Phạm vi là mọi thứ trong repo vskills: `skills/`, `claude-md/`, `tools/` (jobq, lint rule, hook), `dev/` (kiểm tra, evals), `install.sh`, README. Mỗi đề xuất nêu một file nằm trong đó. Chỗ cần sửa nằm ngoài (`~/.claude/CLAUDE.md` riêng của người dùng, CLAUDE.md của một dự án, ghi nhớ) thì cho vào danh sách ngắn "Ngoài vskills", không đưa vào bảng đề xuất.
 - Chỉ đề xuất. Không sửa skill, luật CLAUDE.md, script, lint rule, hook hay installer, và không commit.
 - Quyết định người dùng đã chốt, hoặc luật đã lưu trong ghi nhớ, là cố định: không đề xuất đảo ngược. Nếu bằng chứng đi ngược, ghi vào "Cần bạn quyết" kèm lời gốc của người dùng, bằng chứng mới và đánh đổi.
 - Mỗi đề xuất dẫn id sự kiện trong dossier. Không có id thì không có đề xuất. Một lời sửa là gợi ý; cùng một lỗi ở từ hai phiên trở lên mới là quy luật.

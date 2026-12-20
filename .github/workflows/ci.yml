@@ -21,9 +21,9 @@ jobs:
       - run: ./dev/test-check-skills.sh
       - run: ./dev/test-install.sh
       - run: ./dev/test-run-evals.sh
-      - run: ./scripts/lint-rules/tests/run.sh
-      - run: ./scripts/job-queue/check-jobq
-      - run: ./scripts/guards/check-related-guard
+      - run: ./tools/lint-rules/tests/run.sh
+      - run: ./tools/job-queue/check-jobq
+      - run: ./tools/guards/check-related-guard
       - run: node --test skills/vreview/scripts/gather-context.test.js
       - run: node --test skills/vretro/scripts/collect.test.js
       - run: node skills/vdesign/scripts/ui-check.selftest.js
