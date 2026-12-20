@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # related-guard: PreToolUse(Bash) hook that stops `git commit` once per set of changes and asks for a check of what else the change touches. Usage: add to the CLI's hook config, reads JSON on stdin
 # It only denies (exit 2 with a reason). Running the same commit again passes, so the agent is never stuck. A missing jq or git, or any internal error, lets the command through.
-# Skipped for changes that are only docs or lock files. Turn it off with VSKILLS_RELATED_GUARD=off. The message is Vietnamese under a vi locale, English otherwise.
+# Skipped for changes that are only docs or lock files. It follows `git -C <dir>` and a `cd <dir> &&` written before the commit; other ways of changing folder are not followed. Turn it off with VSKILLS_RELATED_GUARD=off. The message is Vietnamese under a vi locale, English otherwise.
 set -uo pipefail
 
 [ "${VSKILLS_RELATED_GUARD:-on}" = off ] && exit 0
@@ -19,11 +19,21 @@ body=$(printf '%s\n' "$cmd" | awk '
   match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr($0, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
   { print }' | sed -E "s/\"[^\"]*\"/ /g; s/'[^']*'/ /g")
 START='(^|[;&|(][[:space:]]*)((time|env|rtk|command|exec|nice|sudo)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*'
-printf '%s\n' "$body" | grep -qE "${START}git[[:space:]]+commit([[:space:]]|\$)" || exit 0
+# `git` may carry global options before the subcommand: -C <dir>, -c k=v, --no-pager, --git-dir=...
+GITOPTS='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
+printf '%s\n' "$body" | grep -qE "${START}git${GITOPTS}[[:space:]]+commit([[:space:]]|\$)" || exit 0
 
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || cwd=""
 [ -n "$cwd" ] || cwd=$PWD
-root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+# `cd <dir> && git commit` commits in <dir>: take the last `cd` written before the first git word.
+head=$(printf '%s\n' "$cmd" | sed -E 's/(^|[^[:alnum:]_])git[[:space:]].*$//')
+cdto=$(printf '%s\n' "$head" | sed -nE "s/.*cd[[:space:]]+(\"[^\"]+\"|'[^']+'|[^[:space:];&|]+)[[:space:]]*(&&|;).*/\1/p" | head -1 | sed -E "s/^[\"']//; s/[\"']\$//")
+cdto=${cdto/#\~/$HOME}; cdto=${cdto//\$HOME/$HOME}
+if [ -n "$cdto" ]; then cwd=$(cd "$cwd" 2>/dev/null && cd "$cdto" 2>/dev/null && pwd) || cwd=$PWD; fi
+# `git -C <dir> commit` commits in <dir>, which may be another repo than the shell's folder
+cdir=$(printf '%s\n' "$cmd" | sed -nE "s/.*git[[:space:]]+(-[^C[:space:]][^[:space:]]*[[:space:]]+)*-C[[:space:]]+(\"[^\"]+\"|'[^']+'|[^[:space:]]+).*/\2/p" | head -1 | sed -E "s/^[\"']//; s/[\"']\$//")
+if [ -n "$cdir" ]; then root=$(git -C "$cwd" -C "$cdir" rev-parse --show-toplevel 2>/dev/null) || exit 0
+else root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0; fi
 status=$(git -C "$root" status --porcelain 2>/dev/null) || exit 0
 [ -n "$status" ] || exit 0
 changed=$(printf '%s\n' "$status" | grep -vE '^(D.|.D) ' | sed -E 's/^...//; s/.* -> //')

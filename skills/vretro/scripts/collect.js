@@ -40,10 +40,12 @@ function out(msg) { process.stdout.write(`${msg}\n`); }
 function die(msg) { process.stderr.write(`LỖI: ${msg}\n`); process.exit(2); }
 
 // "7d", "36h" tính lùi từ bây giờ; còn lại là ngày hoặc giờ ISO (ngày trần = 00:00 giờ máy).
+// new Date("2026-12-01") là 00:00 UTC, lệch múi giờ máy, nên ngày trần được dựng riêng theo giờ máy.
 function toMs(v, now) {
   const rel = /^(\d+)([dh])$/.exec(v || '');
   if (rel) return now - Number(rel[1]) * (rel[2] === 'd' ? 864e5 : 36e5);
-  const t = new Date(v).getTime();
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
+  const t = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime() : new Date(v).getTime();
   if (Number.isNaN(t)) die(`Không hiểu mốc thời gian: ${v}`);
   return t;
 }
@@ -327,9 +329,13 @@ function verify(a) {
   const d = JSON.parse(fs.readFileSync(dossierPath, 'utf8'));
   const final = fs.readFileSync(a.verify, 'utf8');
   const all = clusters(d.events);
-  const missing = all.filter(c => !final.includes(c.id));
+  // Một cụm chỉ tính là đã xử lý khi có dòng nhắc id kèm chữ khác (đề xuất hoặc lý do), không phải id đứng một mình.
+  const idRe = new RegExp(all.map(c => c.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  const lines = final.split('\n');
+  const handled = c => lines.some(l => l.includes(c.id) && l.replace(idRe, '').replace(/[\s|*#>_`,;:\-]+/g, '').length >= 12);
+  const missing = all.filter(c => !handled(c));
   if (missing.length) {
-    out(`FAIL: ${missing.length} cụm chưa được báo cáo nhắc tới:`);
+    out(`FAIL: ${missing.length} cụm chưa được báo cáo xử lý (thiếu id, hoặc id đứng một mình không kèm đề xuất hay lý do):`);
     missing.forEach(c => out(`  ${c.id} ×${c.events.length} [${c.kind}${c.area ? ' ' + c.area : ''}] ${(c.text || '').replace(/\s+/g, ' ').slice(0, 100)}`));
     process.exit(1);
   }

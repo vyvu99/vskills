@@ -86,7 +86,7 @@ Chi tiết: [`tools/job-queue/README.vi.md`](tools/job-queue/README.vi.md).
 
 ## Nhắc rà liên quan khi commit (bật mặc định)
 
-Trước lần `git commit` đầu tiên của một tập thay đổi, một hook hỏi agent bốn câu về những gì khác mà thay đổi chạm tới: nó đã bỏ hay đổi tên gì, còn nơi nào hiện cùng dữ liệu, đơn vị cùng loại nào chưa được sửa theo, và plan còn gì. Agent trả lời rồi chạy lại đúng lệnh commit đó thì được qua. Thay đổi chỉ là tài liệu hoặc file khoá thì bỏ qua. Tắt bằng `VSKILLS_RELATED_GUARD=off`.
+Trước lần `git commit` đầu tiên của một tập thay đổi, một hook hỏi agent bốn câu về những gì khác mà thay đổi chạm tới: nó đã bỏ hay đổi tên gì, còn nơi nào hiện cùng dữ liệu, đơn vị cùng loại nào chưa được sửa theo, và plan còn gì. Agent trả lời rồi chạy lại đúng lệnh commit đó thì được qua. Thay đổi chỉ là tài liệu hoặc file khoá thì bỏ qua. Hook được đăng ký cho Claude Code, Codex, Command Code và Factory Droid; các CLI khác đọc được skill nhưng không có hook này. Tắt bằng `VSKILLS_RELATED_GUARD=off`.
 
 Chi tiết: [`tools/guards/README.vi.md`](tools/guards/README.vi.md).
 

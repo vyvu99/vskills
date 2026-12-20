@@ -52,5 +52,14 @@ test('--verify báo thiếu id rồi qua khi đã nhắc đủ', () => {
   assert.strictEqual(run(home, '--verify', final).status, 1);
   const d = JSON.parse(fs.readFileSync(path.join(out, 'retro-dossier.json'), 'utf8'));
   fs.writeFileSync(final, clusters(d.events).map(c => c.id).join('\n'));
+  assert.strictEqual(run(home, '--verify', final).status, 1, 'id đứng một mình chưa phải là đã xử lý');
+  fs.writeFileSync(final, clusters(d.events).map(c => `| ${c.id} | Giữ nguyên | cụm này do yêu cầu của người dùng đổi |`).join('\n'));
   assert.strictEqual(run(home, '--verify', final).status, 0);
+});
+
+test('toMs: ngày trần là 00:00 giờ máy, không phải UTC', () => {
+  const { toMs } = require('./collect.js');
+  assert.strictEqual(toMs('2026-12-01', 0), new Date(2026, 11, 1).getTime());
+  assert.strictEqual(toMs('2026-12-01T10:00:00Z', 0), Date.UTC(2026, 11, 1, 10));
+  assert.strictEqual(toMs('7d', 864e5 * 7), 0);
 });

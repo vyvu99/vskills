@@ -31,6 +31,7 @@ printf 'y\n' > "$R/doc.md"
 case_ 0 "docs-only change" "$R" "$C"
 printf 'y\n' > "$R/src/a.ts"
 case_ 0 "not a commit" "$R" 'git status'
+case_ 0 "git log word commit is not a commit" "$R" 'git log --oneline -1 commit-msg'
 case_ 0 "commit named inside quotes" "$R" 'echo "git commit later"'
 case_ 0 "turned off" "$R" "$C" VSKILLS_RELATED_GUARD=off
 case_ 2 "first commit with code changes" "$R" "$C" LANG=en_US.UTF-8
@@ -38,6 +39,11 @@ case_ 0 "same change set the second time" "$R" "$C"
 printf 'z\n' > "$R/src/b.ts"
 case_ 2 "a new change set blocks again" "$R" "$C" LANG=vi_VN.UTF-8
 printf '%s' "$LAST" | grep -q 'BLOCKED một lần' || { echo "  wrong case [vi message]"; fails=$((fails + 1)); }
+case_ 2 "git -C <repo> commit from another folder" "$TMP" "git -C $R commit -am x" VSKILLS_STATE_DIR="$TMP/s1"
+case_ 2 "git -c k=v commit" "$R" 'git -c user.name=t commit -am x' VSKILLS_STATE_DIR="$TMP/s2"
+case_ 2 "git --no-pager commit" "$R" 'git --no-pager commit -am x' VSKILLS_STATE_DIR="$TMP/s3"
+case_ 2 "cd <repo> && git commit from another folder" "$TMP" "cd $R && git add -A && git commit -am x" VSKILLS_STATE_DIR="$TMP/s4"
+case_ 2 "cd with a quoted path" "$TMP" "cd \"$R\" && git commit -am x" VSKILLS_STATE_DIR="$TMP/s5"
 rm "$R/src/b.ts"
 case_ 2 "deletion is reported" "$R" "git commit -am x" LANG=en_US.UTF-8
 printf '%s' "$LAST" | grep -q 'src/b.ts' || { echo "  wrong case [deleted file listed]"; fails=$((fails + 1)); }
