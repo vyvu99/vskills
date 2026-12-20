@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# check-skills.js must fail on the broken trees it used to pass. Usage: scripts/test-check-skills.sh
+# check-skills.js must fail on the broken trees it used to pass. Usage: dev/test-check-skills.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*"; cat "$T/out"; exit 1; }
-run() { node "$ROOT/scripts/check-skills.js" "$T" >"$T/out" 2>&1; }
+run() { node "$ROOT/dev/check-skills.js" "$T" >"$T/out" 2>&1; }
 mkdir -p "$T/skills"
 run && fail "an empty skills/ must fail"
 mkdir "$T/skills/good"; printf -- '---\nname: good\ndescription: Does a thing.\n---\n' >"$T/skills/good/SKILL.md"

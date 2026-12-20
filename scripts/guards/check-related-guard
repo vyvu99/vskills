@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# check-related-guard: feeds sample commands to related-guard against throwaway git repos and compares exit codes. Usage: scripts/guards/check-related-guard
+# Prints one PASS/FAIL line and exits non-zero on a wrong case.
+set -euo pipefail
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+command -v jq >/dev/null || { echo "FAIL: check-related-guard (jq not found)"; exit 1; }
+fails=0; total=0
+STATE="$TMP/state"
+
+# repo <dir>: a committed repo with two code files and one doc
+repo() {
+  mkdir -p "$1/src"; printf 'x\n' > "$1/src/a.ts"; printf 'x\n' > "$1/src/b.ts"; printf 'x\n' > "$1/doc.md"
+  git -C "$1" init -q && git -C "$1" add . && git -C "$1" -c user.name=t -c user.email=t@t commit -qm init
+}
+# case <want_exit> <name> <repo_dir> <command> [ENV=VALUE ...]
+case_() {
+  local want=$1 name=$2 dir=$3 cmd=$4 got=0 out; shift 4
+  total=$((total + 1))
+  out=$(jq -nc --arg c "$cmd" --arg d "$dir" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' \
+    | env VSKILLS_STATE_DIR="$STATE" "$@" "$DIR/related-guard" 2>&1 >/dev/null) || got=$?
+  if [ "$got" != "$want" ]; then echo "  wrong case [$name]: wanted exit $want, got $got"; fails=$((fails + 1)); fi
+  LAST=$out
+}
+
+C='git add -A && git commit -m "feat: x"'
+R="$TMP/repo"; repo "$R"
+case_ 0 "clean repo" "$R" "$C"
+printf 'y\n' > "$R/doc.md"
+case_ 0 "docs-only change" "$R" "$C"
+printf 'y\n' > "$R/src/a.ts"
+case_ 0 "not a commit" "$R" 'git status'
+case_ 0 "commit named inside quotes" "$R" 'echo "git commit later"'
+case_ 0 "turned off" "$R" "$C" VSKILLS_RELATED_GUARD=off
+case_ 2 "first commit with code changes" "$R" "$C" LANG=en_US.UTF-8
+case_ 0 "same change set the second time" "$R" "$C"
+printf 'z\n' > "$R/src/b.ts"
+case_ 2 "a new change set blocks again" "$R" "$C" LANG=vi_VN.UTF-8
+printf '%s' "$LAST" | grep -q 'BLOCKED một lần' || { echo "  wrong case [vi message]"; fails=$((fails + 1)); }
+rm "$R/src/b.ts"
+case_ 2 "deletion is reported" "$R" "git commit -am x" LANG=en_US.UTF-8
+printf '%s' "$LAST" | grep -q 'src/b.ts' || { echo "  wrong case [deleted file listed]"; fails=$((fails + 1)); }
+total=$((total + 1)); printf 'not json' | env VSKILLS_STATE_DIR="$STATE" "$DIR/related-guard" >/dev/null 2>&1 || { echo "  wrong case [bad json]"; fails=$((fails + 1)); }
+case_ 0 "outside a git repo" "$TMP" "$C"
+
+if [ "$fails" -gt 0 ]; then echo "FAIL: check-related-guard ($fails/$total wrong)"; exit 1; fi
+echo "PASS: check-related-guard ($total cases)"

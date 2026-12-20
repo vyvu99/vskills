@@ -2,7 +2,7 @@
 
 ## Checklist
 
-- [ ] `node scripts/check-skills.js` passes
-- [ ] `./scripts/test-install.sh` passes
+- [ ] `node dev/check-skills.js` passes
+- [ ] `./dev/test-install.sh` passes
 - [ ] English and Vietnamese versions both updated
 - [ ] No secrets, private project names or local paths

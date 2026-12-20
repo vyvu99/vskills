@@ -9,8 +9,8 @@ Bug reports, ideas and pull requests are welcome. For a large change, open an is
 | `skills/<name>/SKILL.md`, `SKILL.vi.md` | One skill, English and Vietnamese with the same line count |
 | `skills/_vskills-shared/` | Reference docs shared by skills |
 | `claude-md/` | Starter rules the installer uses when you have no `~/.claude/CLAUDE.md` (`CLAUDE.md`, plus `jobq-rules.md`); `optional-rules.md` is not installed |
-| `evals/` | Trigger and behavior evals (`scripts/run-evals.sh`, calls `claude -p`, billable) |
-| `scripts/` | Opt-in tools: `lint-rules`, `job-queue` |
+| `scripts/` | Tools the installer links into `~/.claude/scripts`: `job-queue`, `lint-rules`, `guards` (the commit reminder hook) |
+| `dev/` | For this repo only, never installed: the checks and tests below, and `dev/evals/` (trigger and behavior evals run by `dev/run-evals.sh`, which calls `claude -p` and is billable) |
 
 ## Adding or changing a skill
 
@@ -26,10 +26,11 @@ To remove a skill, delete its folder, grep for cross-references, and re-run `./i
 CI runs these on every pull request. Run them before you push:
 
 ```bash
-node scripts/check-skills.js             # frontmatter, description length, EN/VI parity, shared-file and § pointers
-./scripts/test-check-skills.sh           # the checker itself
-./scripts/test-install.sh                # installer, against a throwaway HOME
-./scripts/test-run-evals.sh              # eval runner failure paths, with a fake `claude`
+node dev/check-skills.js             # frontmatter, description length, EN/VI parity, shared-file and § pointers
+./dev/test-check-skills.sh           # the checker itself
+./dev/test-install.sh                # installer, against a throwaway HOME
+./dev/test-run-evals.sh              # eval runner failure paths, with a fake `claude`
+./scripts/guards/check-related-guard    # the commit reminder hook, against throwaway repos
 ./scripts/lint-rules/tests/run.sh        # every lint rule and run.sh
 ./scripts/job-queue/check-jobq           # job queue and hooks
 ```

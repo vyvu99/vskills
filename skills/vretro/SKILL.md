@@ -21,7 +21,7 @@ $ARGUMENTS
 ## Rules
 
 - Be blunt and ambitious: when the evidence supports it, propose a full restructure, replacing a skill outright, a new skill, deleting one, or anything else that makes vskills better. Do not shrink a big idea into a small patch; put it in its own "Big changes" section with the evidence, the cost and what breaks. Size alone is never a reason to leave it out.
-- Scope is everything in the vskills repo: `skills/`, `claude-md/`, `scripts/` (jobq, lint rules, hooks), `evals/`, `install.sh`, README. Every proposal names a file inside it. A fix that lives outside (the user's own `~/.claude/CLAUDE.md`, a project's CLAUDE.md, saved memory) goes in a short "Outside vskills" list, not in the proposal table.
+- Scope is everything in the vskills repo: `skills/`, `claude-md/`, `scripts/` (jobq, lint rules, hooks), `dev/` (checks, evals), `install.sh`, README. Every proposal names a file inside it. A fix that lives outside (the user's own `~/.claude/CLAUDE.md`, a project's CLAUDE.md, saved memory) goes in a short "Outside vskills" list, not in the proposal table.
 - Propose only. Never edit a skill, CLAUDE.md rule, script, lint rule, hook or installer, and never commit.
 - A decision the user already confirmed, or a rule saved in memory, is sticky: do not propose to reverse it. If the evidence argues against it, list it under "Needs your decision" with the user's original words, the new evidence and the trade-off.
 - Every proposal cites event ids from the dossier. No id, no proposal. One correction is a hint; the same failure in two or more sessions is a pattern.

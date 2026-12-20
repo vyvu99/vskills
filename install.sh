@@ -293,6 +293,7 @@ else
     hook_info "$t"
     [[ -n "$HK_FILE" ]] || continue
     add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-guard")" jobq-guard
+    add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$SCRIPTS_DST/guards/related-guard")" related-guard
     add_hook Stop "" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-stop-guard")" jobq-stop-guard
     # The sweep guard is armed with a Claude session id, so no other CLI can arm it.
     [[ "$t" == claude ]] && add_hook Stop "" "bash $(printf '%q' "$HOME/.claude/skills/vsweep/stop-guard.sh")" vsweep/stop-guard.sh

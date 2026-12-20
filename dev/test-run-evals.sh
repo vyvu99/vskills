@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Failure paths of run-evals.sh, with a fake `claude` on PATH: nothing is billed. Usage: scripts/test-run-evals.sh
+# Failure paths of run-evals.sh, with a fake `claude` on PATH: nothing is billed. Usage: dev/test-run-evals.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"; mkdir -p "$HOME" "$T/bin"
 # run on a committed copy so the runner's "repo changed" check is deterministic
-R="$T/repo"; mkdir "$R" && cp -R "$ROOT/scripts" "$ROOT/evals" "$ROOT/skills" "$R/"
+R="$T/repo"; mkdir "$R" && cp -R "$ROOT/dev" "$ROOT/scripts" "$ROOT/skills" "$R/"
 git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm x
 fail() { echo "FAIL: $*"; tail -n 8 "$T/out"; exit 1; }
 cat > "$T/bin/claude" <<'FAKE'
@@ -25,7 +25,7 @@ esac
 FAKE
 chmod +x "$T/bin/claude"
 export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_REPO="$R" ANTHROPIC_API_KEY=fake
-ev() { FAKE_MODE=$1; export FAKE_MODE; shift; bash "$R/scripts/run-evals.sh" "$@" >"$T/out" 2>&1; }
+ev() { FAKE_MODE=$1; export FAKE_MODE; shift; bash "$R/dev/run-evals.sh" "$@" >"$T/out" 2>&1; }
 
 # vrollback only has "must not invoke" cases: every broken call used to pass them
 for mode in crash silent iserror; do
@@ -43,8 +43,8 @@ FAKE_TEXT='orgId is mentioned here, nothing else' ev report vreview; grep -q '\[
 FAKE_TEXT=$'`after/src/orders-service.ts:7` SQL injection\n\n\n\n\n\n\n\n\n\n\n\nafter/src/orders-service.ts:23 N+1 query' ev report vreview; grep -q '\[PASS\] behavior/vreview.*matched 2/3' "$T/out" || fail "two located findings must pass"
 
 ev quiet nosuchskill; [ $? -eq 2 ] || fail "unknown skill name must exit 2"
-env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_CODE_USE_BEDROCK -u CLAUDE_CODE_USE_VERTEX bash "$R/scripts/run-evals.sh" vrollback >"$T/out" 2>&1
+env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_CODE_USE_BEDROCK -u CLAUDE_CODE_USE_VERTEX bash "$R/dev/run-evals.sh" vrollback >"$T/out" 2>&1
 [ $? -eq 2 ] || fail "missing credentials must exit 2"
 mkdir "$T/nojq" && for c in bash dirname git claude; do ln -s "$(command -v $c)" "$T/nojq/$c"; done
-PATH="$T/nojq" bash "$R/scripts/run-evals.sh" vrollback >"$T/out" 2>&1; [ $? -eq 2 ] && grep -q 'jq not found' "$T/out" || fail "missing jq must exit 2"
+PATH="$T/nojq" bash "$R/dev/run-evals.sh" vrollback >"$T/out" 2>&1; [ $? -eq 2 ] && grep -q 'jq not found' "$T/out" || fail "missing jq must exit 2"
 echo "PASS test-run-evals"

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# related-guard: PreToolUse(Bash) hook that stops `git commit` once per set of changes and asks for a check of what else the change touches. Usage: add to the CLI's hook config, reads JSON on stdin
+# It only denies (exit 2 with a reason). Running the same commit again passes, so the agent is never stuck. A missing jq or git, or any internal error, lets the command through.
+# Skipped for changes that are only docs or lock files. Turn it off with VSKILLS_RELATED_GUARD=off. The message is Vietnamese under a vi locale, English otherwise.
+set -uo pipefail
+
+[ "${VSKILLS_RELATED_GUARD:-on}" = off ] && exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+command -v git >/dev/null 2>&1 || exit 0
+STATE=${VSKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vskills/related-guard}
+
+input=$(cat)
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
+[ -n "$cmd" ] || exit 0
+
+# Only the command itself counts: drop heredoc bodies and quoted text, so `echo "git commit"` does not match.
+body=$(printf '%s\n' "$cmd" | awk '
+  h != "" { if ($0 == h || $0 ~ "^[[:space:]]*" h "$") h = ""; next }
+  match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr($0, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
+  { print }' | sed -E "s/\"[^\"]*\"/ /g; s/'[^']*'/ /g")
+START='(^|[;&|(][[:space:]]*)((time|env|rtk|command|exec|nice|sudo)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*'
+printf '%s\n' "$body" | grep -qE "${START}git[[:space:]]+commit([[:space:]]|\$)" || exit 0
+
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || cwd=""
+[ -n "$cwd" ] || cwd=$PWD
+root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+status=$(git -C "$root" status --porcelain 2>/dev/null) || exit 0
+[ -n "$status" ] || exit 0
+changed=$(printf '%s\n' "$status" | grep -vE '^(D.|.D) ' | sed -E 's/^...//; s/.* -> //')
+paths=$(printf '%s\n' "$status" | sed -E 's/^...//; s/.* -> //')
+printf '%s\n' "$paths" | grep -qvE '(\.md|\.txt|\.lock|-lock\.yaml|-lock\.json)$' || exit 0
+
+key=$(printf '%s\n%s' "$root" "$status" | shasum | cut -c1-24)
+marker="$STATE/$key"
+[ -e "$marker" ] && exit 0
+{ mkdir -p "$STATE" && : > "$marker"; } 2>/dev/null || exit 0
+find "$STATE" -type f -mtime +1 -delete 2>/dev/null
+
+gone_all=$(printf '%s\n' "$status" | grep -E '^(D.|.D|R.) ' | sed -E 's/^...//')
+gone=$(printf '%s\n' "$gone_all" | head -8 | sed '/^$/d')
+gone_total=$(printf '%s\n' "$gone_all" | sed '/^$/d' | wc -l | tr -d ' ')
+[ "$gone_total" -gt 8 ] && gone="$gone
+(+$((gone_total - 8)) more)"
+# For each folder with a changed file: how many files of the same type sit beside it, untouched.
+siblings=$(printf '%s\n' "$changed" | while IFS= read -r p; do
+  d=$(dirname "$p"); e=${p##*.}
+  { [ "$d" != . ] && [ "$e" != "$p" ]; } || continue
+  echo "$d|$e"
+done | sort -u | while IFS='|' read -r d e; do
+  n=$(git -C "$root" ls-tree --name-only HEAD "$d/" 2>/dev/null | grep -E "\.$e\$" | grep -vxFf <(printf '%s\n' "$paths") | wc -l | tr -d ' ')
+  [ "$n" -gt 0 ] && echo "- $d: $n more .$e"
+done | head -8)
+
+case "${LC_ALL:-${LANG:-}}" in
+  vi*)
+    [ -n "$gone" ] || gone="(không có file bị xoá hay đổi tên; vẫn kiểm hàm, hằng, nút, đường dẫn bị bỏ trong file)"
+    [ -n "$siblings" ] || siblings="(không có file cùng loại nằm cạnh)"
+    cat >&2 <<EOF
+BLOCKED một lần: chưa rà liên quan trước khi commit. Trả lời 4 câu dưới đây rồi chạy lại ĐÚNG lệnh commit này (lần sau hook cho qua):
+1. Bỏ, chuyển hay đổi tên gì mà nơi khác còn dùng (code, test, tài liệu, dữ liệu mẫu)?
+$gone
+2. Còn nơi nào khác đọc hoặc hiện cùng dữ liệu hay quy tắc này (thống kê, xuất file, tài liệu, dữ liệu mẫu)?
+3. Còn đơn vị cùng loại (trang, form, vai trò) chưa sửa theo? File cùng loại nằm cạnh file đã đổi:
+$siblings
+4. So với plan hoặc specs, còn gì chưa làm?
+Mỗi câu một dòng kèm file:dòng, hoặc "không có, đã kiểm bằng …". Việc nhỏ thì sửa luôn, việc lớn thì báo người dùng trước khi commit.
+EOF
+    ;;
+  *)
+    [ -n "$gone" ] || gone="(no file was deleted or renamed; still check functions, constants, buttons and paths removed inside files)"
+    [ -n "$siblings" ] || siblings="(no same-type files beside the changed ones)"
+    cat >&2 <<EOF
+BLOCKED once: related things not checked before this commit. Answer the 4 questions, then run this exact commit command again (the hook lets it through next time):
+1. What did you remove, move or rename that something else still uses (code, tests, docs, sample data)?
+$gone
+2. What else reads or shows the same data or rule (statistics, exports, docs, sample data)?
+3. Which units of the same kind (pages, forms, roles) are not updated yet? Same-type files beside the changed ones:
+$siblings
+4. Against the plan or specs, what is still not done?
+One line per answer with file:line, or "none, checked by …". Fix small things now; report big ones to the user before committing.
+EOF
+    ;;
+esac
+exit 2

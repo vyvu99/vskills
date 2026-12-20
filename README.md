@@ -84,6 +84,12 @@ jobq watch                           # live view (q to quit)
 
 Details: [`scripts/job-queue/README.md`](scripts/job-queue/README.md).
 
+## Commit reminder (on by default)
+
+Before the first `git commit` of a set of changes, a hook asks the agent four questions about what else the change touches: what it removed or renamed, what else shows the same data, which units of the same kind are not updated yet, and what is left of the plan. The agent answers, then runs the same commit again and it passes. Changes that are only docs or lock files are skipped. Turn it off with `VSKILLS_RELATED_GUARD=off`.
+
+Details: [`scripts/guards/README.md`](scripts/guards/README.md).
+
 ## Contributing
 
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout and checks. Report security problems privately, as described in [SECURITY.md](SECURITY.md).

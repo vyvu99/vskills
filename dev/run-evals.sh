@@ -1,6 +1,6 @@
 #!/bin/bash
-# scripts/run-evals.sh -- trigger evals (evals/trigger/<skill>.json) + behavior evals (vci / vreview / vcook).
-# Usage: bash scripts/run-evals.sh [skill ...]   (no args = everything; e.g. `bash scripts/run-evals.sh vplan vcook`)
+# dev/run-evals.sh -- trigger evals (dev/evals/trigger/<skill>.json) + behavior evals (vci / vreview / vcook).
+# Usage: bash dev/run-evals.sh [skill ...]   (no args = everything; e.g. `bash dev/run-evals.sh vplan vcook`)
 # Exit: 0 all passed, 1 a case failed or nothing ran, 2 bad arguments or missing prerequisite.
 #   A name selects that skill's trigger evals and/or behavior eval. Runs sequentially (concurrency 1).
 #
@@ -8,7 +8,7 @@
 #   temporary HOME, so it cannot see or touch your ~/.claude, memory or dotfiles, and gets a COPY of this repo's
 #   skills (never symlinks, so editing a skill in the fixture cannot reach the repo). WebFetch/WebSearch are off
 #   and no MCP server is loaded. bypassPermissions still allows absolute paths, so only run the fixed,
-#   hand-written prompts in evals/**/*.json. A call after which this repo differs is reported as FAIL; nothing
+#   hand-written prompts in dev/evals/**/*.json. A call after which this repo differs is reported as FAIL; nothing
 #   is reverted, so your uncommitted work is never touched.
 #
 # AUTH: a temporary HOME has no stored login. Export ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN
@@ -26,7 +26,7 @@ set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-EVALS_DIR="$REPO_ROOT/evals"
+EVALS_DIR="$SCRIPT_DIR/evals"
 
 # no args = run everything; otherwise only the named skills
 SELECTED=("$@")

@@ -72,7 +72,7 @@ if command -v jq >/dev/null; then
   echo '{not json' >"$HOME/.factory/hooks.json"
   echo '{"plugins":["context-mode"]}' >"$HOME/.config/opencode/opencode.json"
   install
-  jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 2 and any(contains("echo mine")) and any(contains("jobq-guard"))' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks not merged beside the user's own"
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 3 and any(contains("echo mine")) and any(contains("jobq-guard")) and any(contains("related-guard"))' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks not merged beside the user's own"
   jq -e '.hooks.PreToolUse[0].matcher == "shell" and (.hooks.Stop | length == 1)' "$HOME/.commandcode/settings.json" >/dev/null || fail "commandcode hooks wrong"
   jq -e '.hooks.Stop | length == 2' "$HOME/.claude/settings.json" >/dev/null || fail "claude should get jobq and vsweep Stop hooks"
   jq -e '.plugins | length == 2 and .[0] == "context-mode" and (.[1] | endswith("job-queue/opencode-plugin"))' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "opencode plugin not added beside the user's"
@@ -81,7 +81,7 @@ if command -v jq >/dev/null; then
   install
   jq -e '.PreToolUse[0].matcher == "Execute"' "$HOME/.factory/hooks.json" >/dev/null || fail "droid hooks wrong"
   jq -e '.hooks.Stop | length == 2' "$HOME/.claude/settings.json" >/dev/null || fail "second run added hooks again"
-  jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 2' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks duplicated"
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 3' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks duplicated"
   jq -e '.plugins | length == 2' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "opencode plugin duplicated"
 fi
 echo "PASS test-install"
