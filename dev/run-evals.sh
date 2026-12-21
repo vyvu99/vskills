@@ -2,7 +2,7 @@
 # dev/run-evals.sh -- trigger evals (dev/evals/trigger/<skill>.json) + behavior evals (vci / vreview / vcook).
 # Usage: bash dev/run-evals.sh [skill ...]   (no args = everything; e.g. `bash dev/run-evals.sh vplan vcook`)
 # Exit: 0 all passed, 1 a case failed or nothing ran, 2 bad arguments or missing prerequisite.
-#   A name selects that skill's trigger evals and/or behavior eval. Runs sequentially (concurrency 1).
+#   A name selects that skill's trigger evals and/or behavior eval. Runs EVAL_JOBS cases at once (default 3, 1 = sequential).
 #
 # ISOLATION (not a sandbox): every `claude -p` call runs in a throwaway fixture copy (cwd) with its own empty
 #   temporary HOME, so it cannot see or touch your ~/.claude, memory or dotfiles, and gets a COPY of this repo's
@@ -52,9 +52,24 @@ else
   TIMEOUT_CMD=""
 fi
 
-PASS=0
-FAIL=0
-RESULTS=()   # "skill|eval_type|name|VERDICT|detail" rows for the final table
+JOBS="${EVAL_JOBS:-3}"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "EVAL_JOBS must be a positive number"
+# cases run in subshells, so each writes its "skill|eval_type|name|VERDICT|detail" row to its own file
+ROWS=$(mktemp -d); trap 'rm -rf "$ROWS"' EXIT
+CASE=1000
+# A background case ignores Ctrl-C and `timeout` leaves our process group, so stop the whole tree by hand.
+# Parent first, so it cannot move on to its next command once its child dies.
+killtree() { local c kids; kids=$(pgrep -P "$1"); kill "$1" 2>/dev/null; for c in $kids; do killtree "$c"; done; }
+trap 'for p in $(jobs -p); do killtree "$p"; done; exit 130' INT TERM
+
+# spawn <function> [args...] -- run one case in the background, at most $JOBS at a time
+spawn() {
+  while [ "$(jobs -rp | grep -c .)" -ge "$JOBS" ]; do sleep 0.2; done
+  CASE=$((CASE + 1))
+  # record() overwrites this, so a case that dies before reporting still counts as a failure
+  printf '%s\n' "-|-|${*//|/ }|FAIL|ended without a result (killed or crashed)" >"$ROWS/$CASE"
+  "$@" &
+}
 
 # run_claude <tmp_dir> <prompt>
 # Writes the stream-json transcript to "$tmp_dir/claude_stream.jsonl"; returns claude's exit code.
@@ -93,14 +108,14 @@ guarded_run_claude() {
   fi
   if [ "$before" != "$after" ]; then
     ERROR="$REPO_ROOT changed during the call (check git status; nothing was reverted)"
+    [ "$JOBS" -eq 1 ] || ERROR="$ERROR. Another case or your own edit may be the cause: rerun with EVAL_JOBS=1"
     echo "!!! [$label] $ERROR" >&2
   fi
 }
 
 # record <skill> <type> <name> <PASS|FAIL> <detail>
 record() {
-  if [ "$4" = PASS ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
-  RESULTS+=("$1|$2|$3|$4|$5")
+  printf '%s\n' "$1|$2|$3|$4|$5" >"$ROWS/$CASE"
   echo "[$4] $2/$1: $3 -- $5"
 }
 
@@ -130,63 +145,70 @@ make_trigger_repo() {
   $g add -A && $g commit -q -m "feat: orders search"
 }
 
+trigger_case() { # skill file index
+  local skill="$1" file="$2" i="$3" query should_trigger tmp invoked verdict
+  query=$(jq -r ".[$i].query" "$file")
+  should_trigger=$(jq -r ".[$i].should_trigger" "$file")
+  tmp=$(mktemp -d)
+  make_trigger_repo "$tmp"
+  guarded_run_claude "$tmp" "$query" "trigger/$skill: $query"
+  invoked="false"
+  skill_invoked "$tmp/claude_stream.jsonl" "$skill" && invoked="true"
+  verdict="FAIL"
+  [ -z "$ERROR" ] && [ "$invoked" = "$should_trigger" ] && verdict="PASS"
+  record "$skill" trigger "${query:0:48}" "$verdict" "${ERROR:-invoked=$invoked expected=$should_trigger}"
+  rm -rf "$tmp"
+}
+
 run_trigger_evals() {
   local skill="$1"
   local file="$EVALS_DIR/trigger/$skill.json"
   local total; total=$(jq 'length' "$file")
   local i=0
   while [ "$i" -lt "$total" ]; do
-    local query should_trigger tmp invoked verdict
-    query=$(jq -r ".[$i].query" "$file")
-    should_trigger=$(jq -r ".[$i].should_trigger" "$file")
-    tmp=$(mktemp -d)
-    make_trigger_repo "$tmp"
-    guarded_run_claude "$tmp" "$query" "trigger/$skill: $query"
-    invoked="false"
-    skill_invoked "$tmp/claude_stream.jsonl" "$skill" && invoked="true"
-    verdict="FAIL"
-    [ -z "$ERROR" ] && [ "$invoked" = "$should_trigger" ] && verdict="PASS"
-    record "$skill" trigger "${query:0:48}" "$verdict" "${ERROR:-invoked=$invoked expected=$should_trigger}"
-    rm -rf "$tmp"
+    spawn trigger_case "$skill" "$file" "$i"
     i=$((i + 1))
   done
 }
 
+vci_case() { # index
+  local meta="$EVALS_DIR/behavior/vci/eval_metadata.json" i="$1"
+  local pm prompt sig tmp install_log output verdict detail
+  pm=$(jq -r ".[$i].fixture" "$meta")
+  prompt=$(jq -r ".[$i].prompt" "$meta")
+  sig=$(jq -r ".[$i].assertions.error_signature" "$meta")
+  tmp=$(mktemp -d)
+  cp -r "$EVALS_DIR/behavior/vci/fixtures/$pm/." "$tmp/"
+  install_log="$tmp/install.log"
+  case "$pm" in
+    pnpm) (cd "$tmp" && pnpm install --frozen-lockfile) >"$install_log" 2>&1 ;;
+    npm)  (cd "$tmp" && npm ci) >"$install_log" 2>&1 ;;
+    yarn) (cd "$tmp" && yarn install) >"$install_log" 2>&1 ;;
+    bun)  (cd "$tmp" && bun install) >"$install_log" 2>&1 ;;
+  esac
+  if [ $? -ne 0 ]; then
+    record vci behavior "$pm" FAIL "install step failed: $(tail -n 3 "$install_log" | tr '\n|' '  ')"
+    rm -rf "$tmp"
+    return
+  fi
+
+  guarded_run_claude "$tmp" "$prompt" "behavior/vci: $pm"
+  output=$(final_result_text "$tmp/claude_stream.jsonl")
+  verdict="FAIL"
+  if [ -n "$ERROR" ]; then detail=$ERROR
+  elif ! skill_invoked "$tmp/claude_stream.jsonl" vci; then detail="the vci skill was not invoked"
+  elif ! echo "$output" | grep -q "$sig"; then detail="expected \"$sig\" in output"
+  else verdict="PASS"; detail="vci invoked, reported $sig"; fi
+  record vci behavior "$pm" "$verdict" "$detail"
+  rm -rf "$tmp"
+}
+
 run_vci_behavior() {
-  local meta="$EVALS_DIR/behavior/vci/eval_metadata.json"
-  local total; total=$(jq 'length' "$meta")
+  local total; total=$(jq 'length' "$EVALS_DIR/behavior/vci/eval_metadata.json")
   local i=0
   while [ "$i" -lt "$total" ]; do
-    local pm prompt sig tmp install_log output verdict detail
-    pm=$(jq -r ".[$i].fixture" "$meta")
-    prompt=$(jq -r ".[$i].prompt" "$meta")
-    sig=$(jq -r ".[$i].assertions.error_signature" "$meta")
-    tmp=$(mktemp -d)
-    cp -r "$EVALS_DIR/behavior/vci/fixtures/$pm/." "$tmp/"
+    spawn vci_case "$i"
     i=$((i + 1))
-
-    install_log="$tmp/install.log"
-    case "$pm" in
-      pnpm) (cd "$tmp" && pnpm install --frozen-lockfile) >"$install_log" 2>&1 ;;
-      npm)  (cd "$tmp" && npm ci) >"$install_log" 2>&1 ;;
-      yarn) (cd "$tmp" && yarn install) >"$install_log" 2>&1 ;;
-      bun)  (cd "$tmp" && bun install) >"$install_log" 2>&1 ;;
-    esac
-    if [ $? -ne 0 ]; then
-      record vci behavior "$pm" FAIL "install step failed: $(tail -n 3 "$install_log" | tr '\n|' '  ')"
-      rm -rf "$tmp"
-      continue
-    fi
-
-    guarded_run_claude "$tmp" "$prompt" "behavior/vci: $pm"
-    output=$(final_result_text "$tmp/claude_stream.jsonl")
-    verdict="FAIL"
-    if [ -n "$ERROR" ]; then detail=$ERROR
-    elif ! skill_invoked "$tmp/claude_stream.jsonl" vci; then detail="the vci skill was not invoked"
-    elif ! echo "$output" | grep -q "$sig"; then detail="expected \"$sig\" in output"
-    else verdict="PASS"; detail="vci invoked, reported $sig"; fi
-    record vci behavior "$pm" "$verdict" "$detail"
-    rm -rf "$tmp"
   done
 }
 
@@ -269,14 +291,20 @@ for s in "${TRIGGER_SKILLS[@]}"; do
   if want_skill "$s"; then echo "=== Trigger evals: $s ==="; run_trigger_evals "$s"; fi
 done
 want_skill vci && { echo "=== Behavior evals: vci ==="; run_vci_behavior; }
-want_skill vreview && { echo "=== Behavior evals: vreview ==="; run_vreview_behavior; }
-want_skill vcook && { echo "=== Behavior evals: vcook ==="; run_vcook_behavior; }
+want_skill vreview && { echo "=== Behavior evals: vreview ==="; spawn run_vreview_behavior; }
+want_skill vcook && { echo "=== Behavior evals: vcook ==="; spawn run_vcook_behavior; }
 
+wait
+
+PASS=0
+FAIL=0
 echo ""
 echo "=== Summary ==="
 printf '%-10s %-10s %-6s %s\n' "skill" "type" "result" "detail"
-for r in ${RESULTS[@]+"${RESULTS[@]}"}; do
-  IFS='|' read -r skill etype name verdict detail <<< "$r"
+for f in "$ROWS"/*; do
+  [ -f "$f" ] || continue
+  IFS='|' read -r skill etype name verdict detail < "$f"
+  if [ "$verdict" = PASS ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
   printf '%-10s %-10s %-6s %s\n' "$skill" "$etype" "$verdict" "$name: $detail"
 done
 echo ""

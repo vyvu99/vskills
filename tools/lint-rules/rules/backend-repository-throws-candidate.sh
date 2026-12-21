@@ -1,6 +1,6 @@
 #!/bin/bash
-# CANDIDATE: repository layer throw — repository phải trả null/undefined, không throw
-# Rule: Service throw AppError; Repository trả null và để DB error bubble up tự nhiên
+# CANDIDATE: repository layer throws — a repository must return null/undefined, not throw
+# Rule: Service throws AppError; Repository returns null and lets DB errors bubble up naturally
 RULE_ID="backend-repository-throws-candidate"
 for file in "$@"; do
   [[ "$file" =~ -(repository|repo)\.(ts|tsx)$ ]] || continue

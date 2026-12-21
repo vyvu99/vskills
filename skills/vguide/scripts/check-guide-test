@@ -69,5 +69,8 @@ for (const [expected, text] of cases) {
   assert.ok(r.stdout.includes(expected), `${expected} not in:\n${r.stdout}`);
 }
 assert.strictEqual(run(good, '--nope', '1').status, 2);
+file('100%.png', png(1440, 900));
+const percent = run(good.replace('ok.png', '100%.png'));
+assert.strictEqual(percent.status, 0, percent.stdout + percent.stderr);
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(`PASS check-guide-test: ${cases.length + 2} cases`);
+console.log(`PASS check-guide-test: ${cases.length + 3} cases`);

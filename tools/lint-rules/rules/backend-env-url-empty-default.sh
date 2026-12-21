@@ -1,6 +1,6 @@
 #!/bin/bash
-# URL/host env var với empty string default → '' là invalid URL, silent failure thay vì startup error
-# FIX: z.string().url() hoặc z.string().min(1) để fail fast khi không được set
+# URL/host env var with an empty string default → '' is an invalid URL, a silent failure instead of a startup error
+# FIX: z.string().url() or z.string().min(1) to fail fast when it is not set
 # EXAMPLES:
 #   ❌ STORAGE_URL: z.string().default(''),
 #   ❌ API_BASE_URL: z.string().optional().default(''),

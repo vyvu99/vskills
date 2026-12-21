@@ -78,7 +78,7 @@ Consumption rules: apply a language-specific rule only to files of that language
 
 ## §4 — PR / communication language
 
-Resolution order: the current project's `CLAUDE.md` (look for a `## Ngôn ngữ` or `## Language` section) → `~/.claude/CLAUDE.md` (same section names) → **English**.
+Resolution order: the current project's `CLAUDE.md` (look for a `## Language` section, or an equivalent heading in any language) → `~/.claude/CLAUDE.md` (same section names) → **English**.
 
 Output is one value, `pr_language`, consumed wherever a skill writes prose for humans (PR body, issue body). Style ("non-technical, business-impact focused") is not language — it stays fixed regardless of which language wins.
 
@@ -101,11 +101,7 @@ This section states the rule only. Each skill names its own specific file path/f
 
 ## §7 — Next steps footer
 
-Every skill in this pack ends with the same "Next steps" instruction. Reference it instead of inlining:
-
-> Look at what actually happened in this run and suggest ONE sensible next action in 1-2 sentences — don't pick from a fixed list. Consider the other skills in this pack (vspecs, vplan, vcook, vsweep, vreview, vci, vdesign, vrollback, vguide) only if one genuinely fits; if nothing further is needed, say so plainly.
-
-A skill's own `## Next steps` section should read: "Follow the Next Steps convention in `_vskills-shared/repo-profile.md` §7." — updating the skill-name list (add/rename/remove a skill) then only requires editing this one paragraph, not 10 files. A skill whose footer body is intentionally customized (e.g. vreview's ASCII-banner-style footer with skill-specific wording) keeps its own body and appends a short pointer sentence instead — "(see the shared convention in `_vskills-shared/repo-profile.md` §7)" — rather than being forced into the standard paragraph.
+The rule for the next action is in `result-format.md`.
 
 ## §8 — Verification honesty rule
 

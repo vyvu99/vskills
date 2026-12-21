@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# solution-hint: UserPromptSubmit hook that points the model at the solution bar when the prompt asks how to do or improve something. Usage: add to Claude Code's hook config, reads JSON on stdin
+# Says it once per session, and again after a compaction because the reminder is summarised away then. It only adds context; a missing jq or any internal error adds nothing. Turn it off with VSKILLS_SOLUTION_HINT=off.
+set -uo pipefail
+
+[ "${VSKILLS_SOLUTION_HINT:-on}" = off ] && exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+STATE=${VSKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vskills}/solution-hint
+
+input=$(cat)
+asks='solutions?|which way|(a|any|best|better) way|what (are|is) (my|the|our|the best) (options?|approach)|how (should|can|do|to) |optimi[sz]|improv|design|approach|smarter|brainstorm'
+printf '%s' "$input" | jq -e --arg re "$asks" '(.prompt // "") | (startswith("/") | not) and test($re; "i")' >/dev/null 2>&1 || exit 0
+
+sid=$(printf '%s' "$input" | jq -r '.session_id // ""' | tr -cd 'A-Za-z0-9_-')
+[ -n "$sid" ] || exit 0
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // ""')
+compactions=0
+[ -f "$transcript" ] && compactions=$(grep -c '"subtype":"compact_boundary"' "$transcript")
+[ "$(cat "$STATE/$sid" 2>/dev/null)" = "$compactions" ] && exit 0
+mkdir -p "$STATE" 2>/dev/null && printf '%s\n' "$compactions" > "$STATE/$sid" || exit 0
+
+echo "If there is more than one reasonable way to do this, read $HOME/.claude/skills/_vskills-shared/solution-bar.md before choosing and follow it."

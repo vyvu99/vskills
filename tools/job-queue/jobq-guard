@@ -12,7 +12,9 @@ say() { jq -n --arg m "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",addi
 # Heredoc bodies are data, not commands.
 body=$(printf '%s\n' "$cmd" | awk '
   h != "" { if ($0 == h || $0 ~ "^[[:space:]]*" h "$") h = ""; next }
-  match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr($0, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
+  # `<<<` and the shift inside (( )) are not heredocs
+  { l = $0; gsub(/<<</, " ", l); gsub(/\(\(([^()]|\([^()]*\))*\)\)/, " ", l) }
+  match(l, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr(l, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
   { print }')
 
 # One simple command per line (split on ; & | ( ) and newlines). Quoted text becomes Q, except the script

@@ -1,6 +1,0 @@
-[
-  { "query": "create GitHub issues from plans/orders-search", "should_trigger": false },
-  { "query": "turn this plan into an epic with sub-issues", "should_trigger": false },
-  { "query": "open a bug report for the search endpoint", "should_trigger": false },
-  { "query": "update the plan with a new phase", "should_trigger": false }
-]

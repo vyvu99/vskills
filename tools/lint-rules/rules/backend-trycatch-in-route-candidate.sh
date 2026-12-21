@@ -1,6 +1,6 @@
 #!/bin/bash
-# CANDIDATE: try/catch trong route/handler file — không cần thiết vì global error handler xử lý
-# Rule: Route/Controller chỉ gọi service và return response; global handler bắt mọi exception
+# CANDIDATE: try/catch in a route/handler file — unnecessary because the global error handler deals with it
+# Rule: Route/Controller only calls the service and returns the response; the global handler catches every exception
 RULE_ID="backend-trycatch-in-route-candidate"
 for file in "$@"; do
   [[ "$file" =~ -(route|handler|controller|router)\.(ts|tsx)$ ]] || continue

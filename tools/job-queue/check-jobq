@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# PASS/FAIL một dòng; exit ≠ 0 khi lỗi. Chạy ~10s, không nặng máy.
+# One-line PASS/FAIL; exit ≠ 0 on error. Runs ~10s, light on the machine.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-# chạy qua hàng đợi thì JOBQ_ACTIVE làm jobq lồng chạy thẳng, bài kiểm tra sẽ không đo được hàng đợi
-unset JOBQ_ACTIVE
+# run through the queue, JOBQ_ACTIVE makes nested jobq run directly and the test could not measure the queue
+unset JOBQ_ACTIVE JOBQ_TIMEOUT JOBQ_WHOLE
 export JOBQ_COOLDOWN_SEC=0 JOBQ_SWAP_MAX_MB=999999999 JOBQ_SWAP_GROWTH_MB=999999 JOBQ_BUDGET_CPU=4 JOBQ_MAX_PRESSURE=99 JOBQ_DIR="$T/q" JOBQ_SLOTS=2 JOBQ_MAX_PAGEOUT=999999999 JOBQ_FAKE_MACHINE="0 0 0"
 fail() { echo "FAIL: $1"; exit 1; }
-# jobq chờ vô hạn nên bài kiểm tra tự giới hạn: try GIÂY [cờ...] trả 75 nếu hết giờ mà lệnh vẫn chưa được vào chỗ
+# jobq waits forever so the test limits itself: try SECONDS [flags...] returns 75 if time runs out before the command gets a slot
 try() {
   local s=$1 j m="$T/started"; shift; rm -f "$m"; "$HERE/jobq" run "$@" -- touch "$m" >/dev/null 2>&1 & j=$!
   for _ in $(seq $(( s * 4 ))); do [ -e "$m" ] || ! kill -0 "$j" 2>/dev/null && break; sleep 0.25; done
@@ -15,60 +15,74 @@ try() {
   wait "$j"
 }
 
-bash -n "$HERE/jobq" || fail "cú pháp"
+bash -n "$HERE/jobq" || fail "syntax"
 
-# 1) 5 job mỗi job 1s: đồng thời không quá 2, cả 5 đều xong
+# 1) 5 jobs of 1s each: no more than 2 at once, all 5 finish
 mkdir -p "$T/run" "$T/done"
 for n in 1 2 3 4 5; do
   "$HERE/jobq" run -- bash -c "touch $T/run/$n; echo \$(ls $T/run | wc -l) >> $T/peak; sleep 1; rm $T/run/$n; touch $T/done/$n" &
 done
 wait
-[ "$(ls "$T/done" | wc -l)" -eq 5 ] || fail "không đủ 5 job xong"
-[ "$(sort -n "$T/peak" | tail -1)" -le 2 ] || fail "vượt 2 job đồng thời"
+[ "$(ls "$T/done" | wc -l)" -eq 5 ] || fail "fewer than 5 jobs finished"
+[ "$(sort -n "$T/peak" | tail -1)" -le 2 ] || fail "more than 2 jobs at once"
 
-# 2) exit code truyền ra
+# 2) exit code is passed through
 "$HERE/jobq" run -- bash -c 'exit 7'; [ $? -eq 7 ] || fail "exit code"
 
-# 3) timeout giết cả cây lệnh
-msg=$("$HERE/jobq" run -t 1 -- bash -c 'echo da-chay-toi-buoc-7; sleep 30 & wait' 2>&1 >/dev/null); [ $? -eq 124 ] || fail "timeout rc"
-echo "$msg" | grep -q "SPLIT IT" || fail "quá hạn không nhắc chia nhỏ lệnh"
-echo "$msg" | grep -q "Last output" && echo "$msg" | grep -q "da-chay-toi-buoc-7" || fail "báo cáo quá hạn không kèm output đã in ra"
-"$HERE/jobq" logs 1 | grep -q "SPLIT IT" || fail "lịch sử không ghi lời nhắc chia nhỏ khi quá hạn"
-sleep 1; pgrep -f 'sleep 30( |&|$)' >/dev/null && fail "sleep 30 còn sống sau timeout"
+# 3) timeout kills the whole command tree
+msg=$("$HERE/jobq" run -t 1 -- bash -c 'echo reached-step-7; sleep 30.'$$' & wait' 2>&1 >/dev/null); [ $? -eq 124 ] || fail "timeout rc"
+echo "$msg" | grep -q "TIMED OUT after 1s" || fail "timeout did not report the set limit"
+echo "$msg" | grep -q "Last output" && echo "$msg" | grep -q "reached-step-7" || fail "timeout report is missing the printed output"
+"$HERE/jobq" logs 1 | grep -q "TIMED OUT" || fail "history did not record the timeout"
+sleep 1; pgrep -f "^sleep 30\.$$\$" >/dev/null && fail "sleep 30 still alive after timeout"
 
-# 3b) ép chia nhỏ: lệnh vừa quá hạn thì lần chạy lại bị từ chối ngay (125), JOBQ_WHOLE=1 cho chạy tiếp, lệnh nhanh không bị đụng
-"$HERE/jobq" run -t 2 -- bash -c 'sleep 20 & wait' >/dev/null 2>&1; [ $? -eq 124 ] || fail "lệnh quá hạn lần đầu phải trả 124"
-msg=$("$HERE/jobq" run -t 2 -- bash -c 'sleep 20 & wait' 2>&1 >/dev/null); [ $? -eq 125 ] || fail "lệnh vừa quá hạn phải bị từ chối (125)"
-echo "$msg" | grep -q "SPLIT IT" && echo "$msg" | grep -q "JOBQ_WHOLE=1" || fail "lời từ chối thiếu hướng dẫn chia nhỏ hoặc cách bỏ qua"
-JOBQ_WHOLE=1 "$HERE/jobq" run -t 2 -- bash -c 'sleep 20 & wait' >/dev/null 2>&1; [ $? -eq 124 ] || fail "JOBQ_WHOLE=1 phải cho chạy lại"
-"$HERE/jobq" run -- true && "$HERE/jobq" run -- true || fail "lệnh nhanh không được bị từ chối"
+# 3b) only RAM is refused (125), previous run time is not; JOBQ_WHOLE=1 lets it run
+( export JOBQ_DIR="$T/q27"; h="$T/q27/history.tsv"; t=$(printf '\t')
+  "$HERE/jobq" run -- true || exit 1
+  awk -F'\t' -v OFS='\t' '{$4=100000; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
+  "$HERE/jobq" run -- true || exit 1
+  awk -F'\t' -v OFS='\t' '{$3=999999999; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
+  msg=$("$HERE/jobq" run -- true 2>&1); [ $? -eq 125 ] && echo "$msg" | grep -q "SPLIT IT" && echo "$msg" | grep -q "JOBQ_WHOLE=1" || exit 1
+  JOBQ_WHOLE=1 "$HERE/jobq" run -- true ) || fail "wrong refusal: run time must not block, too much RAM must"
 
-# 4) lồng nhau không kẹt
-"$HERE/jobq" run -- "$HERE/jobq" run -- true || fail "lồng nhau"
+# 3c) no -t means no kill. A sleep function exported to jobq makes each 2s watchdog tick pass instantly, so any default limit would expire at once
+mkdir -p "$T/nocap"
+printf '#!/bin/sh\nexec /bin/sleep 6\n' > "$T/nocap/vitest"; chmod +x "$T/nocap/vitest"
+printf '/bin/sleep 6\n' > "$T/nocap/01-long.sh"
+( sleep() { [ "$1" = 2 ] || command sleep "$@"; }; export -f sleep
+  export JOBQ_DIR="$T/q28"; "$HERE/jobq" run -- /bin/sleep 6 >/dev/null 2>&1 ) || fail "command without -t was killed"
+( sleep() { [ "$1" = 2 ] || command sleep "$@"; }; export -f sleep
+  export JOBQ_DIR="$T/q29"; "$HERE/jobq" run -- "$T/nocap/vitest" run >/dev/null 2>&1 ) || fail "auto-split batch without -t was killed"
+( sleep() { [ "$1" = 2 ] || command sleep "$@"; }; export -f sleep
+  export JOBQ_DIR="$T/q30"; "$HERE/stepper" "$T/nocap" >/dev/null 2>&1 ) || fail "stepper step without -t was killed"
+( export JOBQ_DIR="$T/q31"; JOBQ_TIMEOUT=2 "$HERE/jobq" run -- sleep 10 >/dev/null 2>&1; [ $? -eq 124 ] ) || fail "JOBQ_TIMEOUT no longer works"
 
-# 5) slot của tiến trình chết bị dọn
+# 4) nesting does not deadlock
+"$HERE/jobq" run -- "$HERE/jobq" run -- true || fail "nesting"
+
+# 5) slots of dead processes are cleaned
 ln -s 99999999 "$T/q/slots/1"; ln -s 99999999 "$T/q/slots/2"
-try 10 || fail "slot chết không được dọn"
+try 10 || fail "dead slot not cleaned"
 
-# 6) lint-script: template đạt, script xấu bị chặn
-"$HERE/lint-script" "$HERE/template.sh" >/dev/null || fail "template không qua lint"
+# 6) lint-script: template passes, a bad script is blocked
+"$HERE/lint-script" "$HERE/template.sh" >/dev/null || fail "template fails lint"
 printf '#!/bin/bash\npnpm test &\n' > "$T/bad.sh"
-"$HERE/lint-script" "$T/bad.sh" >/dev/null && fail "lint để lọt script xấu"
+"$HERE/lint-script" "$T/bad.sh" >/dev/null && fail "lint let a bad script through"
 
-# 7) stepper: dừng ở bước lỗi, chạy lại thì bỏ qua bước đã PASS
+# 7) stepper: stops at the failing step, a rerun skips steps that already PASSed
 mkdir -p "$T/st"; printf 'touch %s/s1\n' "$T" > "$T/st/01-a.sh"
 printf '[ -e %s/ok ]\n' "$T" > "$T/st/02-b.sh"; printf 'touch %s/s3\n' "$T" > "$T/st/03-c.sh"
-"$HERE/stepper" "$T/st" >/dev/null && fail "stepper không dừng ở bước lỗi"
-[ -e "$T/s3" ] && fail "stepper chạy tiếp sau bước lỗi"
+"$HERE/stepper" "$T/st" >/dev/null && fail "stepper did not stop at the failing step"
+[ -e "$T/s3" ] && fail "stepper continued past the failing step"
 rm "$T/s1"; touch "$T/ok"
-"$HERE/stepper" "$T/st" >/dev/null || fail "stepper không tiếp tục sau khi sửa"
-[ -e "$T/s1" ] && fail "stepper chạy lại bước đã PASS"
-[ -e "$T/s3" ] || fail "stepper không chạy bước 03"
+"$HERE/stepper" "$T/st" >/dev/null || fail "stepper did not resume after the fix"
+[ -e "$T/s1" ] && fail "stepper reran a PASSed step"
+[ -e "$T/s3" ] || fail "stepper did not run step 03"
 
-# 8) lịch sử đo được ghi lại, stats đọc được
-"$HERE/jobq" stats | grep -q 'runs' || fail "stats trống sau khi đã chạy job"
+# 8) measurement history is recorded and stats can read it
+"$HERE/jobq" stats | grep -q 'runs' || fail "stats empty after jobs ran"
 
-# 10) --cost lớn: 2 job cpu=3 không chạy cùng lúc dưới ngân sách cpu=4
+# 10) large --cost: 2 jobs of cpu=3 do not run together under a cpu=4 budget
 (
   unset JOBQ_SLOTS; export JOBQ_DIR="$T/q3"; rm -rf "$T/peak3" "$T/run3"; mkdir -p "$T/run3"
   for n in 1 2; do
@@ -76,32 +90,32 @@ rm "$T/s1"; touch "$T/ok"
   done
   wait
   [ "$(sort -n "$T/peak3" | tail -1)" -le 1 ]
-) || fail "điểm nặng không được tính"
+) || fail "weight is not counted"
 
-# 11) script theo khuôn tự xếp hàng dù gọi thẳng
-sed 's|^echo "PASS: <tên>.*|echo "${JOBQ_ACTIVE:-no}" > '"$T"'/active; echo "PASS: t"|' "$HERE/template.sh" > "$T/self.sh"; chmod +x "$T/self.sh"
-JOBQ_BIN="$HERE/jobq" "$T/self.sh" >/dev/null || fail "script mẫu chạy lỗi"
-[ "$(cat "$T/active")" = 1 ] || fail "script mẫu không tự xếp hàng"
+# 11) a script from the template queues itself even when called directly
+sed 's|^echo "PASS: <name>.*|echo "${JOBQ_ACTIVE:-no}" > '"$T"'/active; echo "PASS: t"|' "$HERE/template.sh" > "$T/self.sh"; chmod +x "$T/self.sh"
+JOBQ_BIN="$HERE/jobq" "$T/self.sh" >/dev/null || fail "template script failed to run"
+[ "$(cat "$T/active")" = 1 ] || fail "template script did not queue itself"
 
-# 12) áp lực RAM chặn lệnh thứ hai (ngưỡng 1 = luôn coi là đang căng)
+# 12) memory pressure blocks the second command (threshold 1 = always considered tight)
 ( export JOBQ_DIR="$T/q4" JOBQ_MAX_PRESSURE=1
   "$HERE/jobq" run -- sleep 6 &
-  for _ in $(seq 40); do [ -L "$T/q4/slots/1" ] && break; sleep 0.25; done # máy tải thì lệnh đầu vào chỗ chậm hơn 1s
+  for _ in $(seq 40); do [ -L "$T/q4/slots/1" ] && break; sleep 0.25; done # on a loaded machine the first command takes over 1s to get its slot
   "$HERE/jobq" run -- touch "$T/q4/second" & sleep 2
-  [ ! -e "$T/q4/second" ] || exit 1; wait; [ -e "$T/q4/second" ] ) || fail "áp lực RAM không giữ lệnh thứ hai chờ tới lượt"
+  [ ! -e "$T/q4/second" ] || exit 1; wait; [ -e "$T/q4/second" ] ) || fail "memory pressure did not hold the second command"
 
-# 13) chạy lách: lệnh nhẹ vào trước lệnh nặng đang chờ
+# 13) backfill: a light command gets in before a waiting heavy one
 ( unset JOBQ_SLOTS; export JOBQ_DIR="$T/q5" JOBQ_SLOTS=3; : > "$T/order"
   "$HERE/jobq" run --cost cpu=3,mem=100 -- bash -c "echo A >> $T/order; sleep 5" & sleep 1.3
   "$HERE/jobq" run --cost cpu=3,mem=100 -- bash -c "echo B >> $T/order" & sleep 1.3
   "$HERE/jobq" run --cost cpu=0.5,mem=100 -- bash -c "echo C >> $T/order" & wait
-  [ "$(tr -d '\n' < "$T/order")" = "ACB" ] ) || fail "lệnh nhẹ không chạy lách (thứ tự: $(tr -d '\n' < "$T/order"))"
+  [ "$(tr -d '\n' < "$T/order")" = "ACB" ] ) || fail "light command did not backfill (order: $(tr -d '\n' < "$T/order"))"
 
 
-# 16) hook jobq-guard: chỉ nhắc, không bao giờ chặn (exit 0); "run" = nhắc đẩy vào jobq, "bg" = nhắc chạy nền, "chain"/"split" = nhắc tách, "-" = im lặng
-g() { # $1 kỳ vọng $2 lệnh $3 run_in_background
+# 16) jobq-guard hook: reminds only, never blocks (exit 0); "run" = reminds to use jobq, "bg" = reminds to run in background, "chain"/"split" = reminds to split, "-" = silent
+g() { # $1 expected $2 command $3 run_in_background
   local out r ok=1; out=$(jq -n --arg c "$2" --argjson bg "${3:-false}" '{tool_input:{command:$c,run_in_background:$bg}}' | "$HERE/jobq-guard" 2>&1); r=$?
-  [ "$r" -eq 0 ] || fail "jobq-guard phải luôn exit 0 ($r): $2"
+  [ "$r" -eq 0 ] || fail "jobq-guard must always exit 0 ($r): $2"
   [ -z "$out" ] || out=$(printf '%s' "$out" | jq -er '.hookSpecificOutput | select(.hookEventName=="PreToolUse" and (has("permissionDecision")|not)) | .additionalContext') || fail "jobq-guard in JSON sai: $2"
   case "$1" in
     run) case "$out" in *"jobq run -- <command>"*) ok=0 ;; esac ;;
@@ -167,8 +181,12 @@ g chain 'jobq run -- sh -c "tsc --noEmit && vitest run"' true
 g split 'jobq run -- turbo run build' true
 g queued 'jobq run -- turbo run build --filter=api' true
 g - $'cat > f <<EOF\npnpm test\nEOF'
+g run $'read -r a <<< word\npnpm test'
+g run $'read -r a <<<"word"\npnpm test'
+g run $'echo $((x<<n))\npnpm test'
+g run $'(( y = (1+x)<<n ))\npnpm test'
 
-# 17) jobq-stop-guard: chỉ chặn khi còn job nền của phiên, tối đa một lần mỗi 10 phút, không đòi gì về nội dung câu trả lời
+# 17) jobq-stop-guard: blocks only while a background job of the session is left, at most once every 10 minutes, demands nothing about the reply content
 ( export JOBQ_DIR="$T/qs"; mkdir -p "$T/sess"
   sg() { jq -n --arg d "$T/sess" '{cwd:$d,session_id:"s1"}' | "$HERE/jobq-stop-guard"; }
   [ -z "$(sg)" ] || exit 1
@@ -176,57 +194,57 @@ g - $'cat > f <<EOF\npnpm test\nEOF'
   out=$(sg); echo "$out" | jq -e '.decision=="block" and (.reason|test("still running")) and (.reason|test("English|task list")|not)' >/dev/null || exit 1
   [ -z "$(sg)" ] || exit 1
   ( cd "$T/sess" && exec "$HERE/jobq" run -- sleep 4 >/dev/null ) & sleep 1.5
-  [ -z "$(sg)" ] || exit 1; wait ) || fail "jobq-stop-guard sai (job mới trong 10 phút phải im lặng)"
+  [ -z "$(sg)" ] || exit 1; wait ) || fail "jobq-stop-guard wrong (a new job within 10 minutes must stay silent)"
 
-# 17b) trần CPU trên Linux đọc từ /proc/stat (giả lập bằng tệp), không phụ thuộc top của macOS
+# 17b) CPU ceiling on Linux is read from /proc/stat (faked with a file), independent of macOS top
 ( export JOBQ_DIR="$T/qc" JOBQ_PROC_STAT="$T/stat"; unset JOBQ_FAKE_MACHINE
   echo 'cpu  100 0 0 100 0 0 0 0' > "$T/stat"; ( sleep 0.6; echo 'cpu  175 0 0 125 0 0 0 0' > "$T/stat" ) &
-  "$HERE/jobq" status | grep -q 'cpu=75%' ) || fail "không đo được CPU từ /proc/stat"
+  "$HERE/jobq" status | grep -q 'cpu=75%' ) || fail "could not measure CPU from /proc/stat"
 
-# 18) dừng bất thường: TERM không để lại file mồ côi; kill -9 jobq thì lệnh con cũng bị dừng; reap dọn file mồ côi
+# 18) abnormal stop: TERM leaves no orphan files; kill -9 on jobq also stops the child; reap removes orphan files
 ( export JOBQ_DIR="$T/q9"
   "$HERE/jobq" run -- sleep 26 & J=$!; sleep 3
   kill -TERM $J
-  for _ in $(seq 60); do ls "$JOBQ_DIR" | grep -q '^sample\.' || break; sleep 0.5; done # máy tải thì dọn chậm hơn 3s
+  for _ in $(seq 60); do ls "$JOBQ_DIR" | grep -q '^sample\.' || break; sleep 0.5; done # a loaded machine takes more than 3s to clean up
   [ -z "$(ls "$JOBQ_DIR" | grep '^sample\.')" ] || exit 1
-  "$HERE/jobq" run -- sleep 27 & J=$!; sleep 3
+  "$HERE/jobq" run -- sleep 27.$$ & J=$!; sleep 3
   kill -KILL $J
-  for _ in $(seq 80); do pgrep -f '^sleep 27$' >/dev/null || break; sleep 0.5; done
-  ! pgrep -f '^sleep 27$' >/dev/null || { pkill -f '^sleep 27$'; exit 2; }
+  for _ in $(seq 80); do pgrep -f "^sleep 27\.$$\$" >/dev/null || break; sleep 0.5; done
+  ! pgrep -f "^sleep 27\.$$\$" >/dev/null || { pkill -f "^sleep 27\.$$\$"; exit 2; }
   : > "$JOBQ_DIR/sample.99999999"; "$HERE/jobq" clean >/dev/null
-  [ ! -e "$JOBQ_DIR/sample.99999999" ] ) || fail "dừng bất thường để lại file mồ côi hoặc lệnh con mồ côi"
+  [ ! -e "$JOBQ_DIR/sample.99999999" ] ) || fail "abnormal stop left orphan files or orphan children"
 
-# 23) jobq split: chia đều, giữ nguyên tên file có khoảng trắng và ngoặc khi dán lại vào lệnh
+# 23) jobq split: splits evenly, keeps file names with spaces and parentheses intact when pasted back into a command
 [ "$("$HERE/jobq" split 3 -- a b c d e | tr '\n' '|')" = "a b|c d|e|" ] || fail "jobq split chia sai"
 line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $line"
-[ "$#" -eq 2 ] && [ "$1" = "src/(auth)/x y.test.ts" ] || fail "jobq split làm hỏng tên file đặc biệt"
-[ "$(printf 'a\nb\n' | "$HERE/jobq" split 5 | wc -l | tr -d ' ')" -eq 2 ] || fail "jobq split từ stdin hoặc N lớn hơn số file sai"
-"$HERE/jobq" split 0 -- a 2>/dev/null; [ $? -eq 2 ] || fail "jobq split không báo lỗi khi N không hợp lệ"
+[ "$#" -eq 2 ] && [ "$1" = "src/(auth)/x y.test.ts" ] || fail "jobq split broke a special file name"
+[ "$(printf 'a\nb\n' | "$HERE/jobq" split 5 | wc -l | tr -d ' ')" -eq 2 ] || fail "jobq split from stdin or with N above the file count is wrong"
+"$HERE/jobq" split 0 -- a 2>/dev/null; [ $? -eq 2 ] || fail "jobq split did not fail on an invalid N"
 
-# 25) lịch sử lệnh: người gọi vẫn thấy output và mã thoát, giữ đúng KEEP_RUNS lệnh, output gồm cả stderr, dọn sạch ống tạm
+# 25) command history: the caller still sees output and exit code, exactly KEEP_RUNS commands are kept, output includes stderr, temp pipes are removed
 ( export JOBQ_DIR="$T/q13" JOBQ_KEEP_RUNS=3
-  out=$("$HERE/jobq" run -- bash -c 'echo xin-chao; echo loi-nho >&2; exit 3'); rc=$?
-  [ "$rc" -eq 3 ] && echo "$out" | grep -q xin-chao && echo "$out" | grep -q loi-nho || exit 1
+  out=$("$HERE/jobq" run -- bash -c 'echo hello-out; echo err-note >&2; exit 3'); rc=$?
+  [ "$rc" -eq 3 ] && echo "$out" | grep -q hello-out && echo "$out" | grep -q err-note || exit 1
   for n in 1 2 3 4; do "$HERE/jobq" run -- bash -c "echo lan-$n" >/dev/null; done
   [ "$(ls "$JOBQ_DIR"/runs/*.meta | wc -l | tr -d ' ')" -eq 3 ] || exit 2
   [ "$(ls "$JOBQ_DIR"/runs/*.log | wc -l | tr -d ' ')" -eq 3 ] || exit 3
   [ -z "$(ls "$JOBQ_DIR"/runs/*.fifo 2>/dev/null)" ] || exit 4
   "$HERE/jobq" logs 1 | grep -q lan-4 || exit 5
-  [ "$("$HERE/jobq" logs | wc -l | tr -d ' ')" -eq 3 ] || exit 7 ) || fail "lịch sử lệnh hoặc output không đúng (mã $?)"
+  [ "$("$HERE/jobq" logs | wc -l | tr -d ' ')" -eq 3 ] || exit 7 ) || fail "command history or output is wrong (code $?)"
 
-# 26) lệnh bị kill -9 được chốt là mã 137 khi dọn
+# 26) a kill -9'd command is finalized as code 137 on cleanup
 ( export JOBQ_DIR="$T/q14"; mkdir -p "$JOBQ_DIR/runs"
   printf '%s\t%s\t-\t-\t-\t/tmp\tlenh-chet\n' 000000000001-99999999 1 > "$JOBQ_DIR/runs/000000000001-99999999.meta"
-  "$HERE/jobq" clean >/dev/null; grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-99999999.meta" ) || fail "lệnh dang dở của jobq đã chết không được chốt mã 137"
+  "$HERE/jobq" clean >/dev/null; grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-99999999.meta" ) || fail "unfinished command of a dead jobq was not finalized as 137"
 
-# 27) chờ khởi động: lệnh thứ hai không được nhận ngay sau lệnh đầu mà phải đợi hết thời gian chờ
-# máy giả phải đang bận (CPU trên 1/3 trần), vì máy rảnh thì jobq chỉ nghỉ 1s
+# 27) startup cooldown: the second command is not admitted right after the first but waits out the cooldown
+# the fake machine must be busy (CPU above 1/3 of the ceiling), since on an idle one jobq only pauses 1s
 ( export JOBQ_DIR="$T/q15" JOBQ_COOLDOWN_SEC=4 JOBQ_SLOTS=3 JOBQ_FAKE_MACHINE="400 0 0"
   "$HERE/jobq" run -- bash -c "date +%s > $T/a.t; sleep 8" & sleep 1.2
   "$HERE/jobq" run -- bash -c "date +%s > $T/b.t" & wait
-  [ $(( $(cat "$T/b.t") - $(cat "$T/a.t") )) -ge 3 ] ) || fail "chờ khởi động không có tác dụng"
+  [ $(( $(cat "$T/b.t") - $(cat "$T/a.t") )) -ge 3 ] ) || fail "startup cooldown had no effect"
 
-# 28) phanh theo swap (khai điểm nặng nhỏ để RAM thật của máy chạy kiểm tra không làm lệnh thứ hai phải chờ): swap đứng yên thì lệnh thứ hai được vào; swap tăng nhanh giữa hai lần đo thì bị giữ lại
+# 28) swap brake (small declared weights so the test machine's real RAM does not make the second command wait): steady swap lets the second command in; swap growing fast between two samples holds it back
 ( export JOBQ_DIR="$T/q16" JOBQ_FAKE_SWAP_FILE="$T/swap.mb" JOBQ_SWAP_GROWTH_MB=100 JOBQ_SWAP_BRAKE_SEC=20
   echo 1000 > "$T/swap.mb"
   "$HERE/jobq" run --cost cpu=1,mem=100 -- sleep 16 & A=$!; sleep 1.5
@@ -234,31 +252,84 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
   sleep 5.5; echo 1300 > "$T/swap.mb"
   try 4 --cost cpu=1,mem=100; brake_rc=$?
   kill $A 2>/dev/null; wait 2>/dev/null
-  [ "$ok_rc" -eq 0 ] && [ "$brake_rc" -eq 75 ] ) || fail "phanh theo swap sai (swap đứng yên phải chạy, swap tăng nhanh phải bị giữ)"
+  [ "$ok_rc" -eq 0 ] && [ "$brake_rc" -eq 75 ] ) || fail "swap brake wrong (steady swap must run, fast-growing swap must be held)"
 
-# 29) nhận lệnh theo chỗ trống thật: lệnh đang chạy dùng nhiều hơn ước lượng thì lệnh mới phải chờ
+# 29) admit by real free room: when the running command uses more than estimated, a new one must wait
 ( export JOBQ_DIR="$T/q17" JOBQ_BUDGET_CPU=8 JOBQ_SLOTS=3; mkdir -p "$JOBQ_DIR/slots" "$JOBQ_DIR/queue"
   sleep 30 & P=$!
   ln -s "$P" "$JOBQ_DIR/slots/1"; echo "200 2000 $(( $(date +%s) - 60 ))" > "$JOBQ_DIR/slots/1.w"
   printf '100 700\n' > "$JOBQ_DIR/sample.$P"
   try 3 --cost cpu=2,mem=100; heavy_rc=$?
   rm -f "$JOBQ_DIR/sample.$P"
-  try 10 --cost cpu=2,mem=100; est_rc=$?   # chờ lâu hơn: máy chậm mất vài giây để đo CPU, lệnh được phép chạy sẽ chạy ngay khi đo xong
+  try 10 --cost cpu=2,mem=100; est_rc=$?   # wait longer: a slow machine takes a few seconds to measure CPU, an allowed command runs as soon as that is done
   kill $P 2>/dev/null
-  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] ) || fail "nhận lệnh theo số đo thật sai (đo 7 nhân phải chặn, chỉ ước 2 nhân phải cho qua; chặn=$heavy_rc cho qua=$est_rc)"
+  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] ) || fail "admission by real measurement wrong (7 measured cores must block, a 2-core estimate must pass; block=$heavy_rc pass=$est_rc)"
 
-# 31) máy nóng bị hạ xung hoặc chạy bằng pin thì trần CPU giảm theo: cùng một mức đo, bình thường thì nhận lệnh, hạ xung còn 50% thì giữ lại
+# 31) a throttled hot machine or battery power lowers the CPU ceiling: at the same reading it admits normally but holds at 50% throttle
 ( export JOBQ_DIR="$T/q18" JOBQ_BUDGET_CPU=8 JOBQ_SLOTS=3 JOBQ_FAKE_MACHINE="40 0 0"; mkdir -p "$JOBQ_DIR/slots" "$JOBQ_DIR/queue"
   sleep 30 & P=$!
   ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 500 $(( $(date +%s) - 60 ))" > "$JOBQ_DIR/slots/1.w"
   JOBQ_FAKE_POWER=100 try 3 --cost cpu=2,mem=100; ok_rc=$?
   JOBQ_FAKE_POWER=50 try 3 --cost cpu=2,mem=100; hot_rc=$?
   kill $P 2>/dev/null
-  [ "$ok_rc" -eq 0 ] && [ "$hot_rc" -eq 75 ] ) || fail "trần CPU không giảm theo hạ xung hoặc pin (bình thường phải nhận, hạ xung 50% phải giữ lại)"
+  [ "$ok_rc" -eq 0 ] && [ "$hot_rc" -eq 75 ] ) || fail "CPU ceiling ignored throttling or battery (normal must admit, 50% throttle must hold)"
 
-# 30) timeout cũng dừng tiến trình con đã tự tách phiên (như trình duyệt do test mở), kill theo nhóm không với tới chúng
-"$HERE/jobq" run -t 2 -- python3 -c "import subprocess,time;subprocess.Popen(['sleep','77'],start_new_session=True);time.sleep(60)" >/dev/null 2>&1
-sleep 1; pgrep -f 'sleep 77( |$)' >/dev/null && { pkill -f 'sleep 77( |$)'; fail "tiến trình con tự tách phiên còn sống sau timeout"; }
+# 30) timeout also stops children that started their own session (like a browser opened by a test), which a group kill cannot reach
+"$HERE/jobq" run -t 2 -- python3 -c "import subprocess,time;subprocess.Popen(['sleep','77.$$'],start_new_session=True);time.sleep(60)" >/dev/null 2>&1
+sleep 1; pgrep -f "^sleep 77\.$$\$" >/dev/null && { pkill -f "^sleep 77\.$$\$"; fail "child that started its own session still alive after timeout"; }
 
-[ -z "$(find "$T/q/slots" "$T/q/queue" -mindepth 1 2>/dev/null)" ] || fail "còn rác slot/queue"
-echo "PASS: jobq (hàng đợi, điểm nặng, áp lực RAM, chạy lách, đo thật, chờ khởi động, phanh swap, dọn tiến trình con) + lint-script + stepper"
+# 32) auto-split vitest still keeps -t and --cost
+mkdir -p "$T/fake" "$T/shrun"
+printf '#!/usr/bin/env bash\nsleep 6\n' > "$T/fake/vitest"; chmod +x "$T/fake/vitest"
+( export JOBQ_DIR="$T/q20"; "$HERE/jobq" run -t 2 -- "$T/fake/vitest" run >/dev/null 2>&1; [ $? -eq 124 ] ) || fail "auto-split batches dropped -t"
+printf '#!/usr/bin/env bash\ntouch %s/shrun/$$; ls %s/shrun | wc -l >> %s/peak20; sleep 3; rm %s/shrun/$$\n' "$T" "$T" "$T" "$T" > "$T/fake/vitest"
+( unset JOBQ_SLOTS; export JOBQ_DIR="$T/q21"; "$HERE/jobq" run --cost cpu=3,mem=100 -- "$T/fake/vitest" run >/dev/null 2>&1
+  [ "$(sort -n "$T/peak20" | tail -1)" -le 1 ] ) || fail "auto-split batches dropped --cost"
+
+# 33) stopping a parent that split into batches stops the batches too
+printf '#!/usr/bin/env bash\nexec sleep 41.%s\n' "$$" > "$T/fake/vitest"
+( export JOBQ_DIR="$T/q22"
+  "$HERE/jobq" run -- "$T/fake/vitest" run >/dev/null 2>&1 & J=$!
+  for _ in $(seq 40); do pgrep -f "^sleep 41\.$$\$" >/dev/null && break; sleep 0.25; done
+  kill $J; wait $J 2>/dev/null; sleep 2
+  ! pgrep -f "^sleep 41\.$$\$" >/dev/null ) || fail "stopping a split command left batches running"
+pkill -f "^sleep 41\.$$\$"
+
+# 34) timeout: a child ignoring TERM is still KILLed
+( export JOBQ_DIR="$T/q23"
+  "$HERE/jobq" run -t 2 -- bash -c "(trap '' TERM; exec sleep 42.$$ >/dev/null 2>&1) & wait" >/dev/null 2>&1
+  sleep 1; ! pgrep -f "^sleep 42\.$$\$" >/dev/null ) || fail "child ignoring TERM still alive after timeout"
+pkill -9 -f "^sleep 42\.$$\$"
+
+# 35) a running command is not pruned from history
+( export JOBQ_DIR="$T/q24" JOBQ_KEEP_RUNS=2
+  "$HERE/jobq" run -- sleep 40 >/dev/null 2>&1 & J=$!; sleep 1.5
+  for _ in 1 2 3; do "$HERE/jobq" run -- true; sleep 1; done
+  "$HERE/jobq" logs | grep -q 'sleep 40'; r=$?; kill $J; wait $J 2>/dev/null; exit $r ) || fail "running command was removed from history"
+
+# 36) a multi-line command writes only one measurement line
+( export JOBQ_DIR="$T/q25"; "$HERE/jobq" run -- bash -c $'true\ntrue\ttrue' >/dev/null
+  [ "$(wc -l < "$JOBQ_DIR/history.tsv" | tr -d ' ')" -eq 1 ] ) || fail "multi-line command corrupted history.tsv"
+
+# 37) lint-script skips comment lines
+sed 's/^SCOPE=""/# the steps run in parallel via jobq \&\nSCOPE=""/' "$HERE/template.sh" > "$T/comment.sh"
+"$HERE/lint-script" "$T/comment.sh" >/dev/null || fail "lint wrongly flagged a comment line"
+
+# 38) concurrent cleanup: a fake alive reproduces what happens between the read and the pid check
+( eval "$(sed -n '/^reap() /,/^}/p' "$HERE/jobq")"
+  Q_DIR="$T/q26"; mkdir -p "$Q_DIR/slots" "$Q_DIR/runs"; tab=$(printf '\t')
+  seal_log() { :; }; prune_runs() { :; }; lock() { :; }; unlock() { :; }; now() { date +%s; }
+  meta_write() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$Q_DIR/runs/$1.meta"; }
+  id=000000000001-99999999; meta_write "$id" 1 - - - /tmp job
+  ln -s 99999999 "$Q_DIR/slots/1"
+  alive() {
+    [ "$1" = 1111 ] && return 0
+    rm -f "$Q_DIR/slots/1"; ln -s 1111 "$Q_DIR/slots/1"   # another cleanup just removed it, a new command just took the slot
+    meta_write "$id" 1 2 0 1 /tmp job                     # the command just wrote its own result and exited
+    return 1
+  }
+  reap
+  [ -L "$Q_DIR/slots/1" ] && grep -q "${tab}2${tab}0${tab}" "$Q_DIR/runs/$id.meta" ) || fail "concurrent cleanup removed a slot in use or overwrote the exit code"
+
+[ -z "$(find "$T/q/slots" "$T/q/queue" -mindepth 1 2>/dev/null)" ] || fail "leftover slot/queue files"
+echo "PASS: jobq (queue, weights, memory pressure, backfill, live measurement, startup cooldown, swap brake, child cleanup) + lint-script + stepper"

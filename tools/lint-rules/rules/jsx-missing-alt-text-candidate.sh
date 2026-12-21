@@ -1,6 +1,6 @@
 #!/bin/bash
-# CANDIDATE: <Image> hoặc <img> không có alt prop — accessibility violation
-# Rule: Alt text bắt buộc cho mọi image element
+# CANDIDATE: <Image> or <img> without an alt prop — accessibility violation
+# Rule: Alt text is required on every image element
 RULE_ID="jsx-missing-alt-text-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue

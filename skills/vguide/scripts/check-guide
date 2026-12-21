@@ -97,7 +97,9 @@ for (const file of files) {
       const width = Number(tag.match(/\swidth="(\d+)"/)?.[1]);
       if (!width) report(i, `image without width: ${src}`);
       if (/^(https?|data):/.test(src)) continue;
-      const target = path.resolve(path.dirname(file), decodeURI(src));
+      let name = src;
+      try { name = decodeURI(src); } catch { /* a bare % is a legal file name character */ }
+      const target = path.resolve(path.dirname(file), name);
       if (!fs.existsSync(target)) { report(i, `image not found: ${src}`); continue; }
       const dim = size(target);
       if (!dim) { report(i, `image size unreadable (use PNG or JPEG): ${src}`); continue; }

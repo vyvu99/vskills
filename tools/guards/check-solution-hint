@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# check-solution-hint: feeds sample prompts to solution-hint and checks when it speaks. Usage: tools/guards/check-solution-hint
+# Prints one PASS/FAIL line and exits non-zero on a wrong case.
+set -euo pipefail
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+command -v jq >/dev/null || { echo "FAIL: check-solution-hint (jq not found)"; exit 1; }
+fails=0; total=0
+T="$TMP/transcript.jsonl"; : > "$T"
+# case <say|quiet> <name> <session> <prompt> [ENV=VALUE ...]
+case_() {
+  local want=$1 name=$2 sid=$3 prompt=$4 got=quiet out; shift 4
+  total=$((total + 1))
+  out=$(jq -nc --arg p "$prompt" --arg s "$sid" --arg t "$T" '{prompt:$p,session_id:$s,transcript_path:$t}' \
+    | env VSKILLS_STATE_DIR="$TMP/state" "$@" "$DIR/solution-hint")
+  [ -n "$out" ] && got=say
+  [ "$got" = "$want" ] || { echo "  wrong case [$name]: wanted $want, got $got"; fails=$((fails + 1)); }
+}
+
+case_ quiet "plain task"            a "rename this variable"
+case_ say   "asks for a way"        a "is there a solution for this"
+case_ quiet "once per session"      a "is there a better way"
+case_ say   "other session"         b "How can we speed this up"
+case_ say   "uppercase"             c "OPTIMIZE this for me"
+case_ quiet "slash command"         d "/vplan design"
+case_ quiet "turned off"            e "optimize" VSKILLS_SOLUTION_HINT=off
+printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$T"
+case_ say   "again after compaction" a "improve it more"
+case_ quiet "then quiet"            a "improve it more"
+
+if [ "$fails" -eq 0 ]; then echo "PASS: check-solution-hint ($total cases)"; else echo "FAIL: check-solution-hint ($fails/$total)"; exit 1; fi

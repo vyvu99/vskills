@@ -1,6 +1,6 @@
 #!/bin/bash
 # process.env.X direct access outside canonical env config files
-# FIX: Đọc qua config object tập trung (env.ts / config.ts)
+# FIX: Read it through the central config object (env.ts / config.ts)
 # EXAMPLES:
 #   ❌ const region = process.env.AWS_REGION;
 #   ✅ const region = env.AWS_REGION;  // via env.ts
@@ -8,7 +8,7 @@ RULE_ID="ts-process-env-direct-access"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx|js|mjs)$ ]] || continue
   [[ -f "$file" ]] || continue
-  # Script dòng lệnh phải in ra màn hình và đọc biến môi trường trực tiếp; không phải code máy chủ
+  # Command-line scripts must print to the screen and read env vars directly; they are not server code
   head -1 "$file" | grep -q '^#!.*node' && continue
   # Skip canonical config files — these ARE the allowed access points
   [[ "$file" =~ (^|/)env\.(ts|mjs|js)$ ]] && continue

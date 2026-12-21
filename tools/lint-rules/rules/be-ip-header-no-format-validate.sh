@@ -3,7 +3,7 @@
 ## RULE: be-ip-header-no-format-validate
 ## PROBLEM: x-forwarded-for header read without IP format validation — audit log IP can be spoofed
 ## FIX: validate with regex /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$/ before trusting value
-## HARVESTED FROM: .code-review/ — ADV-A5: x-forwarded-for injection — audit log IP không đáng tin
+## HARVESTED FROM: .code-review/ — ADV-A5: x-forwarded-for injection — audit log IP is not trustworthy
 
 ## SCOPE: *route*.ts, *service*.ts
 

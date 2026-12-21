@@ -1,8 +1,8 @@
 #!/bin/bash
-# CANDIDATE: HTTP/API client khởi tạo bên trong function/component body thay vì module level
-# CONFIDENCE: Medium — false positive khi client cần config động per-request
-# FIX: Chuyển lên module level (singleton) — tránh re-allocate mỗi render/request
-# SCOPE: Frontend files only — tránh false positive trên backend Map/Set constructors
+# CANDIDATE: HTTP/API client created inside a function/component body instead of at module level
+# CONFIDENCE: Medium — false positive when the client needs per-request dynamic config
+# FIX: Move it to module level (singleton) — avoids re-allocating on every render/request
+# SCOPE: Frontend files only — avoids false positives on backend Map/Set constructors
 # EXAMPLES:
 #   ❌ function MyComponent() { const apiClient = new ApiClient(); ... }
 #   ✅ const apiClient = new ApiClient();  ← module level
@@ -10,9 +10,9 @@ RULE_ID="frontend-api-client-in-component-body"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  # Scope: chỉ scan frontend directories — tránh false positive từ backend files
-  [[ "$file" =~ /(components|hooks|app|pages|features)/ ]] || continue
-  # Detect: indented const (≥2 spaces) với tên chứa Client/Api/Sdk/Http
+  # Scope: only scan frontend directories — avoids false positives from backend files
+  [[ "$file" =~ (^|/)(components|hooks|app|pages|features)/ ]] || continue
+  # Detect: indented const (≥2 spaces) whose name contains Client/Api/Sdk/Http
   # Exclude:
   #   - React hook return values: = use[A-Z]... (useQueryClient, useApiClient, v.v.)
   #   - JS built-in constructors: Map, Set, Date, Error, URL, FormData, AbortController...

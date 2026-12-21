@@ -1,112 +1,112 @@
 {
   "ts-no-any-unknown": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "`any`/`unknown`/`@ts-ignore`/`@ts-expect-error` bị cấm — fix type tại root cause"
+    "message": "`any`/`unknown`/`@ts-ignore`/`@ts-expect-error` are banned — fix the type at the root cause"
   },
   "ts-no-nonnull-assertion": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "Non-null assertion `!` hoặc `?.x!` combo bị cấm"
+    "message": "Non-null assertion `!` or `?.x!` combo is banned"
   },
   "ts-no-unsafe-type-cast": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "`as X` type cast bị cấm (trừ 3rd-party boundary có comment)"
+    "message": "`as X` type cast is banned (except a 3rd-party boundary with a comment)"
   },
   "ts-zod-forbidden-patterns": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "Zod loose types hoặc deprecated API — dùng typed schema cụ thể"
+    "message": "Loose Zod types or deprecated API — use a specific typed schema"
   },
   "ts-zod-schema-in-route-file": {
     "category": "typescript", "severity": "error", "confidence": "medium",
-    "message": "Zod schema định nghĩa trong route/handler file — đặt trong domain schema file"
+    "message": "Zod schema defined in a route/handler file — put it in the domain schema file"
   },
   "ts-zod-parse-not-safe-in-service-repo": {
     "category": "typescript", "severity": "warning", "confidence": "medium",
-    "message": "`schema.parse()` trên data từ DB nên dùng `.safeParse()` + fallback"
+    "message": "`schema.parse()` on data from the DB should use `.safeParse()` + a fallback"
   },
   "ts-process-env-direct-access": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "`process.env.X` direct access — validate qua config object tập trung"
+    "message": "Direct `process.env.X` access — validate through a central config object"
   },
   "ts-no-index-ts": {
     "category": "convention", "severity": "error", "confidence": "high",
-    "message": "Tạo `index.ts` bị cấm"
+    "message": "Creating `index.ts` is banned"
   },
   "ts-inline-type-in-service-route-repo": {
     "category": "typescript", "severity": "warning", "confidence": "high",
-    "message": "`type`/`interface` inline trong service/route/repository — đặt trong shared schemas"
+    "message": "Inline `type`/`interface` in a service/route/repository — put it in the shared schemas"
   },
   "ts-hardcode-role-status-string": {
     "category": "typescript", "severity": "warning", "confidence": "high",
-    "message": "Hardcode role/status string literals trong comparison — dùng `as const` constants"
+    "message": "Hardcoded role/status string literals in a comparison — use `as const` constants"
   },
   "ts-component-missing-props-type": {
     "category": "typescript", "severity": "warning", "confidence": "medium",
-    "message": "React component destructure props không có type annotation"
+    "message": "React component destructures props without a type annotation"
   },
   "ts-query-key-inline": {
     "category": "typescript", "severity": "warning", "confidence": "medium",
-    "message": "Query key string inline trong hook — dùng query key factory ở file chung"
+    "message": "Inline query key string in a hook — use a query key factory in a shared file"
   },
   "ts-use-effect-derived-state": {
     "category": "typescript", "severity": "warning", "confidence": "medium",
-    "message": "`useEffect + setState` để tính derived state — compute inline hoặc `useMemo`"
+    "message": "`useEffect + setState` to compute derived state — compute inline or with `useMemo`"
   },
   "ts-import-next-navigation-use-router": {
     "category": "convention", "severity": "error", "confidence": "high",
-    "message": "`useRouter` từ `next/navigation` bị cấm — dùng `nextjs-toploader/app`"
+    "message": "`useRouter` from `next/navigation` is banned — use `nextjs-toploader/app`"
   },
   "ts-null-coalescing-null": {
     "category": "typescript", "severity": "warning", "confidence": "high",
-    "message": "`?? null` khi `undefined` là đủ — return `T | undefined`"
+    "message": "`?? null` when `undefined` is enough — return `T | undefined`"
   },
   "jsx-raw-html-elements": {
     "category": "ui", "severity": "error", "confidence": "medium",
-    "message": "Raw HTML element — dùng component library thay thế"
+    "message": "Raw HTML element — use the component library instead"
   },
   "jsx-raw-img-anchor": {
     "category": "ui", "severity": "error", "confidence": "high",
-    "message": "`<img>` / `<a href>` bị cấm — dùng `<Image>` / `<Link>`"
+    "message": "`<img>` / `<a href>` are banned — use `<Image>` / `<Link>`"
   },
   "jsx-key-is-index": {
     "category": "react", "severity": "warning", "confidence": "medium",
-    "message": "`key={index}` không stable — dùng unique ID"
+    "message": "`key={index}` is not stable — use a unique ID"
   },
   "jsx-inline-style": {
     "category": "styling", "severity": "error", "confidence": "high",
-    "message": "`style=` prop / `<style>` tag bị cấm — dùng Tailwind"
+    "message": "`style=` prop / `<style>` tag is banned — use Tailwind"
   },
   "jsx-hardcode-color": {
     "category": "styling", "severity": "error", "confidence": "high",
-    "message": "Hardcode hex/rgb color trong className — dùng design token hoặc Tailwind palette"
+    "message": "Hardcoded hex/rgb color in className — use a design token or the Tailwind palette"
   },
   "server-no-console-log": {
     "category": "logging", "severity": "error", "confidence": "high",
-    "message": "`console.*` trong server code — dùng Pino logger"
+    "message": "`console.*` in server code — use the Pino logger"
   },
   "frontend-no-console-log": {
     "category": "logging", "severity": "error", "confidence": "high",
-    "message": "`console.log` debug còn lại trong production component code"
+    "message": "Leftover debug `console.log` in production component code"
   },
   "service-no-raw-throw": {
     "category": "backend", "severity": "error", "confidence": "high",
-    "message": "`throw new Error` / `throw new HTTPException` trong service — chỉ dùng AppError subclass"
+    "message": "`throw new Error` / `throw new HTTPException` in a service — only use AppError subclasses"
   },
   "orm-join-without-comment": {
     "category": "backend", "severity": "warning", "confidence": "high",
-    "message": "JOIN operation — cần comment WHY không dùng sequential queries"
+    "message": "JOIN operation — needs a comment saying WHY sequential queries are not used"
   },
   "dev-bypass-no-prod-guard": {
     "category": "security", "severity": "error", "confidence": "medium",
-    "message": "Dev-bypass flag `SKIP_*`/`USE_LOCAL_*` không có `NODE_ENV !== 'production'` guard"
+    "message": "Dev-bypass flag `SKIP_*`/`USE_LOCAL_*` without a `NODE_ENV !== 'production'` guard"
   },
   "frontend-api-client-in-component-body": {
     "category": "react", "severity": "warning", "confidence": "medium",
-    "scope": "/(components|hooks|app|pages|features)/",
-    "message": "HTTP/API client khởi tạo trong component/function body — chuyển lên module level (singleton)"
+    "scope": "(^|/)(components|hooks|app|pages|features)/",
+    "message": "HTTP/API client created in a component/function body — move it to module level (singleton)"
   },
   "frontend-invalidate-queries-no-key": {
     "category": "react", "severity": "error", "confidence": "high",
-    "message": "`invalidateQueries()` không có query key — phải scope đến key cụ thể"
+    "message": "`invalidateQueries()` without a query key — must be scoped to a specific key"
   },
   "frontend-direct-fetch-bypass": {
     "category": "react", "severity": "warning", "confidence": "medium",
@@ -114,178 +114,178 @@
   },
   "test-case-not-english": {
     "category": "convention", "severity": "warning", "confidence": "high",
-    "message": "Test case label/description phải viết bằng English"
+    "message": "Test case label/description must be written in English"
   },
   "misc-eslint-disable-no-reason": {
     "category": "convention", "severity": "warning", "confidence": "high",
-    "message": "`eslint-disable` không có comment WHY"
+    "message": "`eslint-disable` without a WHY comment"
   },
 
   "backend-db-query-in-route-candidate": {
     "category": "architecture", "severity": "warning", "confidence": "candidate",
-    "message": "DB query trực tiếp trong route/handler — business logic phải ở service layer"
+    "message": "DB query directly in a route/handler — business logic belongs in the service layer"
   },
   "backend-n-plus-one-candidate": {
     "category": "backend", "severity": "error", "confidence": "candidate",
-    "message": "Potential N+1: await DB call bên trong .map(async/.forEach(async"
+    "message": "Potential N+1: awaited DB call inside .map(async/.forEach(async"
   },
   "frontend-usequery-no-loading-state-candidate": {
     "category": "frontend", "severity": "warning", "confidence": "candidate",
-    "message": "useQuery/useSuspenseQuery không có loading/error/empty state handling gần đó"
+    "message": "useQuery/useSuspenseQuery with no loading/error/empty state handling nearby"
   },
   "frontend-mutation-on-success-no-form-reset-candidate": {
     "category": "frontend", "severity": "warning", "confidence": "candidate",
-    "message": "useMutation onSuccess không có form.reset() — form reopen sẽ có stale data"
+    "message": "useMutation onSuccess without form.reset() — a reopened form will have stale data"
   },
   "backend-upsert-insert-no-returning-candidate": {
     "category": "backend", "severity": "warning", "confidence": "candidate",
-    "message": "INSERT/UPDATE/upsert không có RETURNING clause — re-query cần thiết"
+    "message": "INSERT/UPDATE/upsert without a RETURNING clause — a re-query is needed"
   },
   "backend-sequential-await-candidate": {
     "category": "backend", "severity": "warning", "confidence": "candidate",
-    "message": "2 await DB calls liên tiếp — verify độc lập thì dùng Promise.all"
+    "message": "2 consecutive awaited DB calls — if verified independent, use Promise.all"
   },
   "backend-soft-delete-no-filter-candidate": {
     "category": "backend", "severity": "error", "confidence": "candidate",
-    "message": "SELECT query không có deletedAt filter — entity có thể có soft-delete"
+    "message": "SELECT query without a deletedAt filter — the entity may be soft-deletable"
   },
   "ts-dead-guard-candidate": {
     "category": "typescript", "severity": "warning", "confidence": "candidate",
-    "message": "if (!x) return/throw — verify x có được dùng sau guard, nếu không thì xóa"
+    "message": "if (!x) return/throw — check that x is used after the guard, if not remove it"
   },
   "ts-arrow-explicit-promise-return-candidate": {
     "category": "typescript", "severity": "warning", "confidence": "candidate",
-    "message": "Explicit `: Promise<T>` trên arrow function — TS thường infer được, xóa annotation trừ khi cần thu hẹp type"
+    "message": "Explicit `: Promise<T>` on an arrow function — TS can usually infer it, remove the annotation unless the type needs narrowing"
   },
   "backend-repository-throws-candidate": {
     "category": "architecture", "severity": "warning", "confidence": "candidate",
-    "message": "`throw` trong repository layer — repository phải trả null/undefined, không throw; service layer throw AppError"
+    "message": "`throw` in the repository layer — a repository must return null/undefined, not throw; the service layer throws AppError"
   },
   "jsx-raw-form-field-boilerplate": {
     "category": "ui", "severity": "warning", "confidence": "high",
-    "message": "Raw `<FormField><FormControl>` boilerplate — dùng `Form*` wrapper của UI library trong project"
+    "message": "Raw `<FormField><FormControl>` boilerplate — use the `Form*` wrapper from the project's UI library"
   },
   "backend-logger-error-wrapped-candidate": {
     "category": "logging", "severity": "warning", "confidence": "candidate",
-    "message": "`logger.error({ error: err })` wrap mất stack trace — truyền Error object trực tiếp"
+    "message": "`logger.error({ error: err })` wrapping loses the stack trace — pass the Error object directly"
   },
   "backend-trycatch-in-route-candidate": {
     "category": "architecture", "severity": "warning", "confidence": "candidate",
-    "message": "`try/catch` trong route/handler — không cần thiết, global error handler xử lý mọi exception"
+    "message": "`try/catch` in a route/handler — unnecessary, the global error handler deals with every exception"
   },
   "jsx-missing-alt-text-candidate": {
     "category": "accessibility", "severity": "warning", "confidence": "candidate",
-    "message": "`<Image>` / `<img>` không có `alt` prop — accessibility violation"
+    "message": "`<Image>` / `<img>` without an `alt` prop — accessibility violation"
   },
 
   "ts-zod-status-type-should-enum": {
     "category": "typescript", "severity": "warning", "confidence": "medium",
     "scope": "(-schema|schemas?|Schema)\\.ts$",
-    "message": "`z.string()` cho field status/type/role/kind/state — dùng `z.enum([...])` để type-safe"
+    "message": "`z.string()` for a status/type/role/kind/state field — use `z.enum([...])` for type safety"
   },
   "backend-fire-forget-no-catch": {
     "category": "backend", "severity": "warning", "confidence": "candidate",
     "scope": "-(service|route|handler|controller)\\.ts$",
-    "message": "Fire-and-forget call không có `.catch(logAsyncFailure)` — silent failure, HIPAA audit gap"
+    "message": "Fire-and-forget call without `.catch(logAsyncFailure)` — silent failure, HIPAA audit gap"
   },
   "backend-email-header-template-injection": {
     "category": "security", "severity": "error", "confidence": "medium",
     "scope": "(mail|email|notification|mailer)\\.(service|handler|util)\\.ts$",
-    "message": "Template literal trong email header field — CRLF injection risk qua user-controlled input"
+    "message": "Template literal in an email header field — CRLF injection risk through user-controlled input"
   },
 
   "frontend-fetch-no-ok-check": {
     "category": "frontend", "severity": "error", "confidence": "medium",
-    "message": "`fetch()` không check `res.ok` — non-2xx response trả HTML error page, không throw; user nhận file rỗng hoặc HTML"
+    "message": "`fetch()` without a `res.ok` check — a non-2xx response returns an HTML error page and does not throw; the user gets an empty file or HTML"
   },
   "frontend-void-async-call": {
     "category": "frontend", "severity": "warning", "confidence": "medium",
-    "message": "`void asyncFn()` floating promise — exception bị nuốt hoàn toàn, status không được set failed; dùng `.catch()` thay thế"
+    "message": "`void asyncFn()` floating promise — the exception is swallowed completely and status is never set to failed; use `.catch()` instead"
   },
   "ts-jsonb-field-as-cast": {
     "category": "typescript", "severity": "error", "confidence": "high",
-    "message": "`as` cast trên JSONB field đã có `.$type<T>()` — mask union branches, professional users nhận empty data silently"
+    "message": "`as` cast on a JSONB field that already has `.$type<T>()` — masks union branches, professional users silently get empty data"
   },
   "jsx-key-non-unique-field": {
     "category": "react", "severity": "warning", "confidence": "high",
-    "message": "React `key` từ field không unique (icon, emoji, color, label) — duplicate key → items bị drop silently trong render"
+    "message": "React `key` from a non-unique field (icon, emoji, color, label) — duplicate key → items are silently dropped in render"
   },
   "backend-db-update-no-catch-in-catch": {
     "category": "backend", "severity": "warning", "confidence": "candidate",
     "scope": "(service|handler|consumer|worker|job|repository|repo)\\.(ts|tsx)$",
-    "message": "DB `.update()` trong catch block không có `.catch()` — nếu update lỗi, record kẹt state cũ vĩnh viễn"
+    "message": "DB `.update()` in a catch block without `.catch()` — if the update fails, the record is stuck in its old state forever"
   },
   "backend-env-url-empty-default": {
     "category": "backend", "severity": "warning", "confidence": "high",
     "scope": "(^|/)env\\.(ts|mjs|js)$",
-    "message": "URL/host env var với `default('')` — empty string là invalid URL, gây silent failure; dùng `z.string().url()` hoặc `.min(1)`"
+    "message": "URL/host env var with `default('')` — an empty string is an invalid URL and causes a silent failure; use `z.string().url()` or `.min(1)`"
   },
   "be-delete-no-org-scope": {
     "category": "backend", "severity": "error", "confidence": "high",
     "scope": "repository\\.(ts|tsx)$",
-    "message": "`.delete().where(eq(table.id, ...))` không có org scope filter — multi-tenant IDOR: bất kỳ org nào có thể xóa record của org khác"
+    "message": "`.delete().where(eq(table.id, ...))` without an org scope filter — multi-tenant IDOR: any org can delete another org's records"
   },
   "fe-duplicate-query-key-factory": {
     "category": "frontend", "severity": "error", "confidence": "high",
-    "message": "Local `*_KEYS` constant định nghĩa ngoài `lib/query-client.ts` — cache invalidation miss cross-component; import `queryKeys` từ query-client.ts"
+    "message": "Local `*_KEYS` constant defined outside `lib/query-client.ts` — cross-component cache invalidation misses; import `queryKeys` from query-client.ts"
   },
   "fe-alert-dialog-action-no-disabled": {
     "category": "frontend", "severity": "warning", "confidence": "high",
     "scope": "\\.tsx$",
-    "message": "`<AlertDialogAction onClick=...>` không có `disabled` prop — double-submit risk trong async mutation; thêm `disabled={isPending}`"
+    "message": "`<AlertDialogAction onClick=...>` without a `disabled` prop — double-submit risk in an async mutation; add `disabled={isPending}`"
   },
   "fe-mutation-fn-side-effect": {
     "category": "frontend", "severity": "warning", "confidence": "medium",
-    "message": "`setState` trong `mutationFn` body — side effects kẹt khi retry/unmount; move sang `onMutate`/`onSettled`"
+    "message": "`setState` in a `mutationFn` body — side effects get stuck on retry/unmount; move to `onMutate`/`onSettled`"
   },
   "be-ip-header-no-format-validate": {
     "category": "backend", "severity": "warning", "confidence": "medium",
     "scope": "(route|service)\\.(ts|tsx)$",
-    "message": "`x-forwarded-for` header đọc không validate IP format — audit log IP có thể bị spoof; validate regex trước khi trust"
+    "message": "`x-forwarded-for` header read without IP format validation — the audit log IP can be spoofed; validate with a regex before trusting it"
   },
   "fe-dialog-finally-close": {
     "category": "frontend", "severity": "warning", "confidence": "high",
-    "message": "`setOpen(false)` trong `finally` block — dialog đóng kể cả khi lỗi, user mất input; move sang `onSuccess` callback"
+    "message": "`setOpen(false)` in a `finally` block — the dialog closes even on error and the user loses input; move to the `onSuccess` callback"
   },
 
   "backend-response-schema-mismatch-candidate": {
     "category": "backend", "severity": "warning", "confidence": "candidate",
     "scope": "[-.](route|routes|handler|controller|router)\\.(ts|tsx)$",
-    "message": "`c.json(rawVariable)` trong route file có thể expose field DB không thuộc response schema — dùng `.parse()`/`.pick()`/`.omit()` trước khi trả về"
+    "message": "`c.json(rawVariable)` in a route file can expose DB fields that are not in the response schema — use `.parse()`/`.pick()`/`.omit()` before returning"
   },
   "be-audit-unknown-fallback": {
     "category": "backend", "severity": "error", "confidence": "high",
     "scope": "(route|service)",
-    "message": "Field nhạy cảm cho audit trail (signerName, unlockerName...) fallback về `'Unknown'` hardcode — audit trail không phân biệt được các lần ký khác nhau; throw ValidationError khi không resolve được identity"
+    "message": "Sensitive audit trail field (signerName, unlockerName...) falls back to a hardcoded `'Unknown'` — the audit trail cannot tell different signings apart; throw ValidationError when the identity cannot be resolved"
   },
   "be-update-no-org-scope": {
     "category": "backend", "severity": "error", "confidence": "high",
     "scope": "repository\\.(ts|tsx)$",
-    "message": "`.update().set().where(eq(table.id, ...))` không có org scope filter — multi-tenant IDOR: bất kỳ org nào có thể update record của org khác"
+    "message": "`.update().set().where(eq(table.id, ...))` without an org scope filter — multi-tenant IDOR: any org can update another org's records"
   },
   "fe-json-stringify-memo-deps": {
     "category": "frontend", "severity": "warning", "confidence": "high",
-    "message": "`JSON.stringify()` trong dependency array của useMemo/useCallback/useEffect tạo string mới mỗi render — defeat memoization; dùng stable reference hoặc field cụ thể"
+    "message": "`JSON.stringify()` in a useMemo/useCallback/useEffect dependency array creates a new string every render — defeats memoization; use a stable reference or specific fields"
   },
   "form-schema-not-shared-candidate": {
     "category": "frontend", "severity": "warning", "confidence": "candidate",
     "scope": "[Ff]orm\\.(ts|tsx)$|-(form|modal|dialog|sheet)\\.(ts|tsx)$",
-    "message": "`z.object({...})` định nghĩa inline trong form file thay vì import từ shared schema — có thể thiếu constraint so với shared schema"
+    "message": "`z.object({...})` defined inline in a form file instead of imported from the shared schema — may be missing constraints compared with the shared schema"
   },
   "shared-constant-maybe-redefined-candidate": {
     "category": "typescript", "severity": "warning", "confidence": "candidate",
-    "message": "Constant UPPER_CASE định nghĩa lại trong file trong khi đã export từ `packages/shared` — cân nhắc import thay vì duplicate"
+    "message": "Constant UPPER_CASE redefined in the file although `packages/shared` already exports it — consider importing instead of duplicating"
   },
   "ts-infer-select-model-duplicate": {
     "category": "typescript", "severity": "warning", "confidence": "high",
-    "message": "`InferSelectModel<typeof X>` xuất hiện nhiều hơn 1 lần cho cùng table trong schema file — chỉ infer 1 lần, export ra, nơi khác import type"
+    "message": "`InferSelectModel<typeof X>` appears more than once for the same table in a schema file — infer only once, export it, and import the type elsewhere"
   },
   "ts-json-parse-cast-without-safeParse-candidate": {
     "category": "typescript", "severity": "warning", "confidence": "candidate",
-    "message": "`JSON.parse()` trong file không có `safeParse` — kết quả có thể bị cast `as T` mà không validate shape"
+    "message": "`JSON.parse()` in a file without `safeParse` — the result may be cast `as T` without validating its shape"
   },
   "ts-rhf-generic-constraint-candidate": {
     "category": "typescript", "severity": "warning", "confidence": "candidate",
-    "message": "RHF component cast `field.value as T[]` nhưng thiếu generic constraint trên `TName` — thêm `TName extends FieldPath<T>`"
+    "message": "RHF component casts `field.value as T[]` but has no generic constraint on `TName` — add `TName extends FieldPath<T>`"
   }
 }

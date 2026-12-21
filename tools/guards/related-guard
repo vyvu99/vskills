@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # related-guard: PreToolUse(Bash) hook that stops `git commit` once per set of changes and asks for a check of what else the change touches. Usage: add to the CLI's hook config, reads JSON on stdin
 # It only denies (exit 2 with a reason). Running the same commit again passes, so the agent is never stuck. A missing jq or git, or any internal error, lets the command through.
-# Skipped for changes that are only docs or lock files. It follows `git -C <dir>` and a `cd <dir> &&` written before the commit; other ways of changing folder are not followed. Turn it off with VSKILLS_RELATED_GUARD=off. The message is Vietnamese under a vi locale, English otherwise.
+# Skipped for changes that are only docs or lock files. It follows `git -C <dir>` and a `cd <dir> &&` written before the commit; other ways of changing folder are not followed. Turn it off with VSKILLS_RELATED_GUARD=off.
 set -uo pipefail
 
 [ "${VSKILLS_RELATED_GUARD:-on}" = off ] && exit 0
@@ -13,11 +13,38 @@ input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 [ -n "$cmd" ] || exit 0
 
-# Only the command itself counts: drop heredoc bodies and quoted text, so `echo "git commit"` does not match.
+# Most commands never mention it, so skip the scan below for them.
+case "$cmd" in *commit*) ;; *) exit 0 ;; esac
+
+# Only the command itself counts: drop heredoc bodies, comments and quoted text, so `echo "git commit"` does not match.
+# Quotes can span lines and nest through $( ), so the text is scanned once instead of matched line by line.
 body=$(printf '%s\n' "$cmd" | awk '
-  h != "" { if ($0 == h || $0 ~ "^[[:space:]]*" h "$") h = ""; next }
-  match($0, /<<-?[[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) { t = substr($0, RSTART, RLENGTH); gsub(/<<-?[[:space:]]*["'"'"']?/, "", t); h = t }
-  { print }' | sed -E "s/\"[^\"]*\"/ /g; s/'[^']*'/ /g")
+  h != "" { t = $0; sub(/^[ \t]+/, "", t); if (t == h) h = ""; next }
+  {
+    n = length($0); next_h = ""
+    for (i = 1; i <= n; i++) {
+      c = substr($0, i, 1)
+      if (q == "\047") { if (c == q) q = ""; continue }
+      if (c == "\\") { i++; continue }
+      if (c == "$" && substr($0, i + 1, 1) == "(" && substr($0, i + 2, 1) != "(") { stack[++d] = q; q = ""; out = out " ("; i++; continue }
+      if (q == "\"") { if (c == q) q = ""; continue }
+      if (c == "\"" || c == "\047") { q = c; out = out " "; continue }
+      if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t;&|(]/)) break
+      if (substr($0, i, 2) == "((") a++
+      else if (a && substr($0, i, 2) == "))") a--
+      if (c == ")" && d && !a) { q = stack[d--]; out = out ")"; continue }
+      if (substr($0, i, 3) == "<<<") { out = out " "; i += 2; continue }
+      if (!a && substr($0, i, 2) == "<<" && match(substr($0, i), /^<<-?[ \t]*[\\"\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        next_h = substr($0, i, RLENGTH); sub(/^<<-?[ \t]*[\\"\047]?/, "", next_h)
+        i += RLENGTH - 1; if (substr($0, i + 1, 1) ~ /["\047]/) i++
+        continue
+      }
+      out = out c
+    }
+    if (next_h != "") h = next_h
+    if (q == "") { print out; out = "" } else out = out " "
+  }
+  END { if (out != "") print out }')
 START='(^|[;&|(][[:space:]]*)((time|env|rtk|command|exec|nice|sudo)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*'
 # `git` may carry global options before the subcommand: -C <dir>, -c k=v, --no-pager, --git-dir=...
 GITOPTS='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
@@ -61,25 +88,9 @@ done | sort -u | while IFS='|' read -r d e; do
   [ "$n" -gt 0 ] && echo "- $d: $n more .$e"
 done | head -8)
 
-case "${LC_ALL:-${LANG:-}}" in
-  vi*)
-    [ -n "$gone" ] || gone="(không có file bị xoá hay đổi tên; vẫn kiểm hàm, hằng, nút, đường dẫn bị bỏ trong file)"
-    [ -n "$siblings" ] || siblings="(không có file cùng loại nằm cạnh)"
-    cat >&2 <<EOF
-BLOCKED một lần: chưa rà liên quan trước khi commit. Trả lời 4 câu dưới đây rồi chạy lại ĐÚNG lệnh commit này (lần sau hook cho qua):
-1. Bỏ, chuyển hay đổi tên gì mà nơi khác còn dùng (code, test, tài liệu, dữ liệu mẫu)?
-$gone
-2. Còn nơi nào khác đọc hoặc hiện cùng dữ liệu hay quy tắc này (thống kê, xuất file, tài liệu, dữ liệu mẫu)?
-3. Còn đơn vị cùng loại (trang, form, vai trò) chưa sửa theo? File cùng loại nằm cạnh file đã đổi:
-$siblings
-4. So với plan hoặc specs, còn gì chưa làm?
-Mỗi câu một dòng kèm file:dòng, hoặc "không có, đã kiểm bằng …". Việc nhỏ thì sửa luôn, việc lớn thì báo người dùng trước khi commit.
-EOF
-    ;;
-  *)
-    [ -n "$gone" ] || gone="(no file was deleted or renamed; still check functions, constants, buttons and paths removed inside files)"
-    [ -n "$siblings" ] || siblings="(no same-type files beside the changed ones)"
-    cat >&2 <<EOF
+[ -n "$gone" ] || gone="(no file was deleted or renamed; still check functions, constants, buttons and paths removed inside files)"
+[ -n "$siblings" ] || siblings="(no same-type files beside the changed ones)"
+cat >&2 <<EOF
 BLOCKED once: related things not checked before this commit. Answer the 4 questions, then run this exact commit command again (the hook lets it through next time):
 1. What did you remove, move or rename that something else still uses (code, tests, docs, sample data)?
 $gone
@@ -89,6 +100,4 @@ $siblings
 4. Against the plan or specs, what is still not done?
 One line per answer with file:line, or "none, checked by …". Fix small things now; report big ones to the user before committing.
 EOF
-    ;;
-esac
 exit 2

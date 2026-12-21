@@ -1,5 +1,5 @@
 #!/bin/bash
-# CANDIDATE: SELECT query trên entity không có deletedAt filter — có thể bị missing soft-delete check
+# CANDIDATE: SELECT query on an entity without a deletedAt filter — a soft-delete check may be missing
 RULE_ID="backend-soft-delete-no-filter-candidate"
 for file in "$@"; do
   [[ "$file" =~ -(repository|repo)\.(ts|tsx)$ ]] || continue

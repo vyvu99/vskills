@@ -16,6 +16,8 @@ Upgrade an existing web UI to a high execution standard. The direction (bold or 
 
 Load a file under `references/` only when its step says so.
 
+Before choosing how to build, fix or tune something, read `_vskills-shared/solution-bar.md` and follow it.
+
 ## Principles
 
 1. **Evidence over habit.** Every choice that shapes the look (type, color, motion, layout, concept, signature move) traces to a source: a research finding (URL and date), the user and task read, the project profile, or the taste file. Your own sense of what looks good is not a source. A choice with no source is labelled "default, no evidence" and must be conservative; a signature move with no source fails the run.
@@ -48,6 +50,8 @@ Load a file under `references/` only when its step says so.
 | Showpiece bar | Concept pick before the brief; the question after the audit; approval of the hero scene before the rest |
 
 ## Phase 0: Scope and read
+
+Read the data source, component files and tokens below in one message, not one file at a time.
 
 Report paths are under `plans/reports/` and `.vdesign/` at the git root (`git rev-parse --show-toplevel`). Ask before creating either folder; if the user says no, use a temporary folder.
 
@@ -108,7 +112,7 @@ Fix everything found, including accepted fields end to end. Depth is proportiona
 
 ## Phase 4: Verify
 
-1. **Project checks.** API changed: regenerate the SDK or client with the project's command. Run format, typecheck, lint and the tests of what you touched, the way the project and the user's instructions say heavy commands run, limited to the affected package.
+1. **Project checks.** Start these in the background and do steps 2-5 while they run. API changed: regenerate the SDK or client with the project's command. Run format, typecheck, lint and the tests of what you touched, the way the project and the user's instructions say heavy commands run, limited to the affected package.
 2. **Measured checks.** Evaluate `scripts/ui-check.js` (in this skill's folder) on the page. Load it from disk when the tool can (Playwright `page.evaluate`, browser-use `js()`); otherwise read it and pass its content to the tool's JavaScript runner. It measures 375, 768 and 1280px (`await vdesignCheck([...])` for other widths): overflow, targets, contrast, unnamed controls, input text size, font-size and radius counts, plus how elements relate: text leaving its card, text clipped without a tooltip, controls or labels touching or overlapping, cards in one row with different heights. Run it on every state that changes layout (open dialog, expanded row, filled form, long data), not only the first load. Fix every FAIL in the target and list the ones outside it; judge each WARN and scroll area; report each NOT MEASURED.
 3. **Behaviour.** Do the main task from Phase 0 by hand with test data, asking before anything that sends or deletes. Read console and network errors with the browser tool, and call `vdesignCheck()` again without reloading.
 4. **Look.** Screenshot the same widths and compare with the before files; check by eye for clipping and wrong stacking. A component with no route: use the project's preview page. No browser or runnable page: say steps 2-4 did not run, name the widths, and do not claim them verified.

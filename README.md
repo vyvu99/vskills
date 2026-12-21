@@ -47,9 +47,9 @@ The installer finds the AI CLIs on your machine and sets up each one: skills, on
 
 A CLI counts as installed when its command is on your `PATH`. Editors with no command (Cline, Zed, Junie, Cursor) count by their config folder.
 
-- **Safe by default.** Nothing of yours is deleted. A file in the way is moved to `<name>.bak.<time>`, your own hooks and instruction files are kept, and running again adds nothing twice.
+- **Safe by default.** Nothing of yours is deleted. A file in the way is moved to `<name>.bak.<time>` (a skill folder you linked yourself goes to `skills.bak/`), your own hooks and instruction files are kept, and running again adds nothing twice.
 - **Edit in the repo.** Skills are symlinks, so edit the files in this folder, not through `~/.claude/skills/...`.
-- **Two options.** `--dry-run` shows what would happen and changes nothing. `--lang=vi` installs the Vietnamese skills (`en` is the default).
+- **Preview first.** `--dry-run` shows what would happen and changes nothing.
 
 > [!NOTE]
 > Skills are written for Claude Code, and the behavior tests run only there. On other CLIs the files link and load, but nobody has checked that the workflows behave the same.

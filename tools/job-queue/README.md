@@ -6,7 +6,7 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 
 | Component | Purpose |
 |---|---|
-| `jobq` | Queues commands, limits CPU/RAM/concurrency, enforces timeouts, measures weight |
+| `jobq` | Queues commands, limits CPU/RAM/concurrency, measures weight, enforces a time limit only when you set one |
 | `jobq-guard` | Claude Code hook that reminds Claude to queue heavy commands; it never blocks |
 | `jobq-stop-guard` | Optional Claude Code hook that keeps Claude working while a background job is still running |
 | `template.sh` + `lint-script` | Shared template for every test/check script, plus the template linter |
@@ -29,33 +29,33 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 
 ```bash
 jobq run -- pnpm --filter api test        # queue, then run
-jobq run -t 1800 -- pnpm test:e2e         # raise the timeout to 30 minutes
-jobq run --cost cpu=3,mem=2000 -- <lệnh>  # declare the weight up front for a command with no history
+jobq run -t 1800 -- pnpm test:e2e         # optional: stop it after 30 minutes
+jobq run --cost cpu=3,mem=2000 -- <command>  # declare the weight up front for a command with no history
 jobq watch [-n SECS]                      # live terminal view: CPU/RAM/slot gauges, memory pressure and swap, running commands with a column header, why commands are waiting, paused commands, last 8 finished runs; f shows full commands, q quits
 jobq status                               # running and waiting commands (similar waiting ones grouped), active limits, machine load
 jobq stats                                # heaviest commands (run count, peak CPU/RAM, duration) and why the first command in line had to wait
 jobq clean                                # clean up slots of dead processes, trim history to 2000 lines
 ```
 
-Exit codes: the command's own, except `124` (timed out, the whole process tree was stopped and you are told to split the command), `125` (refused because the previous runs of this command were too big, see Common problems) and `130` (interrupted with Ctrl-C).
+Exit codes: the command's own, except `124` (only with a limit you set: timed out, the whole process tree was stopped), `125` (refused because previous runs of this command used too much RAM, see Common problems) and `130` (interrupted with Ctrl-C).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Lệnh vào hàng] --> B{Đến lượt?}
-    B -- chưa --> C{Lệnh nhẹ, đầu hàng chưa vừa chỗ?}
-    C -- có, đầu hàng chờ dưới 120 giây --> D
-    C -- không --> B
-    B -- đến lượt --> D{Còn chỗ theo số đo thật và máy còn rảnh?}
-    D -- chưa --> B
-    D -- vừa --> E[Chạy với nice, taskpolicy, giới hạn heap]
-    E --> F[Đo CPU/RAM mỗi 2 giây, ghi lịch sử]
+    A[Command queued] --> B{Its turn?}
+    B -- no --> C{Light command, head does not fit yet?}
+    C -- yes, head has waited under 120s --> D
+    C -- no --> B
+    B -- its turn --> D{Room by live measurement and machine free?}
+    D -- no --> B
+    D -- fits --> E[Run with nice, taskpolicy, heap cap]
+    E --> F[Sample CPU/RAM every 2s, record history]
 ```
 
-- **Weight score.** Each command gets a CPU and RAM score equal to the peak measured over the last 5 runs of the same command in the same directory. With no history, the default is 2 cores and 2000MB.
+- **Weight score.** Each command gets a CPU and RAM score equal to the peak measured over the last 5 runs of the same command in the same directory. With no history, the estimate comes from the machine size (see below).
 - **Self-derived limits.** Nothing to tune by hand: slots and reservations are wide (three commands per core, CPU reservation up to three times the core count, RAM up to 150% of total RAM, because the scores are usually higher than real use); the real limit is the live measurements below. A command runs when the running total plus its own score stays within the limit; a command heavier than the whole limit still runs when the queue is empty, so the queue never gets stuck.
-- **Machine conditions.** Everything adapts to the machine, with nothing to configure. Once something is running, the next command waits only when the machine shows real strain: the machine is paging heavily (1500 RAM pages pushed to disk in one measurement), swap is nearly full or growing fast, or macOS memory pressure is critical. There is no fixed CPU or free-RAM percentage: the CPU ceiling starts at 100% and drops by 10 points (down to 70%) each time a command times out or runs more than 1.5 times slower than its own recent average, then recovers 10 points per quiet minute; a free-RAM margin (10% of RAM, 1-6GB) is only kept while macOS reports elevated memory pressure, otherwise a command just needs its own peak RAM to fit. The ceiling also follows the hardware by itself (macOS, checked every 30 seconds): when the machine is hot and the CPU is throttled, the ceiling drops in proportion to the speed left, and on battery power it is 85%, so the laptop stays cool and keeps its charge; where `pmset` does not exist the factor is 100%. A command is admitted only when there is room for its sustained CPU (75% of its measured peak) and its full peak RAM, after subtracting what commands that just started will still ramp up over their first 10 seconds, so commands do not oversubscribe the machine and fight each other. A command with no history is estimated from the machine size (a quarter of the cores, a sixth of the RAM). One process measures every 3 seconds and all waiting commands read that result.
+- **Machine conditions.** Everything adapts to the machine, with nothing to configure. Once something is running, the next command waits only when the machine shows real strain: the machine is paging heavily (1500 RAM pages pushed to disk in one measurement), swap is nearly full or growing fast, or macOS memory pressure is critical. There is no fixed CPU or free-RAM percentage: the CPU ceiling starts at 100% and drops by 10 points (down to 70%) each time a command runs more than 1.5 times slower than its own recent average, then recovers 10 points per quiet minute; a free-RAM margin (10% of RAM, 1-6GB) is only kept while macOS reports elevated memory pressure, otherwise a command just needs its own peak RAM to fit. The ceiling also follows the hardware by itself (macOS, checked every 30 seconds): when the machine is hot and the CPU is throttled, the ceiling drops in proportion to the speed left, and on battery power it is 85%, so the laptop stays cool and keeps its charge; where `pmset` does not exist the factor is 100%. A command is admitted only when there is room for its sustained CPU (75% of its measured peak) and its full peak RAM, after subtracting what commands that just started will still ramp up over their first 10 seconds, so commands do not oversubscribe the machine and fight each other. A command with no history is estimated from the machine size (a quarter of the cores, a sixth of the RAM). One process measures every 3 seconds and all waiting commands read that result.
 - **Queue jumping.** A light command may go first if the head of the queue does not fit yet. Once the head has waited more than 120 seconds, jumping stops so heavy commands are not starved.
 - **Throttling by real measurements.** A command that has run for more than 10 seconds is counted by its measured CPU and RAM (no more estimates), so a command lighter than predicted frees room for others, and a heavier one tightens the limit. Newly started commands still use the estimate to be conservative.
 - **Startup cooldown.** After admitting a command, `jobq` waits 3 seconds (`JOBQ_COOLDOWN_SEC`) before admitting the next, so the first one has time to reach its full resource usage and a burst of commands does not all jam up together.
@@ -67,7 +67,7 @@ flowchart LR
 
 ## Configuration
 
-There is no config file or command for changing numbers: every limit is derived from the machine's core count and RAM, then tightened by real measurements. A queued command waits as long as it takes and is never dropped. Per command you can set `-t` (maximum run time in seconds, default 900), plus `--cost cpu=N,mem=MB` to declare the weight in advance for a command with no history. The `JOBQ_*` variables at the top of the `jobq` file are only override points for tests.
+There is no config file or command for changing numbers: every limit is derived from the machine's core count and RAM, then tightened by real measurements. A queued command waits as long as it takes and is never dropped, and a running command has no time limit. Per command you can set `-t` (maximum run time in seconds; `JOBQ_TIMEOUT` does the same from the environment), plus `--cost cpu=N,mem=MB` to declare the weight in advance for a command with no history. The other `JOBQ_*` variables at the top of the `jobq` file are only override points for tests.
 
 ## Command history and output
 
@@ -86,7 +86,7 @@ To remove the hook, delete its entry from `hooks.PreToolUse`.
 
 ## The `jobq-stop-guard` hook
 
-When Claude is about to stop while a `jobq` job started under the session folder is still running, this hook blocks the stop once and asks it to finish the work that does not depend on the result. Each job is mentioned once per session. It checks nothing else. Add it to the `hooks.Stop` array:
+When Claude is about to stop while a `jobq` job started under the session folder is still running, this hook blocks the stop once and asks it to finish the work that does not depend on the result. It blocks at most once every 10 minutes per session, so a long job can be mentioned again and a job started within those 10 minutes is not. It checks nothing else. Add it to the `hooks.Stop` array:
 
 ```json
 { "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-stop-guard", "timeout": 10 }] }
@@ -114,8 +114,8 @@ A failing step stops there; after fixing, rerun the same command to resume from 
 
 ## Common problems
 
-- **Exit `124`:** the command timed out. `jobq` prints "TIMED OUT ... SPLIT IT" and records that line in the history, along with the command name and the last 20 output lines so you can see how far it got. Split the command into shorter batches (`jobq split N -- <file...>` or `--shard=i/N`) and push each batch; do not raise `-t`.
-- **Exit `125`:** `jobq` refused to run because the last 3 runs of this exact command averaged more than half the time limit (timed-out runs are recorded in the history too) or peaked above a quarter of the machine's RAM. Split the command into smaller batches and run each one; if you really need the whole run, put `JOBQ_WHOLE=1` before the command.
+- **Exit `124`:** the command passed the limit set with `-t` or `JOBQ_TIMEOUT`. `jobq` prints "TIMED OUT", records it in the history and shows the command and its last 20 output lines so you can see how far it got.
+- **Exit `125`:** `jobq` refused to run because one of the last 3 runs of this exact command peaked above a quarter of the machine's RAM. Split the command into smaller batches (`jobq split N -- <file...>` or `--shard=i/N`) and run each one; if you really need the whole run, put `JOBQ_WHOLE=1` before the command.
 - **Only one command runs even though the limit is higher:** the machine is overloaded, low on RAM, swap is growing fast, or the command just admitted is still in its 3-second startup cooldown. `jobq status` shows CPU use, free RAM and how many more commands it can take right now (computed live from free CPU and RAM and the weight of the next waiting command, so it changes with the machine).
 - **A child command spawns many workers on its own:** `jobq` cannot limit that, so you must still pass `--concurrency=2`, `--maxWorkers=2`, `--workers=2` to turbo/vitest/jest/playwright.
 - **CPU/RAM measurements are only approximate:** they come from `ps` every 2 seconds, RAM is summed so it may overcount for processes sharing memory, and processes that detach into their own group (like Chrome) may not be counted.

@@ -48,33 +48,45 @@ install
 # Your own symlinks (e.g. into dotfiles) are moved aside, never deleted.
 mkdir -p "$SKILLS/vplan" "$HOME/dotfiles"; echo mine >"$HOME/dotfiles/vplan.md"
 ln -sf "$HOME/dotfiles/vplan.md" "$SKILLS/vplan/SKILL.md"
-# Per-skill folders and helper files of any kind are linked; SKILL*.md is not copied through.
+# A skill folder you linked yourself leaves the skills folder, or the CLI would load it twice.
+mkdir -p "$HOME/dotfiles/vspecs"; echo mine >"$HOME/dotfiles/vspecs/SKILL.md"
+rm -rf "$SKILLS/vspecs"; ln -s ../../dotfiles/vspecs "$SKILLS/vspecs"
+# Per-skill folders and helper files of any kind are linked.
 mkdir -p "$REPO/skills/vplan/scripts" "$REPO/skills/vplan/hooks"; echo x >"$REPO/skills/vplan/check-plan"; chmod +x "$REPO/skills/vplan/check-plan"
 install
 [[ "$(cat "$SKILLS"/vplan/SKILL.md.bak.*)" == mine ]] || fail "foreign symlink not backed up"
 [[ -x "$SKILLS/vplan/check-plan" && -L "$SKILLS/vplan/scripts" && -L "$SKILLS/vplan/hooks" ]] || fail "skill helpers not linked"
-[[ ! -e "$SKILLS/vplan/SKILL.vi.md" ]] || fail "SKILL.vi.md must not be linked"
 grep -q 'skills OK' "$TMP/log" || fail "health check summary missing"
+[[ -z "$(find "$SKILLS" -maxdepth 1 -name 'vspecs.*')" && "$(cat "$SKILLS".bak/vspecs.*/SKILL.md)" == mine ]] || fail "your linked skill folder was not moved out of the skills folder intact"
 rm "$REPO/skills/vplan/check-plan"; install
 [[ ! -L "$SKILLS/vplan/check-plan" ]] || fail "link to a removed helper not cleaned"
 PATH="$PATH_TEST" bash "$REPO/install.sh" --target=all >"$TMP/out" 2>&1 && fail "options that no longer exist must be refused"
 grep -q 'unknown option' "$TMP/out" || fail "unknown option gives no usage message"
-PATH="$PATH_TEST" bash "$REPO/install.sh" --lang=xx >"$TMP/out" 2>&1 && fail "unsupported --lang must be refused"
-install --lang=vi
-[[ "$(readlink "$HOME/.claude/skills/vcook/SKILL.md")" == */skills/vcook/SKILL.vi.md ]] || fail "--lang=vi did not link the Vietnamese skill"
-install --lang=en
-[[ "$(readlink "$HOME/.claude/skills/vcook/SKILL.md")" == */skills/vcook/SKILL.md ]] || fail "--lang=en did not link the English skill"
+# Someone who installed the removed Vietnamese skills: the links now dangle, and a re-run must repoint them, with no backup.
+for dir in .claude .gemini; do ln -sfn "$REPO/skills/vcook/SKILL.vi.md" "$HOME/$dir/skills/vcook/SKILL.md"; done
+LANG=vi_VN.UTF-8 install
+for dir in .claude .gemini; do
+  [[ "$(readlink "$HOME/$dir/skills/vcook/SKILL.md")" == "$REPO/skills/vcook/SKILL.md" && -f "$HOME/$dir/skills/vcook/SKILL.md" ]] || fail "old Vietnamese link not repointed in $dir"
+  [[ -z "$(find "$HOME/$dir/skills/vcook" -name '*.bak.*')" ]] || fail "old Vietnamese link backed up instead of replaced"
+done
 
 # Hooks: merged into each documented hook config, once, with the shell tool's own matcher name.
 if command -v jq >/dev/null; then
   export HOME="$TMP/h4"; mkdir -p "$HOME/.codex" "$HOME/.factory" "$HOME/.commandcode" "$HOME/.config/opencode"
   echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]}]}}' >"$HOME/.codex/hooks.json"
   echo '{not json' >"$HOME/.factory/hooks.json"
+  mkdir -p "$HOME/.claude"; # settings.json as an older install left it: the retired script-hint hook, alone and beside the user's own.
+  echo '{"model":"mine","hooks":{"PreToolUse":[{"matcher":"Write|Edit","hooks":[{"type":"command","command":"/x/scripts/guards/script-hint"}]},{"matcher":"Write","hooks":[{"type":"command","command":"/x/scripts/guards/script-hint"},{"type":"command","command":"echo mine"}]}]}}' >"$HOME/.claude/settings.json"
+  original="$(jq -cS . "$HOME/.claude/settings.json")"
   echo '{"plugins":["context-mode"]}' >"$HOME/.config/opencode/opencode.json"
   install
   jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 3 and any(contains("echo mine")) and any(contains("jobq-guard")) and any(contains("related-guard"))' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks not merged beside the user's own"
   jq -e '.hooks.PreToolUse[0].matcher == "shell" and (.hooks.Stop | length == 1)' "$HOME/.commandcode/settings.json" >/dev/null || fail "commandcode hooks wrong"
   jq -e '.hooks.Stop | length == 2' "$HOME/.claude/settings.json" >/dev/null || fail "claude should get jobq and vsweep Stop hooks"
+  [[ "$(cat "$HOME"/.claude/settings.json.bak.* | jq -cS .)" == "$original" ]] || fail "the backup does not hold your original settings"
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("guards/script-hint")) | not' "$HOME/.claude/settings.json" >/dev/null || fail "stale script-hint hook not removed"
+  jq -e '.model == "mine" and ([.hooks.PreToolUse[] | select(.matcher == "Write")] | length == 1 and .[0].hooks == [{type: "command", command: "echo mine"}]) and ([.hooks.PreToolUse[] | select(.matcher == "Write|Edit")] | length == 0)' "$HOME/.claude/settings.json" >/dev/null || fail "removing the stale hook touched the user's own"
+  jq -e '.hooks.UserPromptSubmit | length == 1' "$HOME/.claude/settings.json" >/dev/null || fail "claude should get the solution hint hook"
   jq -e '.plugins | length == 2 and .[0] == "context-mode" and (.[1] | endswith("job-queue/opencode-plugin"))' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "opencode plugin not added beside the user's"
   [[ "$(cat "$HOME/.factory/hooks.json")" == '{not json' ]] || fail "invalid hook file was touched"
   rm "$HOME/.factory/hooks.json"
@@ -84,4 +96,8 @@ if command -v jq >/dev/null; then
   jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 3' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks duplicated"
   jq -e '.plugins | length == 2' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "opencode plugin duplicated"
 fi
+# A CLAUDE.md link whose target is not there yet (dotfiles not checked out) must not stop the install.
+export HOME="$TMP/h5"; mkdir -p "$HOME/.claude"; ln -s "$TMP/absent/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+install
+[[ -L "$HOME/.claude/CLAUDE.md" && ! -e "$TMP/absent" ]] && grep -q 'broken link' "$TMP/log" && grep -q '] Done for' "$TMP/log" || fail "broken CLAUDE.md link mishandled"
 echo "PASS test-install"

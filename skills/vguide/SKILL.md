@@ -53,6 +53,8 @@ Test every paragraph with the cold reader in mind: "why am I doing this, why do 
 
 ## Step 3 - Pictures
 
+Before writing a capture script read `../_vskills-shared/script-performance.md`: one browser, one login per role, every picture of that role in one run, and an argument to recapture only chosen steps.
+
 Every step has a picture. A reader with no prior knowledge needs to see the screen, and a step without a picture is the most common complaint.
 
 1. Use the local copy with test data; a demo or staging copy only after the user agrees. Ask the user to start an app that is not running; never start or rebuild it without permission. Take test credentials from the project's own seed or example files; never write a password into the guide, the chat, a note or a commit. When the test data does not match the customer's real setting (industry, team names, company name), adapt it reversibly (record original values, ship a revert) so the pictures match the customer's world.

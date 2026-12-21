@@ -24,6 +24,19 @@ jobs:
       - run: ./tools/lint-rules/tests/run.sh
       - run: ./tools/job-queue/check-jobq
       - run: ./tools/guards/check-related-guard
+      - run: ./tools/guards/check-solution-hint
       - run: node --test skills/vreview/scripts/gather-context.test.js
       - run: node --test skills/vretro/scripts/collect.test.js
       - run: node skills/vdesign/scripts/ui-check.selftest.js
+      - run: python3 skills/vdesign/scripts/measure-image.selftest.py
+      - run: node skills/vguide/scripts/check-guide-test
+      - run: ./skills/vsweep/check-stop-guard
+
+  # the installer and eval runner also have to work with macOS's bash 3.2 and BSD tools
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: PATH="/bin:$PATH" /bin/bash ./dev/test-install.sh
+      - run: PATH="/bin:$PATH" /bin/bash ./dev/test-run-evals.sh

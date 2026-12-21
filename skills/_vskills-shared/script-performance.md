@@ -25,10 +25,28 @@ Every choice below follows from these. A one-off over a handful of items needs o
 2. **Wait for the condition, not the clock.** Wait on the event, state or file that means "ready". Where only polling works, use a short interval with an upper bound.
 3. **Do only what a result reads.** Set the state under test directly instead of replaying the steps that lead to it, and skip any rendering, writing, copying or fetching that no check reads. Replay the steps only when the path itself is under test.
 4. **Cross a boundary once per batch.** One call that returns many facts beats one call per fact (process, network, database, page).
-5. **Run independent items concurrently,** through the project's job queue or the tool's own concurrency flag, with a fixed low cap.
+5. **Run independent items concurrently** (see the table below), capped at `$JOBQ_WORKERS` when set, otherwise what the machine can hold. A `jobq run` inside an already queued script runs inline and adds no parallelism.
 6. **Rerun the part, not the whole.** An argument selects one case or group, and a failure prints the command that reruns just it.
 7. **Report its own time** in the result line: the total, plus the slowest step when there are several.
 8. **Print little:** every printed line is read back as tokens. One line on pass; on failure, what and where, capped at the first few.
+9. **Cheapest and likeliest to fail first.** Stop before the slow steps once the verdict is settled.
+10. **Every external wait has a timeout,** and a timeout is a failure that names what hung.
+
+## Which kind of concurrency
+
+Match the technique to the named cost. In a queued check script, `lint-script` rejects `&` and `xargs -P`: use the tool's own flag, or put the concurrency in a logic helper.
+
+| Where the time goes | Use |
+|---|---|
+| Waiting on network, disk or child processes | async I/O with a bounded pool; start independent waits together, never `await` one by one in a loop |
+| CPU work in your own code | worker threads (Node, Bun) or a process pool (Python, where threads do not speed up pure Python code) |
+| One external tool over many files | pass all files in one call, then its own `--jobs`, `--workers` or `--shard` flag |
+| A process spawned per item (shell loops) | one `awk`, `grep` or `jq` pass over everything |
+| Producer and consumer, both slow | a pipe or stream, so the second starts before the first ends |
+| The same expensive result across runs | a cache keyed by a hash of the inputs and the tool version |
+| Start-up dominates a frequent call (hooks) | exit before loading anything when the call does not apply |
+
+Concurrent items must not share a file, port or working folder. Collect results by item and print them in input order, and fail when any one fails.
 
 ## Right before fast
 

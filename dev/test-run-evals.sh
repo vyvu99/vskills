@@ -21,6 +21,15 @@ case "$FAKE_MODE" in
   quiet) result "done" ;;
   report) skill vreview; result "$FAKE_TEXT" ;;
   dirty) touch "$FAKE_REPO/leak"; result "done" ;;
+  killed) # one call takes down its whole case: climb to the child of the runner
+    if mkdir "$FAKE_LOG.killed" 2>/dev/null; then
+      up() { ps -o ppid= -p "$1" | tr -d ' '; }
+      p=$PPID; while ps -o args= -p "$(up "$(up "$p")")" | grep -q 'dev/run-evals\.sh'; do p=$(up "$p"); done
+      kill -9 "$p"
+    fi
+    result "done" ;;
+  count) mkdir "$FAKE_LOG.run.$$"; ls -d "$FAKE_LOG".run.* | grep -c . >>"$FAKE_LOG.max"; sleep 1; rmdir "$FAKE_LOG.run.$$"; result "done" ;;
+  hang) echo $$ >>"$FAKE_LOG.pids"; exec sleep 30 ;;
 esac
 FAKE
 chmod +x "$T/bin/claude"
@@ -34,9 +43,18 @@ done
 ev quiet vrollback || fail "a working call with no skill must pass"
 grep -q "^$HOME\$" "$T/log.home" && fail "claude ran with the caller's HOME"
 [ ! -e "$T/log.link" ] || fail "skills must be copied, not linked"
-ev dirty vrollback; [ $? -eq 1 ] || fail "a change to the repo must fail the case"
+ev dirty vrollback; [ $? -eq 1 ] && grep -q 'EVAL_JOBS=1' "$T/out" || fail "a change to the repo must fail the case and say how to find the cause"
 [ -e "$R/leak" ] || fail "the runner must not revert anything"
 rm "$R/leak"
+ev killed vrollback; [ $? -eq 1 ] && grep -q 'ended without a result' "$T/out" && grep -q 'TOTAL: 3 passed, 1 failed' "$T/out" || fail "a killed case must count as a failure"
+for n in 1 2; do
+  : >"$T/log.max"; EVAL_JOBS=$n ev count vrollback || fail "EVAL_JOBS=$n run"
+  [ "$(sort -n "$T/log.max" | tail -n 1)" -eq "$n" ] || fail "EVAL_JOBS=$n must run $n cases at once"
+done
+FAKE_MODE=hang bash "$R/dev/run-evals.sh" vrollback >"$T/out" 2>&1 & runner=$!
+for _ in $(seq 100); do [ "$(grep -c . "$T/log.pids" 2>/dev/null)" = 3 ] && break; sleep 0.1; done
+kill "$runner"; wait "$runner"; sleep 0.5
+for p in $(cat "$T/log.pids"); do kill -0 "$p" 2>/dev/null && { kill $(cat "$T/log.pids") 2>/dev/null; fail "stopping the runner left claude running"; }; done
 
 # `ev report vreview` also runs the vreview trigger cases, so assert on the behavior line only
 FAKE_TEXT='orgId is mentioned here, nothing else' ev report vreview; grep -q '\[FAIL\] behavior/vreview.*matched 0/3' "$T/out" || fail "one loose word must not pass vreview"

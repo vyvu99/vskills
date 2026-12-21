@@ -1,5 +1,5 @@
 #!/bin/bash
-# CANDIDATE: if (!x) return/throw — verify x có được dùng sau guard, nếu không → xóa guard
+# CANDIDATE: if (!x) return/throw — check that x is used after the guard, if not → remove the guard
 RULE_ID="ts-dead-guard-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue

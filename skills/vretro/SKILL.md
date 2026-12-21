@@ -3,7 +3,7 @@ name: vretro
 description: "Reviews everything done in a time window (chat sessions plus saved project memory) with a script, finds where anything in vskills failed or needed correcting (skills, the CLAUDE.md starter, scripts, lint rules, hooks, evals, installer), and writes a detailed improvement proposal report. Proposes only; never edits the toolkit."
 argument-hint: "--from <7d|YYYY-MM-DD> [--to <date>] [--project <name>]"
 user-invocable: true
-when_to_use: "Use to look back over a period and improve the toolkit from real use: 'retro the last week', 'what keeps going wrong with my skills', 'rà lại 7 ngày qua để cải thiện bộ skills, hook, lint', or /vretro --from 7d. Not for reviewing code (vreview) or summarizing one session (handoff)."
+when_to_use: "Use to look back over a period and improve the toolkit from real use: 'retro the last week', 'what keeps going wrong with my skills', 'review the last 7 days to improve the skills, hooks and lint rules', or /vretro --from 7d. Not for reviewing code (vreview) or summarizing one session (handoff)."
 metadata:
   author: vyvu
   version: "1.1.0"
@@ -30,7 +30,7 @@ $ARGUMENTS
 
 ## Steps
 
-1. **Window.** Needs `--from` (`7d`, `36h`, or a date), always counted back from now; `--to` defaults to now. If `--from` is missing, ask once. `--project` narrows to one project folder name; without it every project is scanned, so say which you used.
+1. **Window.** Needs `--from` (`7d`, `36h`, or a date), always counted back from now; `--to` defaults to now, and a bare date there includes that whole day. If `--from` is missing, ask once. `--project` narrows to one project folder name; without it every project is scanned, so say which you used.
 2. **Collect.** Run `node <this skill's folder>/scripts/collect.js --from … [--to …] [--project …] --out plans/reports/retro-<from>-<to>`. It writes `retro-dossier.json` (every event) and `retro-raw.md` (coverage, skill usage, blocks by area, the list that must be handled). Read the coverage block first: unreadable lines, a missing memory file or no `sqlite3` go into the report as limits, never silently. It reads Claude Code chats including subagent files, older typed prompts from `~/.claude/history.jsonl`, and Copilot CLI chats; Codex, Gemini CLI, OpenCode, Kiro and Command Code show as "no data" or "data but no reader yet", and the report must repeat that so nobody assumes they were reviewed. To add a tool, write one reader like `readCopilot`.
 3. **Read the evidence.** For each area in `retro-raw.md`, open the surrounding events in the dossier by id and read what happened before and after, not only the flagged line. Areas: skills (a correction right after a skill ran), CLAUDE.md and memory rules (the same instruction repeated across sessions, a rule ignored; only rules every project needs belong in `claude-md/CLAUDE.md`, personal ones stay in the user's own file), hooks (a block that was a false alarm, or one that fired too late), lint rules (flags on code that was fine, or a miss the user caught), scripts such as `jobq` and `check-*` (timeouts, retries, manual re-runs), evals, installer, README, and vretro itself (noise it flagged, events it missed or miscounted).
 4. **Separate causes.** For each cluster decide: the toolkit is wrong (fix it), the toolkit is right and the user's request changed (no change), or unclear (needs your decision). Check the live file before claiming it is wrong; it may already be fixed.
@@ -41,4 +41,4 @@ $ARGUMENTS
 ## Limits
 
 - Chat files hold only what the CLI recorded; work done outside Claude Code is invisible. Say so when the window looks thin.
-- A correction pattern in the script is a hint (`sai rồi`, `don't`, `again`), not a verdict; read the context before counting it.
+- A correction pattern in the script is a hint (`that's wrong`, `don't`, `again`), not a verdict; read the context before counting it.

@@ -3,7 +3,7 @@
 ## RULE: fe-dialog-finally-close
 ## PROBLEM: setOpen(false) inside finally block — dialog closes even on error, user loses entered input
 ## FIX: move setOpen(false) to onSuccess callback only
-## HARVESTED FROM: .code-review/ — W9: setOpen(false) trong finally đóng dialog khi lỗi
+## HARVESTED FROM: .code-review/ — W9: setOpen(false) in finally closes the dialog on error
 
 ## SCOPE: *.ts, *.tsx (dialogs, modals with mutation handlers)
 

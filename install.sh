@@ -1,35 +1,24 @@
 #!/bin/bash
 # Installs vskills for every AI coding CLI found on this machine. Run it again after a pull to update.
-# Usage: ./install.sh [--dry-run] [--lang=en|vi]
+# Usage: ./install.sh [--dry-run]
 # A CLI counts as found when its command is on PATH (editors and extensions without a command: when their config folder exists). Claude Code always counts. For each one it:
 #   - symlinks the skills into the CLI's skills folder (many CLIs share ~/.agents/skills);
 #   - links this repo's tools/ into ~/.claude/scripts and the job-queue commands into ~/.local/bin;
 #   - adds the job-queue hooks where the CLI's hook format is documented (needs jq);
 #   - links the CLI's instruction file to your ~/.claude/CLAUDE.md, only when it has none (the repo starter fills in a missing one).
 # A file of yours that is in the way is moved aside to <name>.bak.<timestamp>, never deleted.
-# --lang picks the skill language: en or vi (SKILL.vi.md). Without it, a vi locale gives Vietnamese, anything else English.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=false
-LANG_CHOICE=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
-    --lang=*) LANG_CHOICE="${arg#--lang=}" ;;
     -h|--help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "[install] unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done
-if [[ -z "$LANG_CHOICE" ]]; then
-  LANG_CHOICE=en
-  case "${LC_ALL:-${LANG:-}}" in vi*) LANG_CHOICE=vi ;; esac
-fi
-case "$LANG_CHOICE" in
-  en|vi) ;;
-  *) echo "[install] unsupported --lang=$LANG_CHOICE (use en or vi)" >&2; exit 2 ;;
-esac
 
 # target_info <name> — sets SK (skills folder) and MD (instruction file, empty if none)
 target_info() {
@@ -105,38 +94,38 @@ link() {
     run mv "$dst" "$dst.bak.$(date +%Y%m%d%H%M%S)"
     log "backed up existing $dst"
   fi
-  run mkdir -p "$(dirname "$dst")"
+  [[ -d "${dst%/*}" ]] || run mkdir -p "${dst%/*}"
   run ln -s "$src" "$dst"
   log "linked: $dst → $src"
 }
 
 # ── Skills (always installed) ───────────────────────────────────────────────
-# SKILL.md itself is symlinked per-file (not the whole dir) so the locale can pick
-# SKILL.md (English, default) or SKILL.<lang>.md (e.g. SKILL.vi.md) as the source
-# while the destination filename stays exactly "SKILL.md", as Claude Code requires.
+# The skill folder is a real folder holding per-entry links, so files you add beside them survive updates.
 SKILLS_SRC="$REPO_DIR/skills"
 install_skills() {
   local SKILLS_DST="$1"
 
   if [[ -d "$SKILLS_SRC" ]]; then
     for skill_dir in "$SKILLS_SRC"/*/; do
-      skill_name="$(basename "$skill_dir")"
+      skill_name="${skill_dir%/}"; skill_name="${skill_name##*/}"
       # shared reference dirs (e.g. _shared/) are not skills — linked whole, below
       [[ "$skill_name" == _* ]] && continue
-      src_file="${skill_dir}SKILL.md"
-      if [[ "$LANG_CHOICE" != "en" && -f "${skill_dir}SKILL.$LANG_CHOICE.md" ]]; then
-        src_file="${skill_dir}SKILL.$LANG_CHOICE.md"
-      fi
       dst_dir="$SKILLS_DST/$skill_name"
       # a dir-level symlink: ours from an older install.sh is dropped, yours is moved aside
       if [[ -L "$dst_dir" ]]; then
-        if into_repo "$dst_dir"; then run rm "$dst_dir"; else run mv "$dst_dir" "$dst_dir.bak.$(date +%Y%m%d%H%M%S)"; log "backed up existing $dst_dir"; fi
+        if into_repo "$dst_dir"; then run rm "$dst_dir"
+        else
+          # outside the skills folder, or the CLI loads the backup as a second skill; a sibling keeps relative links valid
+          run mkdir -p "$SKILLS_DST.bak"
+          run mv "$dst_dir" "$SKILLS_DST.bak/$skill_name.$(date +%Y%m%d%H%M%S)"
+          log "backed up existing $dst_dir to $SKILLS_DST.bak/"
+        fi
       fi
-      link "$src_file" "$dst_dir/SKILL.md"
+      link "${skill_dir}SKILL.md" "$dst_dir/SKILL.md"
       # Everything else a skill ships (references/, scripts/, helper executables such as
-      # stop-guard.sh) is linked as is; only SKILL*.md is subject to the language.
+      # stop-guard.sh) is linked as is; SKILL.md is linked above.
       for entry in "${skill_dir}"*; do
-        case "${entry##*/}" in SKILL.md|SKILL.*.md|__pycache__) continue ;; esac
+        case "${entry##*/}" in SKILL.md|__pycache__) continue ;; esac
         [[ -e "$entry" ]] && link "$entry" "$dst_dir/${entry##*/}"
       done
       # links to files the skill no longer ships
@@ -154,7 +143,7 @@ install_skills() {
   if [[ -d "$SKILLS_DST" ]]; then
     for dst_skill_dir in "$SKILLS_DST"/*/; do
       dst_skill_dir="${dst_skill_dir%/}"
-      skill_name="$(basename "$dst_skill_dir")"
+      skill_name="${dst_skill_dir##*/}"
       [[ "$skill_name" == _* || "$skill_name" == *.bak.* ]] && continue
       if [[ -L "$dst_skill_dir" ]]; then
         target="$(readlink "$dst_skill_dir")"
@@ -190,7 +179,7 @@ for t in "${TARGETS[@]}"; do target_info "$t"; install_skills "$SK"; done
 print_health_check() {
   local SKILLS_DST="$1" skill_dir skill_name md total_lines close_line body_lines desc problems=0 count=0
   for skill_dir in "$SKILLS_SRC"/*/; do
-    skill_name="$(basename "$skill_dir")"
+    skill_name="${skill_dir%/}"; skill_name="${skill_name##*/}"
     [[ "$skill_name" == _* ]] && continue
     count=$((count + 1))
     md="$SKILLS_DST/$skill_name/SKILL.md"
@@ -222,7 +211,9 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) log "add ~/.local/bin to your PA
 # ── Instruction files: ~/.claude/CLAUDE.md is the one source ─────────────────
 # Other CLIs link to it so every one follows the same rules and an edit reaches all. A file a CLI already has is kept.
 RULES_SRC="$HOME/.claude/CLAUDE.md"
-if [[ ! -e "$RULES_SRC" ]]; then
+if [[ -L "$RULES_SRC" && ! -e "$RULES_SRC" ]]; then
+  log "$RULES_SRC is a broken link, left as it is: no starter rules written"
+elif [[ ! -e "$RULES_SRC" ]]; then
   run mkdir -p "$HOME/.claude"
   run cp "$REPO_DIR/claude-md/CLAUDE.md" "$RULES_SRC"
   if $DRY_RUN; then echo "[dry-run] append claude-md/jobq-rules.md to $RULES_SRC"
@@ -253,17 +244,21 @@ hook_info() {
     *)           HK_FILE="" ;;
   esac
 }
-# write_json <file> <current> <new> <what> — writes new over file (backing it up) unless nothing changed.
+# write_json <file> <current> <new> <what> [remove] — writes new over file unless nothing changed.
+# Backed up once per run: the names only go down to the second, so a second copy would replace the original.
+BACKED_UP="|"
 write_json() {
-  local file="$1" current="$2" new="$3" what="$4"
+  local file="$1" current="$2" new="$3" what="$4" verb="${5:-add}"
   if [[ "$(printf '%s' "$current" | jq -cS .)" == "$(printf '%s' "$new" | jq -cS .)" ]]; then
     log "hooks: $what already in $file"; return
   fi
-  if $DRY_RUN; then echo "[dry-run] add $what to $file"; return; fi
+  if $DRY_RUN; then echo "[dry-run] $verb $what in $file"; return; fi
   mkdir -p "$(dirname "$file")"
-  [[ -f "$file" ]] && cp -p "$file" "$file.bak.$(date +%Y%m%d%H%M%S)"
+  if [[ -f "$file" && "$BACKED_UP" != *"|$file|"* ]]; then
+    cp -p "$file" "$file.bak.$(date +%Y%m%d%H%M%S)"; BACKED_UP="$BACKED_UP$file|"
+  fi
   printf '%s\n' "$new" > "$file"
-  log "hooks: added $what to $file"
+  if [[ "$verb" == remove ]]; then log "hooks: removed $what from $file"; else log "hooks: added $what to $file"; fi
 }
 # add_hook <event> <matcher> <command> <script name> — adds the entry unless a hook running that script is already there.
 add_hook() {
@@ -275,6 +270,17 @@ add_hook() {
       else setpath($p; $h + {($ev): (($h[$ev] // []) + [{hooks: [{type: "command", command: $c}]} + (if $m == "" then {} else {matcher: $m} end)])})
       end')" || { log "hooks: $HK_FILE is not valid JSON, left alone"; return; }
   write_json "$HK_FILE" "$current" "$new" "$ev hook $key"
+}
+# drop_hook <event> <command suffix> — removes a hook an older install added for a script this repo no longer ships.
+drop_hook() {
+  local ev="$1" key="$2" current new
+  current="$(cat "$HK_FILE" 2>/dev/null || true)"; [[ -n "$current" ]] || return 0
+  new="$(printf '%s' "$current" | jq --argjson p "$HK_PATH" --arg ev "$ev" --arg k "$key" '
+    def ours: (.command // "") | endswith($k);
+    if any((getpath($p + [$ev]) // [])[]?.hooks[]?; ours)
+    then setpath($p + [$ev]; [getpath($p + [$ev])[] | if any(.hooks[]?; ours) then (.hooks |= map(select(ours | not))) | select(.hooks | length > 0) else . end])
+    else . end' 2>/dev/null)" || return 0
+  [[ "$(printf '%s' "$current" | jq -cS .)" == "$(printf '%s' "$new" | jq -cS .)" ]] || write_json "$HK_FILE" "$current" "$new" "$ev hook $key" remove
 }
 # OpenCode takes hooks as a JavaScript plugin, listed in its config.
 add_opencode_plugin() {
@@ -295,6 +301,9 @@ else
     add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-guard")" jobq-guard
     add_hook PreToolUse "$HK_BASH" "$(printf '%q' "$SCRIPTS_DST/guards/related-guard")" related-guard
     add_hook Stop "" "$(printf '%q' "$SCRIPTS_DST/job-queue/jobq-stop-guard")" jobq-stop-guard
+    # Only Claude Code is known to add a prompt hook's output to the context.
+    [[ "$t" == claude ]] && add_hook UserPromptSubmit "" "$(printf '%q' "$SCRIPTS_DST/guards/solution-hint")" solution-hint
+    [[ "$t" == claude ]] && drop_hook PreToolUse guards/script-hint
     # The sweep guard is armed with a Claude session id, so no other CLI can arm it.
     [[ "$t" == claude ]] && add_hook Stop "" "bash $(printf '%q' "$HOME/.claude/skills/vsweep/stop-guard.sh")" vsweep/stop-guard.sh
   done
@@ -304,4 +313,4 @@ if ! $DRY_RUN; then
   for t in "${TARGETS[@]}"; do target_info "$t"; print_health_check "$SK"; done
 fi
 
-log "Done for: ${TARGETS[*]}. (lang: $LANG_CHOICE)"
+log "Done for: ${TARGETS[*]}."

@@ -2,7 +2,7 @@
 # jobq: FIFO queue that limits how many heavy commands (test, build, typecheck, e2e...) run at once.
 # Needs only bash and the tools shipped with macOS/Linux; state lives in $JOBQ_DIR.
 #
-#   jobq run [-t TIMEOUT_S] [--cost cpu=N,mem=MB] -- <lệnh...>
+#   jobq run [-t TIMEOUT_S] [--cost cpu=N,mem=MB] -- <command...>
 #   jobq split N -- file...   # split a file list into N even batches, one escaped batch per line (paste into jobq run)
 #   jobq logs [N|id]   # last 50 commands with their output (N=1 is the newest)
 #   jobq watch [-n SECS]   # live terminal view: running/waiting commands + last 8, press q to quit
@@ -10,51 +10,58 @@
 set -u
 
 Q_DIR="${JOBQ_DIR:-$HOME/.cache/jobq}"
-TIMEOUT="${JOBQ_TIMEOUT:-900}"           # giết lệnh chạy quá lâu
+TIMEOUT="${JOBQ_TIMEOUT:-}"              # empty = no time limit; kill only when the caller sets -t or this variable
 HIST="$Q_DIR/history.tsv"
 
-# Không có cấu hình tay: giới hạn tự suy ra từ số nhân và RAM của máy, rồi được siết thêm bằng số đo thật (CPU, RAM, swap, áp lực RAM).
-# Các biến JOBQ_* trong khối này chỉ là điểm ghi đè cho kiểm thử, bình thường không cần dùng. CPU tính bằng "centi-core" (100 = 1 nhân).
+# No manual config: limits are derived from the machine's core count and RAM, then tightened by live measurements (CPU, RAM, swap, memory pressure).
+# The JOBQ_* variables in this block are only test overrides and are normally not needed. CPU is in "centi-cores" (100 = 1 core).
 cc() { awk -v v="$1" 'BEGIN{printf "%d", v*100}'; }
 NCPU=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 if [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
-MAX_JOBS=$(( NCPU * 3 ))                                # chỗ chạy tối đa rất rộng: giới hạn thật là số đo sống của máy, không phải con số cố định
+MAX_JOBS=$(( NCPU * 3 ))                                # very generous slot cap: the real limit is the live machine measurement, not a fixed number
 B_JOBS=${JOBQ_SLOTS:-$MAX_JOBS}
-B_CPU=$(cc "${JOBQ_BUDGET_CPU:-$(( NCPU * 3 ))}")       # đặt chỗ CPU rộng vì ước lượng thường cao hơn dùng thật; lệnh chạy ở ưu tiên nền nên nhường CPU cho ứng dụng đang dùng
-B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # ước lượng RAM thường cao hơn dùng thật nên cho đặt chỗ tới 150% tổng RAM; RAM thật được canh bằng số đo sống bên dưới
-MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-1500}                      # số trang RAM bị đẩy ra đĩa trong một lần đo (khoảng 1-2 giây) từ ngưỡng này thì máy đang giật nên ngừng nhận lệnh mới
-MAX_PRESSURE=${JOBQ_MAX_PRESSURE:-4}                    # áp lực RAM macOS: 1 bình thường, 2 cảnh báo, 4 nguy cấp; chỉ chặn ở mức nguy cấp
-CEIL_MIN=70                                             # trần CPU tự hạ tối thiểu tới mức này khi lệnh chạy chậm bất thường; êm thì tự hồi về 100
-DEF_C=$(( NCPU * 25 )); [ "$DEF_C" -lt 50 ] && DEF_C=50; [ "$DEF_C" -gt 200 ] && DEF_C=200 # điểm nặng mặc định cho lệnh chưa có lịch sử, theo cỡ máy: 1/4 số nhân (50-200 centi-nhân)
-DEF_M=$(( TOTAL_MB / 6 )); [ "$DEF_M" -lt 300 ] && DEF_M=300; [ "$DEF_M" -gt 2000 ] && DEF_M=2000 # và 1/6 RAM (300-2000MB)
-COOLDOWN=${JOBQ_COOLDOWN_SEC:-3}                        # sau khi nhận một lệnh, đợi ngần này giây cho nó dùng đủ tài nguyên rồi mới nhận lệnh tiếp
-WARM_SEC=10                                             # lệnh chạy quá ngần này giây thì tính theo số đo thật thay vì ước lượng
-SWAP_GROWTH_MB=${JOBQ_SWAP_GROWTH_MB:-256}              # swap tăng từ ngần này MB giữa hai lần đo thì phanh
-SWAP_MAX_MB=${JOBQ_SWAP_MAX_MB:-$(( TOTAL_MB / 3 ))}        # swap đang dùng từ ngần này MB (mặc định 33% RAM) thì ngừng nhận lệnh thứ 2 trở đi: máy đã phải đẩy RAM ra đĩa, nhận thêm chỉ làm giật hơn
-FREEZE_MAX=${JOBQ_FREEZE_MAX_SEC:-30}                   # một lần đóng băng tối đa ngần này giây, để đồng hồ timeout của test không chạy oan quá lâu
-FREEZE_COOL=${JOBQ_FREEZE_COOL_SEC:-20}                 # sau khi nhả, đợi ngần này giây mới được đóng băng lại
-SWAP_BRAKE_SEC=${JOBQ_SWAP_BRAKE_SEC:-30}             # thời gian phanh khi swap tăng nhanh
-BACKFILL=120                                            # lệnh nhẹ chỉ được chạy lách khi lệnh đầu hàng chờ chưa quá ngần này giây
-NODE_MB=3072                                            # trần heap cho node con
-KEEP_RUNS=${JOBQ_KEEP_RUNS:-50}                         # số lệnh gần nhất được lưu cùng output
-LOG_MAX_KB=512                                          # output mỗi lệnh chỉ giữ phần cuối ngần này KB
+B_CPU=$(cc "${JOBQ_BUDGET_CPU:-$(( NCPU * 3 ))}")       # generous CPU booking because estimates usually exceed real use; commands run at background priority so they yield CPU to foreground apps
+B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # RAM estimates usually exceed real use, so allow booking up to 150% of total RAM; real RAM is watched by the live measurements below
+MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-1500}                      # this many pages swapped out to disk in one sample (about 1-2s) or more means the machine is stuttering, so stop admitting
+MAX_PRESSURE=${JOBQ_MAX_PRESSURE:-4}                    # macOS memory pressure: 1 normal, 2 warning, 4 critical; only block at critical
+CEIL_MIN=70                                             # the CPU ceiling lowers itself to no less than this when commands run unusually slowly; recovers to 100 when calm
+DEF_C=$(( NCPU * 25 )); [ "$DEF_C" -lt 50 ] && DEF_C=50; [ "$DEF_C" -gt 200 ] && DEF_C=200 # default weight for a command with no history, by machine size: 1/4 of the cores (50-200 centi-cores)
+DEF_M=$(( TOTAL_MB / 6 )); [ "$DEF_M" -lt 300 ] && DEF_M=300; [ "$DEF_M" -gt 2000 ] && DEF_M=2000 # and 1/6 of RAM (300-2000MB)
+COOLDOWN=${JOBQ_COOLDOWN_SEC:-3}                        # after admitting a command, wait this many seconds for it to reach full resource use before admitting the next
+WARM_SEC=10                                             # a command running longer than this many seconds is counted by real measurements instead of the estimate
+SWAP_GROWTH_MB=${JOBQ_SWAP_GROWTH_MB:-256}              # brake when swap grows by this many MB or more between two samples
+SWAP_MAX_MB=${JOBQ_SWAP_MAX_MB:-$(( TOTAL_MB / 3 ))}        # once used swap reaches this many MB (default 33% of RAM), stop admitting a 2nd or later command: the machine is already pushing RAM to disk, more work only makes it stutter
+FREEZE_MAX=${JOBQ_FREEZE_MAX_SEC:-30}                   # longest single freeze in seconds, so test timeout clocks do not run unfairly long
+FREEZE_COOL=${JOBQ_FREEZE_COOL_SEC:-20}                 # after releasing, wait this many seconds before freezing again
+SWAP_BRAKE_SEC=${JOBQ_SWAP_BRAKE_SEC:-30}             # how long to brake when swap grows fast
+BACKFILL=120                                            # light commands may backfill only while the head command has waited no longer than this many seconds
+NODE_MB=3072                                            # heap cap for child node processes
+KEEP_RUNS=${JOBQ_KEEP_RUNS:-50}                         # number of recent commands kept with their output
+LOG_MAX_KB=512                                          # keep only the last this many KB of each command's output
 
 alive() { kill -0 "$1" 2>/dev/null; }
-tree_pids() { # mọi tiến trình con cháu của $1 (không gồm $1); kill theo nhóm không với tới con đã tự tách phiên như trình duyệt do test mở, nên phải lấy danh sách trước khi giết
+tree_pids() { # all descendants of $1 (excluding $1); a group kill cannot reach children that started their own session, such as browsers opened by tests, so list them before killing
   ps -axo pid=,ppid= | awk -v r="$1" '{p[$1]=$2; n[++c]=$1} END{d[r]=1; do { ch=0; for(j=1;j<=c;j++) if(!(n[j] in d) && (p[n[j]] in d)){ d[n[j]]=1; ch=1 } } while(ch); for(k in d) if(k!=r) print k}'
 }
 now() { date +%s; }
+stop_tree() { # TERM the whole tree, wait up to 5s, then KILL survivors; the list is taken before killing because once a parent dies its children can no longer be traced
+  local kids i; kids=$(tree_pids "$1"); kill -TERM -- "-$1" $kids 2>/dev/null
+  for ((i = 0; i < 20; i++)); do kill -0 -- "-$1" $kids 2>/dev/null || return 0; sleep 0.25; done
+  kill -KILL -- "-$1" $kids 2>/dev/null
+}
 
 free_mb() {
   if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; return; fi
   vm_stat | awk '/page size of/{ps=$8} /Pages (free|speculative)/{gsub(/\./,"",$3); n+=$3} /Pages inactive/{gsub(/\./,"",$3); n+=$3/2} END{print int(n*ps/1048576)}'
 }
 
-reap() { # xoá slot/ticket của tiến trình đã chết
+reap() { # remove slots/tickets of dead processes
   local f p
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue
-    p=$(readlink "$f"); alive "$p" || rm -f "$f" "$f.w"
+    p=$(readlink "$f"); alive "$p" && continue
+    # delete under the admit lock and re-read: another cleanup may have removed it and a new command taken this very slot
+    lock; p=$(readlink "$f"); [ -z "$p" ] || alive "$p" || rm -f "$f" "$f.w"; unlock
   done
   for f in "$Q_DIR"/queue/*; do
     [ -e "$f" ] || continue
@@ -68,7 +75,8 @@ reap() { # xoá slot/ticket của tiến trình đã chết
   for f in "$Q_DIR"/runs/*.meta; do
     [ -e "$f" ] || continue
     IFS=$'\t' read -r id st en rc secs cwd cmd < "$f"
-    if [ "$en" = "-" ] && ! alive "${id##*-}"; then meta_write "$id" "$st" "$(now)" 137 "$(( $(now) - st ))" "$cwd" "$cmd"; seal_log "$id"; fi
+    # re-read after seeing the pid is dead: the command may have just written its real result and exited
+    if [ "$en" = "-" ] && ! alive "${id##*-}" && IFS=$'\t' read -r id st en rc secs cwd cmd < "$f" && [ "$en" = "-" ]; then meta_write "$id" "$st" "$(now)" 137 "$(( $(now) - st ))" "$cwd" "$cmd"; seal_log "$id"; fi
   done
   for f in "$Q_DIR"/runs/*.fifo; do
     [ -e "$f" ] || continue
@@ -79,7 +87,7 @@ reap() { # xoá slot/ticket của tiến trình đã chết
 
 held_slots() { find "$Q_DIR/slots" -type l 2>/dev/null | wc -l | tr -d ' '; }
 
-held() { # in "số_lệnh centi-cpu mem_mb": lệnh đã chạy đủ lâu tính theo số đo thật (sampler), lệnh mới chạy tính theo ước lượng để thận trọng
+held() { # prints "commands centi-cpu mem_mb": long-running commands are counted by real measurement (sampler), new ones by estimate to stay cautious
   local f p n=0 c=0 m=0 wc wm ws am ac
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue
@@ -94,7 +102,7 @@ held() { # in "số_lệnh centi-cpu mem_mb": lệnh đã chạy đủ lâu tín
   echo "$n $c $m"
 }
 
-ramp() { # in "centi-cpu mem_mb" còn sẽ tăng thêm của các lệnh mới nhận: lệnh vừa chạy chưa dùng hết tài nguyên nên số đo máy còn thấp; phần này giảm tuyến tính về 0 trong WARM_SEC giây đầu
+ramp() { # prints "centi-cpu mem_mb" that recently admitted commands will still add: a fresh command has not used all its resources yet so readings are still low; this shrinks linearly to 0 over the first WARM_SEC seconds
   local f wc wm ws age rc=0 rm=0
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue; wc=$DEF_C; wm=$DEF_M; ws=$(now); read -r wc wm ws 2>/dev/null < "$f.w" || true
@@ -102,7 +110,7 @@ ramp() { # in "centi-cpu mem_mb" còn sẽ tăng thêm của các lệnh mới n
   done
   echo "$rc $rm"
 }
-# Điểm nặng = số đo lớn nhất trong 5 lần chạy gần nhất của cùng lệnh; chưa có lịch sử thì dùng mặc định cao (2 nhân, 2000MB).
+# Weight = the largest measurement over the last 5 runs of the same command; with no history use the machine-size default (DEF_C, DEF_M).
 estimate() { # $1 key
   [ -f "$HIST" ] || { echo "$DEF_C $DEF_M"; return; }
   awk -F'\t' -v k="$1" -v dc="$DEF_C" -v dm="$DEF_M" '$1==k{c[++n]=$2;m[n]=$3} END{
@@ -111,28 +119,28 @@ estimate() { # $1 key
     printf "%d %d\n", (C<25?25:C), (M<100?100:M)}' "$HIST"
 }
 
-oversize() { # $1 key: in "giây_trung_bình RAM_lớn_nhất số_lần" của tối đa 3 lần chạy gần nhất của đúng lệnh này
+oversize() { # $1 key: prints "avg_seconds max_RAM runs" for up to the last 3 runs of this exact command
   [ -f "$HIST" ] || { echo "0 0 0"; return; }
   awk -F'\t' -v k="$1" '$1==k{t[++n]=$4;m[n]=$3} END{for(i=(n>3?n-2:1);i<=n;i++){s+=t[i]; if(m[i]>M)M=m[i]; c++} printf "%d %d %d\n", c?s/c:0, M, n}' "$HIST"
 }
 
-newest_running() { # id của lệnh đang chạy mới nhận nhất
+newest_running() { # id of the most recently admitted running command
   local f id en
   for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
     IFS=$'\t' read -r id _ en _ < "$f"; [ "$en" = "-" ] && { echo "$id"; return; }
   done
 }
-freeze_step() { # $1 pgid; biến fz/fz_t/cool do sample() giữ. RAM ở mức nguy cấp mà có từ 2 lệnh trở lên thì đóng băng riêng lệnh mới nhất để các lệnh cũ xong trước, nhả khi hết nguy cấp hoặc sau FREEZE_MAX giây
+freeze_step() { # $1 pgid; fz/fz_t/cool are held by sample(). With RAM critical and 2 or more commands running, freeze only the newest so older ones finish first; release when no longer critical or after FREEZE_MAX seconds
   local t; t=$(now)
   if [ "$fz" = 1 ]; then
     if [ "$(pressure)" -lt "$MAX_PRESSURE" ] || [ $(( t - fz_t )) -ge "$FREEZE_MAX" ]; then
       kill -CONT -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=0; cool=$(( t + FREEZE_COOL )); rm -f "$Q_DIR/frozen.$$"
     fi
   elif [ "$t" -ge "$cool" ] && [ "$(pressure)" -ge "$MAX_PRESSURE" ] && [ "$(held_slots)" -ge 2 ] && [ "$(newest_running)" = "$runid" ]; then
-    kill -STOP -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=1; fz_t=$t; : > "$Q_DIR/frozen.$$" # để status/watch hiện lệnh đang bị tạm dừng
+    kill -STOP -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=1; fz_t=$t; : > "$Q_DIR/frozen.$$" # so status/watch show the command as paused
   fi
 }
-sample() { # $1 pgid $2 tệp ra: mỗi 2s ghi "mem_mb centi_cpu" của cả nhóm tiến trình
+sample() { # $1 pgid $2 output file: every 2s writes "mem_mb centi_cpu" for the whole process group
   local fz=0 fz_t=0 cool=0
   while kill -0 "$1" 2>/dev/null; do
     ps -axo pgid=,rss=,pcpu= | awk -v g="$1" '$1==g{r+=$2;c+=$3} END{printf "%d %d\n", r/1024, c}' >> "$2"
@@ -141,13 +149,13 @@ sample() { # $1 pgid $2 tệp ra: mỗi 2s ghi "mem_mb centi_cpu" của cả nh�
   done
 }
 
-pressure() { # JOBQ_FAKE_PRESSURE_FILE dùng cho kiểm thử
+pressure() { # JOBQ_FAKE_PRESSURE_FILE is used by tests
   if [ -n "${JOBQ_FAKE_PRESSURE_FILE:-}" ]; then cat "$JOBQ_FAKE_PRESSURE_FILE" 2>/dev/null || echo 1; return 0; fi
-  sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1 # Linux không có: coi như bình thường
+  sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1 # Linux has no such value: treat as normal
 }
 
 pageouts() { vm_stat 2>/dev/null | awk '/^Pageouts/{gsub(/\./,"",$2); print $2+0}'; }
-cpu_percent() { # % CPU (user+sys) đo trong 1 giây: Linux đọc /proc/stat (JOBQ_PROC_STAT dùng cho kiểm thử), macOS dùng top
+cpu_percent() { # CPU % (user+sys) over 1 second: Linux reads /proc/stat (JOBQ_PROC_STAT is used by tests), macOS uses top
   local stat=${JOBQ_PROC_STAT:-/proc/stat} b1 t1 b2 t2
   if [ -r "$stat" ]; then
     read -r b1 t1 <<< "$(awk '/^cpu /{b=$2+$3+$4+$7+$8+$9; print b, b+$5+$6}' "$stat")"; sleep 1
@@ -156,12 +164,12 @@ cpu_percent() { # % CPU (user+sys) đo trong 1 giây: Linux đọc /proc/stat (J
   fi
   top -l 2 -n 0 -s 1 2>/dev/null | awk '/CPU usage/{u=$3+0; s=$5+0} END{printf "%d", u+s}'
 }
-sample_machine() { # đo thật: % CPU (user+sys, lấy mẫu 1s), số trang bị đẩy ra đĩa trong lúc đo, giây không đụng bàn phím/chuột
+sample_machine() { # real measurement: CPU % (user+sys, 1s sample), pages swapped out during the sample, seconds since last keyboard/mouse input
   local p1 p2 c idle; p1=$(pageouts); c=$(cpu_percent); p2=$(pageouts)
   idle=$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/{print int($NF/1000000000); exit}')
   echo "${c:-0} $(( ${p2:-0} - ${p1:-0} )) ${idle:-0}"
 }
-measure_machine() { # in "cpu_% pageouts giây_không_đụng_máy" từ số đo mới nhất; chỉ một tiến trình đo mỗi 3 giây, các lệnh đang chờ đọc kết quả đó nên hàng chờ dài không gọi top liên tục; JOBQ_FAKE_MACHINE dùng cho kiểm thử
+measure_machine() { # prints "cpu_% pageouts idle_seconds" from the latest sample; only one process samples every 3 seconds and waiting commands read that result, so a long queue does not call top constantly; JOBQ_FAKE_MACHINE is used by tests
   [ -n "${JOBQ_FAKE_MACHINE:-}" ] && { echo "$JOBQ_FAKE_MACHINE"; return; }
   local f="$Q_DIR/machine" ts=0 cpu=0 po=0 idle=0 t; t=$(now)
   read -r ts cpu po idle 2>/dev/null < "$f" || true
@@ -169,12 +177,12 @@ measure_machine() { # in "cpu_% pageouts giây_không_đụng_máy" từ số đ
     if mkdir "$Q_DIR/machine.lock" 2>/dev/null; then
       read -r cpu po idle <<< "$(sample_machine)"; echo "$(now) ${cpu:-0} ${po:-0} ${idle:-0}" > "$f.tmp" && mv "$f.tmp" "$f"; rmdir "$Q_DIR/machine.lock" 2>/dev/null
     elif [ -n "$(find "$Q_DIR/machine.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-      rm -rf "$Q_DIR/machine.lock" # khoá mồ côi do tiến trình đo bị giết giữa chừng: quá một phút mà chưa ai trả
+      rm -rf "$Q_DIR/machine.lock" # orphaned lock left by a sampler killed midway: more than a minute old and never released
     fi
   fi
   echo "${cpu:-0} ${po:-0} ${idle:-0}"
 }
-power_factor() { # % trần CPU còn dùng được theo tình trạng phần cứng, tự phát hiện (macOS), kiểm tra mỗi 30 giây: máy nóng bị hạ xung thì trần giảm theo đúng tỉ lệ tốc độ còn lại, chạy bằng pin thì còn 85% để máy khỏi nóng và hao pin; nơi không có pmset (Linux, máy bàn) là 100
+power_factor() { # % of the CPU ceiling still usable given hardware state, auto-detected (macOS), checked every 30s: a throttled hot machine lowers the ceiling by the remaining speed ratio, on battery it is 85% to limit heat and drain; 100 where there is no pmset (Linux, desktops)
   [ -n "${JOBQ_FAKE_POWER:-}" ] && { echo "$JOBQ_FAKE_POWER"; return; }
   local f="$Q_DIR/power" ts=0 v=100 t; t=$(now); read -r ts v 2>/dev/null < "$f" || true
   if [ $(( t - ${ts:-0} )) -ge 30 ]; then
@@ -184,23 +192,23 @@ power_factor() { # % trần CPU còn dùng được theo tình trạng phần c�
   fi
   echo "${v:-100}"
 }
-cpu_ceiling() { # trần CPU% tự thích nghi: 100 khi êm; mỗi lần có lệnh quá hạn hoặc chậm bất thường thì hạ 10 điểm (tối thiểu CEIL_MIN), mỗi phút êm hồi lại 10 điểm
+cpu_ceiling() { # self-adjusting CPU% ceiling: 100 when calm; drops 10 points for each unusually slow command (not below CEIL_MIN), recovers 10 points per calm minute
   local ts=0 v=100 t; t=$(now); read -r ts v 2>/dev/null < "$Q_DIR/ceil" || true
   v=$(( ${v:-100} + (t - ${ts:-t}) / 60 * 10 )); [ "$v" -gt 100 ] && v=100; echo "$v"
 }
 ceil_cut() { local v; v=$(( $(cpu_ceiling) - 10 )); [ "$v" -lt "$CEIL_MIN" ] && v=$CEIL_MIN; echo "$(now) $v" > "$Q_DIR/ceil.tmp" && mv "$Q_DIR/ceil.tmp" "$Q_DIR/ceil"; }
-limits() { # in "cpu_tối_đa% ram_trống_tối_thiểu_MB giây_không_đụng_máy": tận dụng hết máy khi êm; chỉ siết khi có dấu hiệu quá tải thật (lệnh chạy chậm làm trần CPU hạ, hệ điều hành báo áp lực RAM thì mới giữ chừa RAM trống)
+limits() { # prints "max_cpu% min_free_ram_MB idle_seconds": use the whole machine when calm; tighten only on real overload signs (slow commands lower the CPU ceiling, free RAM is reserved only when the OS reports memory pressure)
   local cpu po idle mf=0; read -r cpu po idle <<< "$(machine)"
-  [ "$(pressure)" -ge $(( MAX_PRESSURE / 2 )) ] && mf=$(awk -v t="$TOTAL_MB" 'BEGIN{m=int(t/10); if(m<1000)m=1000; if(m>6000)m=6000; print m}') # áp lực "cảnh báo" (mức 2 trên macOS)
+  [ "$(pressure)" -ge $(( MAX_PRESSURE / 2 )) ] && mf=$(awk -v t="$TOTAL_MB" 'BEGIN{m=int(t/10); if(m<1000)m=1000; if(m>6000)m=6000; print m}') # "warning" pressure (level 2 on macOS)
   echo "$(( $(cpu_ceiling) * $(power_factor) / 100 )) $mf ${idle:-0}"
 }
-machine() { measure_machine; } # cùng một số đo (cpu, pageouts, giây không đụng máy) cho mọi nơi đọc, không ghi đè tệp đo bằng bản thiếu cột
-# Luôn cho phép ít nhất 1 lệnh chạy để máy bận việc khác không làm hàng đợi kẹt vĩnh viễn.
-swap_used_mb() { # MB swap đang dùng; JOBQ_FAKE_SWAP_FILE dùng cho kiểm thử; hệ không có swapusage (Linux) coi như 0 nên không phanh
+machine() { measure_machine; } # one shared reading (cpu, pageouts, idle seconds) for every reader, never overwrites the sample file with fewer columns
+# Always let at least 1 command run so a machine busy with other work cannot stall the queue forever.
+swap_used_mb() { # used swap in MB; JOBQ_FAKE_SWAP_FILE is used by tests; systems without swapusage (Linux) count as 0, so no brake
   if [ -n "${JOBQ_FAKE_SWAP_FILE:-}" ]; then cat "$JOBQ_FAKE_SWAP_FILE" 2>/dev/null || echo 0; return 0; fi
   sysctl -n vm.swapusage 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="used"){v=$(i+2); sub(/M$/,"",v); print int(v); exit}}' | grep . || echo 0
 }
-swap_ok() { # swap tăng từ SWAP_GROWTH_MB trở lên giữa hai lần đo cách nhau 5-60 giây thì ngừng nhận lệnh SWAP_BRAKE_SEC giây
+swap_ok() { # if swap grows by SWAP_GROWTH_MB or more between two samples 5-60s apart, stop admitting for SWAP_BRAKE_SEC seconds
   [ "$(swap_used_mb)" -lt "$SWAP_MAX_MB" ] || return 1
   local t cur pe=0 pu pb=0; t=$(now); cur=$(swap_used_mb); pu=$cur
   read -r pe pu pb 2>/dev/null < "$Q_DIR/swap" || true
@@ -211,7 +219,7 @@ swap_ok() { # swap tăng từ SWAP_GROWTH_MB trở lên giữa hai lần đo cá
   if [ "${pe:-0}" -eq 0 ] || [ $((t - pe)) -ge 10 ]; then echo "$t $cur 0" > "$Q_DIR/swap"; fi
   return 0
 }
-gate_ok() { # $1 $2 = điểm nặng CPU (centi-nhân) và RAM (MB) của lệnh sắp vào; cần đủ chỗ trống cho phần CPU bền vững (75% mức đỉnh) và toàn bộ RAM đỉnh, sau khi trừ phần các lệnh mới nhận còn sẽ tăng, để các lệnh không tranh nhau tài nguyên
+gate_ok() { # $1 $2 = CPU (centi-cores) and RAM (MB) weight of the incoming command; needs room for the sustained CPU part (75% of peak) and all of peak RAM, after subtracting what recent admissions will still add, so commands do not fight for resources
   local c=${1:-0} m=${2:-0} cpu po idle mcpu mfree _i rc rm; c=$(( c * 3 / 4 ))
   [ "$(held_slots)" -eq 0 ] && return 0
   [ "$(pressure)" -lt "$MAX_PRESSURE" ] || return 1
@@ -223,31 +231,31 @@ gate_ok() { # $1 $2 = điểm nặng CPU (centi-nhân) và RAM (MB) của lệnh
   [ $(( $(free_mb) - rm )) -ge $(( mfree + m )) ]
 }
 
-lock() { # khoá ngắn quanh bước "kiểm tra ngân sách + lấy slot" để hai lệnh không cùng lọt vào
+lock() { # short lock around "check budget + take slot" so two commands cannot both get in
   local n=0 p
   until mkdir "$Q_DIR/admit.lock" 2>/dev/null; do
     p=$(cat "$Q_DIR/admit.lock/pid" 2>/dev/null)
     { [ -n "$p" ] && ! alive "$p"; } && rm -rf "$Q_DIR/admit.lock"
-    n=$((n+1)); [ "$n" -gt 100 ] && rm -rf "$Q_DIR/admit.lock" # kẹt 10s: coi như khoá mồ côi
+    n=$((n+1)); [ "$n" -gt 100 ] && rm -rf "$Q_DIR/admit.lock" # stuck for 10s: treat as an orphaned lock
     sleep 0.1
   done
   echo $$ > "$Q_DIR/admit.lock/pid"
 }
 unlock() { rm -rf "$Q_DIR/admit.lock"; }
 
-fits() { # $1 centi-cpu $2 mem_mb; cần hn hc hm từ held()
+fits() { # $1 centi-cpu $2 mem_mb; needs hn hc hm from held()
   [ "$hn" -eq 0 ] || { [ "$hn" -lt "$B_JOBS" ] && [ $((hc + $1)) -le "$B_CPU" ] && [ $((hm + $2)) -le "$B_MEM" ]; }
 }
 
-# --- Số đo cho status/watch ---
-headroom() { # số lệnh nữa có thể nhận ngay lúc này, tính từ CPU và RAM trống theo hạn mức hiện tại chia cho nửa độ nặng của lệnh đầu hàng chờ (chưa có lệnh chờ thì lấy 1 nhân, 1GB); máy đang giật hoặc thiếu RAM thì bằng 0
+# --- Figures for status/watch ---
+headroom() { # how many more commands can be admitted right now: free CPU and RAM under current limits divided by half the weight of the head waiting command (1 core, 1GB if none waits); 0 when the machine is stuttering or short of RAM
   local cpu po idle mcpu mfree _i wc=$DEF_C wm=$DEF_M first n_cpu n_mem n rc rm; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
   if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${cpu:-0}" -ge "$mcpu" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo 0; return; fi
   first=$(ls "$Q_DIR/queue" 2>/dev/null | sort | head -1); [ -n "$first" ] && read -r wc wm 2>/dev/null < "$Q_DIR/queue/$first"
   wc=$(( wc * 3 / 4 )); [ "$wc" -lt 25 ] && wc=25; [ "$wm" -lt 100 ] && wm=100; read -r rc rm <<< "$(ramp)"
   n_cpu=$(( ((mcpu - cpu) * NCPU - rc) / wc )); n_mem=$(( ($(free_mb) - mfree - rm) / wm )); n=$n_cpu; [ "$n_mem" -lt "$n" ] && n=$n_mem; [ "$n" -lt 0 ] && n=0; echo "$n"
 }
-wait_reason() { # lý do lệnh đầu hàng chưa được nhận, cùng thứ tự kiểm với gate_ok; rỗng khi không ai chờ
+wait_reason() { # why the head command is not admitted yet, checked in the same order as gate_ok; empty when nobody waits
   [ -n "$(ls "$Q_DIR/queue" 2>/dev/null)" ] || return 0
   local cpu po idle mcpu mfree _i fr; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"; fr=$(free_mb)
   if [ "$(pressure)" -ge "$MAX_PRESSURE" ]; then echo "memory pressure is critical"
@@ -257,13 +265,13 @@ wait_reason() { # lý do lệnh đầu hàng chưa được nhận, cùng thứ 
   elif [ "$fr" -lt "$mfree" ]; then echo "free RAM low (${fr}MB, needs ${mfree}MB)"
   else echo "waiting for the previous command to finish starting up"; fi
 }
-limit_note() { # vì sao trần CPU đang thấp hơn 100%: pin/máy nóng, hoặc lệnh chạy chậm làm trần tự hạ
+limit_note() { # why the CPU ceiling is below 100%: battery/hot machine, or slow commands lowered it
   local n="" pf cc; pf=$(power_factor); cc=$(cpu_ceiling)
   [ "$pf" -lt 100 ] && n="battery or heat caps CPU at ${pf}%"
   [ "$cc" -lt 100 ] && n="${n:+$n; }commands ran slow, ceiling lowered to ${cc}%"
   echo "$n"
 }
-waited_summary() { # từ waits.log (mỗi dòng ~5 giây chờ): tối đa 3 lý do chờ nhiều nhất trong 1 giờ qua
+waited_summary() { # from waits.log (one line per ~5s of waiting): the top 3 wait reasons over the past hour
   [ -f "$Q_DIR/waits.log" ] || return 0
   awk -v s="$(( $(now) - 3600 ))" '$1>=s{r=$0; sub(/^[0-9]+ /,"",r); sub(/ \(.*/,"",r); n[r]+=5} END{for(k in n) printf "%d\t%s\n", n[k], k}' "$Q_DIR/waits.log" | sort -rn | head -3 | awk -F'\t' '{printf "%s%s %ds", (NR>1?" · ":""), $2, $1}'
 }
@@ -275,7 +283,7 @@ snapshot_tsv() {
     [ -L "$f" ] || continue; p=$(readlink "$f"); wc=200; wm=2000
     read -r wc wm 2>/dev/null < "$f.w" || true
     st=$(ps -p "$p" -o etime= 2>/dev/null | awk '{n=split($0,a,/[-:]/); s=0; for(i=1;i<=n;i++) s=s*60+a[i]; if ($0 ~ /-/) {split($0,d,"-"); split(d[2],t,":"); s=d[1]*86400+t[1]*3600+t[2]*60+t[3]} print s}')
-    if [ "${st:-0}" -ge "$WARM_SEC" ]; then # đã chạy đủ lâu thì hiện số đo thật thay vì ước lượng
+    if [ "${st:-0}" -ge "$WARM_SEC" ]; then # ran long enough to show real measurements instead of the estimate
       read -r am ac 2>/dev/null <<< "$(tail -n 1 "$Q_DIR/sample.$p" 2>/dev/null)"
       case "${am:-x}${ac:-x}" in *[!0-9]*) ;; *) wc=$ac; wm=$am ;; esac
     fi
@@ -291,7 +299,7 @@ snapshot_tsv() {
   ls -r "$Q_DIR"/runs/*.meta 2>/dev/null | head -n "$KEEP_RUNS" | while IFS= read -r f; do printf 'HIST\t%s\n' "$(cat "$f")"; done
   return 0
 }
-cmd_of() { # lệnh người dùng gõ, bỏ phần bọc jobq và ký tự điều khiển
+cmd_of() { # the command the user typed, without the jobq wrapper and control characters
   ps -p "$1" -o args= 2>/dev/null | sed -E 's/^.*jobq run( -[stw] [0-9]+| --cost [^ ]+)* -- //' | tr '\t\r\n' '   '
 }
 AWK_GROUP='function norm(c){ sub(/^sh -c /,"",c); gsub(/[^ \/]+\.(mjs|cjs|js|ts|tsx|sh)/,"*",c); gsub(/[^ ]+\.log/,"*",c); gsub(/[0-9]+\/[0-9]+/,"*",c); gsub(/exit=.*$/,"",c); gsub(/[ ;]+$/,"",c); return c }
@@ -312,7 +320,7 @@ cmd_status() {
   return 0
 }
 
-draw_watch() { # một khung theo lưới cột cố định: ba mục RUNNING/WAITING/RECENT dùng chung các cột nên cột COMMAND thẳng hàng xuyên suốt; ô nào có màu thì đệm khoảng trắng TRƯỚC khi tô để không lệch
+draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share columns so COMMAND stays aligned throughout; colored cells are padded BEFORE coloring so they do not shift
   snapshot_tsv | awk -F'\t' -v now="$(now)" -v clk="$(date +%H:%M:%S)" -v w="${COLUMNS:-110}" -v full="${JOBQ_FULL:-}" "$AWK_GROUP"'
     function rep(c,n,  o){ while(n-- > 0) o=o c; return o }
     function pl(s,n){ while(length(s)<n) s=s " "; return s }
@@ -351,7 +359,7 @@ draw_watch() { # một khung theo lưới cột cố định: ba mục RUNNING/W
         row(ok?"✓":"✗", cc, pr(hs[i] "s",5), cc pl(ok?"ok":"exit " hrc[i],8) "\033[0m", pr("",5), pr("",7), cc, ok?"done":"failed", hc[i]) }
     }'
 }
-cmd_watch() { # jobq watch [-n GIÂY]: dùng màn hình phụ để thoát ra terminal không bị bẩn; vẽ đè lên khung cũ nên không nhấp nháy
+cmd_watch() { # jobq watch [-n SECONDS]: uses the alternate screen so the terminal is left clean on exit; redraws over the old frame so it does not flicker
   local every=2 key full=""; [ "${1:-}" = "-n" ] && every=${2:-2}
   case "$every" in ''|*[!0-9]*|0) echo "jobq: -n needs a positive whole number of seconds" >&2; exit 2 ;; esac
   [ -t 1 ] || { echo "jobq: watch needs a terminal (use 'jobq status' when writing to a file)" >&2; exit 2; }
@@ -367,7 +375,7 @@ cmd_watch() { # jobq watch [-n GIÂY]: dùng màn hình phụ để thoát ra te
     [ "$key" = f ] && { [ -n "$full" ] && full="" || full=1; }
   done
 }
-cmd_stats() { # lệnh nào nặng: số lần chạy, CPU/RAM lớn nhất, thời gian trung bình; kèm lý do lệnh phải chờ
+cmd_stats() { # which commands are heavy: run count, peak CPU/RAM, average time; plus why commands had to wait
   [ -f "$Q_DIR/waits.log" ] && { echo "why the first command in line waited (one sample per 5s):"; cut -d' ' -f2- "$Q_DIR/waits.log" | sed -E 's/ \(.*//' | sort | uniq -c | sort -rn | head -6; echo; }
   [ -f "$HIST" ] || { echo "no history yet"; return 0; }
   awk -F'\t' '{n[$1]++; if($2>c[$1])c[$1]=$2; if($3>m[$1])m[$1]=$3; t[$1]+=$4; cmd[$1]=$5}
@@ -375,7 +383,7 @@ cmd_stats() { # lệnh nào nặng: số lần chạy, CPU/RAM lớn nhất, th�
 }
 
 
-cmd_split() { # chia file thành N lô liền nhau (giữ các file cùng thư mục gần nhau để tận dụng cache), mỗi dòng một lô
+cmd_split() { # split files into N contiguous batches (keeps files of the same folder together to reuse cache), one batch per line
   local n=${1:-}; shift || true; [ "${1:-}" = "--" ] && shift
   case "$n" in ''|*[!0-9]*|0) echo "jobq: use 'jobq split N -- file...' with N a positive integer" >&2; exit 2 ;; esac
   local files=("$@") l
@@ -391,30 +399,32 @@ cmd_split() { # chia file thành N lô liền nhau (giữ các file cùng thư m
   done
 }
 
-# --- Lịch sử lệnh: mỗi lệnh có runs/<id>.meta (1 dòng, cách nhau bằng tab, ô trống ghi "-"), runs/<id>.log (output thô) ---
+# --- Command history: each command has runs/<id>.meta (1 line, tab separated, empty fields written as "-"), runs/<id>.log (raw output) ---
 fmt_time() { date -r "$1" +%H:%M:%S 2>/dev/null || date -d "@$1" +%H:%M:%S; }
 meta_write() { # id start end rc secs cwd cmd
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$Q_DIR/runs/$1.meta.tmp" && mv "$Q_DIR/runs/$1.meta.tmp" "$Q_DIR/runs/$1.meta"
 }
-seal_log() { # cắt output quá dài (giữ phần cuối)
+seal_log() { # trim over-long output (keep the tail)
   local id=$1 log="$Q_DIR/runs/$1.log"; [ -f "$log" ] || return 0
   if [ "$(wc -c < "$log")" -gt $(( LOG_MAX_KB * 1024 )) ]; then tail -c $(( LOG_MAX_KB * 1024 )) "$log" > "$log.tmp" && mv "$log.tmp" "$log"; fi
   return 0
 }
-prune_runs() { # chỉ giữ KEEP_RUNS lệnh gần nhất
-  local f n=0
+prune_runs() { # keep only the KEEP_RUNS most recent commands
+  local f n=0 en
   for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
-    n=$((n + 1)); [ "$n" -gt "$KEEP_RUNS" ] && rm -f "${f%.meta}.meta" "${f%.meta}.log"
+    n=$((n + 1)); [ "$n" -gt "$KEEP_RUNS" ] || continue
+    en=""; IFS=$'\t' read -r _ _ en _ 2>/dev/null < "$f"
+    [ "$en" = "-" ] || rm -f "${f%.meta}.meta" "${f%.meta}.log" # keep commands still running: status and the stop hook read them
   done
   return 0
 }
-finish_run() { # $1 = mã thoát; chạy một lần duy nhất cho mỗi lệnh
+finish_run() { # $1 = exit code; runs exactly once per command
   [ -n "$runid" ] || return 0
   local id=$runid end; end=$(now); runid=""
   meta_write "$id" "$run_start" "$end" "$1" "$(( end - run_start ))" "$run_cwd" "$run_cmd"
   seal_log "$id"; prune_runs
 }
-cmd_logs() { # jobq logs [N|id]: không đối số thì liệt kê, có thì in output (N=1 là lệnh mới nhất)
+cmd_logs() { # jobq logs [N|id]: lists with no argument, otherwise prints output (N=1 is the latest command)
   local sel=${1:-} f i=0 id st en rc secs cwd cmd files
   files=$(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null)
   [ -n "$files" ] || { echo "no command history yet"; return 0; }
@@ -430,7 +440,7 @@ cmd_logs() { # jobq logs [N|id]: không đối số thì liệt kê, có thì in
   [ -z "$sel" ] || { echo "jobq: no command '$sel' (see 'jobq logs' for the list)" >&2; return 1; }
 }
 
-shard_count() { # $@ = lệnh: in số lô nếu là vitest/jest/playwright chạy cả cục (không cờ chia/lọc, không chọn tệp, không watch/ui), ngược lại trả 1
+shard_count() { # $@ = command: prints the batch count if it is a whole vitest/jest/playwright run (no shard/filter flag, no file selected, no watch/ui), otherwise returns 1
   local w i=0 r=""
   for w in "$@"; do
     i=$((i+1)); [ "$i" -gt 4 ] && [ -z "$r" ] && return 1
@@ -445,11 +455,13 @@ shard_count() { # $@ = lệnh: in số lô nếu là vitest/jest/playwright ch�
   local n=$(( NCPU / 2 )); [ "$n" -lt 2 ] && n=2; [ "$n" -gt 6 ] && n=6; echo "$n"
 }
 
-autoshard() { # $1 = số lô, còn lại là lệnh: đẩy MỖI LÔ một lần jobq run (chưa giữ slot nên không tự kẹt), gộp output theo lô, mã thoát là mã lớn nhất
+autoshard() { # $1 = batch count, the rest is the command: push EACH batch as its own jobq run (no slot held yet, so no self-deadlock), merge output per batch, exit code is the largest one
   local n=$1 i rc=0 c d pids=(); shift
   d=$(mktemp -d "${TMPDIR:-/tmp}/jobq-shard.XXXXXX"); trap 'rm -rf "$d"' RETURN
   echo "jobq: split into $n batches (--shard=i/$n); put JOBQ_WHOLE=1 before the command to run it whole" >&2
-  for i in $(seq 1 "$n"); do "$0" run -- "$@" "--shard=$i/$n" > "$d/$i.log" 2>&1 & pids+=($!); done
+  # background batches do not receive Ctrl-C, so the parent must stop them itself
+  trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; wait; rm -rf "$d"; exit 130' INT TERM
+  for i in $(seq 1 "$n"); do "$0" run ${TIMEOUT:+-t "$TIMEOUT"} ${COST:+--cost "$COST"} -- "$@" "--shard=$i/$n" > "$d/$i.log" 2>&1 & pids+=($!); done
   for i in $(seq 1 "$n"); do
     c=0; wait "${pids[$((i-1))]}" || c=$?
     echo "== batch $i/$n (exit $c) =="; cat "$d/$i.log"; [ "$c" -gt "$rc" ] && rc=$c
@@ -461,34 +473,34 @@ cmd_run() {
   COST=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --cost) COST=$2; shift 2 ;; -t) TIMEOUT=$2; shift 2 ;;
+      --cost) COST=$2; shift 2 ;; -t) TIMEOUT=${2:-x}; shift 2 ;;
       --) shift; break ;; *) break ;;
     esac
   done
-  # số không hợp lệ làm watchdog giết lệnh ngay lập tức, nên chặn từ đầu
-  case "$TIMEOUT" in ''|*[!0-9]*) echo "jobq: -t must be a number of seconds" >&2; exit 2 ;; esac
+  # an invalid number would make the watchdog kill the command at once, so reject it up front
+  case "$TIMEOUT" in *[!0-9]*) echo "jobq: -t must be a number of seconds" >&2; exit 2 ;; esac
   [ $# -gt 0 ] || { echo "jobq: missing command after --" >&2; exit 2; }
-  # Lệnh con gọi jobq lần nữa: đã giữ slot rồi, xếp hàng tiếp sẽ tự kẹt.
+  # A child command calling jobq again: it already holds a slot, queuing again would deadlock.
   [ -n "${JOBQ_ACTIVE:-}" ] && exec "$@"
   if [ -z "${JOBQ_WHOLE:-}" ] && n=$(shard_count "$@"); then autoshard "$n" "$@"; exit $?; fi
 
   mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"
-  # biến toàn cục có chủ đích: trap EXIT chạy sau khi hàm đã return
+  # deliberately global: the EXIT trap runs after the function has returned
   ticket="$Q_DIR/queue/$(printf '%012d' "$(now)")-$$"; got=""; pid=""; wd=""; sp=""; samples=""; runid=""; fifo=""; teepid=""; run_start=0; run_cwd=""; run_cmd=""; local i
   flag=$(mktemp "${TMPDIR:-/tmp}/jobq.XXXXXX"); rm -f "$flag"
   key=$(printf '%s\n%s' "$PWD" "$*" | cksum | cut -d' ' -f1)
-  # Ép chia nhỏ trước khi chạy: lệnh giống hệt vừa chạy quá nửa hạn (hoặc ăn hơn một phần tư RAM máy) thì từ chối; thật sự cần chạy cả cục thì thêm JOBQ_WHOLE=1
+  # Force splitting before running: refuse a command identical to one that just used more than a quarter of the machine's RAM; if the whole run is really needed add JOBQ_WHOLE=1
   if [ -z "${JOBQ_WHOLE:-}" ]; then
-    local o_secs o_mem o_n; read -r o_secs o_mem o_n <<< "$(oversize "$key")"
-    if [ "${o_n:-0}" -gt 0 ] && { [ $(( o_secs * 2 )) -ge "$TIMEOUT" ] || [ $(( o_mem * 4 )) -ge "$TOTAL_MB" ]; }; then
-      echo "jobq: REFUSED, previous runs of this command averaged ${o_secs}s (limit ${TIMEOUT}s), peak RAM ${o_mem}MB (machine ${TOTAL_MB}MB). SPLIT IT first: jobq split N -- <file...> or the tool's --shard=i/N, then push each batch into jobq. To run it whole anyway, put JOBQ_WHOLE=1 before the command." >&2
+    local o_mem o_n; read -r _ o_mem o_n <<< "$(oversize "$key")"
+    if [ "${o_n:-0}" -gt 0 ] && [ $(( o_mem * 4 )) -ge "$TOTAL_MB" ]; then
+      echo "jobq: REFUSED, previous runs of this command reached peak RAM ${o_mem}MB (machine ${TOTAL_MB}MB). SPLIT IT first: jobq split N -- <file...> or the tool's --shard=i/N, then push each batch into jobq. To run it whole anyway, put JOBQ_WHOLE=1 before the command." >&2
       exit 125
     fi
   fi
   read -r W_CPU W_MEM <<< "$(estimate "$key")"
   case "$COST" in *cpu=*) W_CPU=$(cc "$(echo "$COST" | sed -E 's/.*cpu=([0-9.]+).*/\1/')") ;; esac
   case "$COST" in *mem=*) W_MEM=$(echo "$COST" | sed -E 's/.*mem=([0-9]+).*/\1/') ;; esac
-  echo "$W_CPU $W_MEM" > "$ticket" # lệnh khác đọc điểm nặng của lệnh đầu hàng để quyết định chạy lách
+  echo "$W_CPU $W_MEM" > "$ticket" # other commands read the head command's weight to decide on backfill
 
   release() {
     [ -n "$sp" ] && kill -- "-$sp" 2>/dev/null
@@ -507,20 +519,20 @@ cmd_run() {
   while :; do
     reap
     first=$(ls "$Q_DIR/queue" | sort | head -1)
-    machine >/dev/null # đo ngoài khoá: một lần đo mất cả giây khi máy nghẹt, giữ khoá lâu hơn 10s thì lệnh khác cướp khoá và nhận lệnh trùng
+    machine >/dev/null # measure outside the lock: one sample takes over a second on a choked machine, holding the lock past 10s lets another command steal it and admit twice
     lock
     read -r hn hc hm <<< "$(held)"
     ok=0
     if [ "$first" = "${ticket##*/}" ]; then
-      # lệnh nặng hơn cả ngân sách vẫn được chạy khi hàng trống, để hàng đợi không kẹt
+      # a command heavier than the whole budget still runs when nothing else is running, so the queue cannot stall
       fits "$W_CPU" "$W_MEM" && ok=1
     else
-      # chạy lách: chỉ khi lệnh đầu hàng chưa vừa chỗ, lệnh này vừa, và đầu hàng chưa chờ quá lâu (chống đói)
+      # backfill: only when the head command does not fit, this one does, and the head has not waited too long (anti-starvation)
       hw_c=$DEF_C; hw_m=$DEF_M; [ -n "$first" ] && read -r hw_c hw_m 2>/dev/null < "$Q_DIR/queue/$first" || true
       age=$(( $(now) - 10#${first%%-*} ))
       if ! fits "$hw_c" "$hw_m" && fits "$W_CPU" "$W_MEM" && [ "$age" -lt "$BACKFILL" ]; then ok=1; fi
     fi
-    # chờ khởi động (máy còn rảnh, CPU dưới 1/3 trần, thì nghỉ 1s là đủ): lệnh vừa nhận cần vài giây mới dùng đủ CPU/RAM, nhận tiếp ngay thì số đo còn thấp và dễ nhận quá tay
+    # startup cooldown (on an idle machine, CPU under 1/3 of the ceiling, 1s is enough): a fresh command needs a few seconds to reach full CPU/RAM, admitting right away reads low and overcommits
     if [ "$ok" = 1 ] && [ "$hn" -gt 0 ]; then la=$(cat "$Q_DIR/last_admit" 2>/dev/null || echo 0); read -r mc _ _ <<< "$(machine)"; cdn=$COOLDOWN; [ "${mc:-0}" -lt 30 ] && cdn=1; [ $(( $(now) - la )) -ge "$cdn" ] || ok=0; fi
     if [ "$ok" = 1 ] && gate_ok "$W_CPU" "$W_MEM"; then
       for i in $(seq 1 "$MAX_JOBS"); do
@@ -534,47 +546,49 @@ cmd_run() {
   done
   rm -f "$ticket"
 
-  # Lưu lịch sử + output: lệnh ghi qua ống tên (fifo) vào tee, tee vừa in ra cho người gọi vừa ghi vào tệp. stdout và stderr được gộp chung.
+  # Save history + output: the command writes through a named pipe (fifo) into tee, which both prints to the caller and writes the file. stdout and stderr are merged.
   mkdir -p "$Q_DIR/runs"
   run_start=$(now); runid=$(printf '%012d-%08d' "$run_start" "$$"); run_cwd=$PWD; run_cmd=$(printf '%s' "$*" | tr '\t\r\n' '   ')
   meta_write "$runid" "$run_start" "-" "-" "-" "$run_cwd" "$run_cmd"
   fifo="$Q_DIR/runs/$runid.fifo"; mkfifo "$fifo"
   tee "$Q_DIR/runs/$runid.log" < "$fifo" & teepid=$!; disown "$teepid"
 
-  export JOBQ_ACTIVE=1 JOBQ_WORKERS=$wk UV_THREADPOOL_SIZE=$(( wk < 2 ? 2 : wk )) # worker chia theo số lệnh đang chạy: chạy một mình thì dùng gần hết nhân cho xong nhanh, đông lệnh thì mỗi lệnh ít worker để không chen nhau
+  export JOBQ_ACTIVE=1 JOBQ_WORKERS=$wk UV_THREADPOOL_SIZE=$(( wk < 2 ? 2 : wk )) # workers split by number of running commands: alone, use nearly all cores to finish fast; when busy, fewer workers each to avoid crowding
   case "${NODE_OPTIONS:-}" in *max-old-space-size*) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=$NODE_MB" ;; esac
   local pre=(nice -n 10)
-  command -v taskpolicy >/dev/null && pre=(taskpolicy -b nice -n 10) # macOS: hạ ưu tiên CPU + IO
+  command -v taskpolicy >/dev/null && pre=(taskpolicy -b nice -n 10) # macOS: lower CPU + IO priority
 
-  set -m # mỗi lệnh 1 process group riêng để giết cả cây khi timeout/ngắt
+  set -m # each command gets its own process group so the whole tree can be killed on timeout/interrupt
   "${pre[@]}" "$@" > "$fifo" 2>&1 & pid=$!
   samples="$Q_DIR/sample.$$"; : > "$samples"; sample "$pid" "$samples" & sp=$!; disown "$sp"
   started=$(now)
-  # Watchdog chạy tiến trình riêng nên sống sót khi jobq bị kill -9: nó dừng lệnh con khi jobq chết hoặc khi quá timeout.
+  # The watchdog is a separate process so it survives jobq being kill -9'd: it stops the child when jobq dies or when the caller's limit is exceeded.
   ( t=0
-    while [ "$t" -lt "$TIMEOUT" ]; do
-      alive "$$" || { kids=$(tree_pids "$pid"); kill -TERM -- "-$pid" $kids 2>/dev/null; sleep 5; kill -KILL -- "-$pid" $kids 2>/dev/null; exit 0; }
+    while [ -z "$TIMEOUT" ] || [ "$t" -lt "$TIMEOUT" ]; do
+      alive "$$" || { stop_tree "$pid"; exit 0; }
       sleep 2; t=$((t + 2))
     done
-    : > "$flag"; kids=$(tree_pids "$pid"); kill -TERM -- "-$pid" $kids 2>/dev/null; sleep 5; kill -KILL -- "-$pid" $kids 2>/dev/null ) & wd=$!
+    : > "$flag"; stop_tree "$pid" ) & wd=$!
   disown "$wd"; { wait "$pid"; } 2>/dev/null; local rc=$?
   kill -- "-$sp" 2>/dev/null; sp=""
-  if { [ "$rc" -ne 124 ] && [ "$rc" -lt 128 ]; } || [ -e "$flag" ]; then # ghi lần chạy kết thúc bình thường và cả lần quá hạn, để lần sau biết lệnh này quá to
+  # on timeout wait for the watchdog to finish killing: exiting now would kill the watchdog before it can KILL children that ignore TERM
+  if [ -e "$flag" ]; then while alive "$wd"; do sleep 0.25; done; fi
+  if { [ "$rc" -ne 124 ] && [ "$rc" -lt 128 ]; } || [ -e "$flag" ]; then # record normally finished runs and timeouts, so the next time knows how heavy this command is
     local a_secs a_n; read -r a_secs _ a_n <<< "$(oversize "$key")"
-    { [ -e "$flag" ] || { [ "${a_n:-0}" -ge 2 ] && [ "${a_secs:-0}" -ge 10 ] && [ $(( $(now) - started )) -gt $(( a_secs * 3 / 2 )) ]; }; } && ceil_cut
+    [ "${a_n:-0}" -ge 2 ] && [ "${a_secs:-0}" -ge 10 ] && [ $(( $(now) - started )) -gt $(( a_secs * 3 / 2 )) ] && ceil_cut
     read -r mm cp <<< "$(awk '{if($1>m)m=$1; c+=$2; n++} END{printf "%d %d", m, n?c/n:0}' "$samples")"
-    printf '%s\t%s\t%s\t%s\t%s\n' "$key" "${cp:-0}" "${mm:-0}" "$(( $(now) - started ))" "$*" >> "$HIST"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$key" "${cp:-0}" "${mm:-0}" "$(( $(now) - started ))" "$run_cmd" >> "$HIST"
     [ "$(wc -l < "$HIST")" -gt 4000 ] && { tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; }
   fi
   [ -f "$Q_DIR/waits.log" ] && [ "$(wc -l < "$Q_DIR/waits.log")" -gt 4000 ] && { tail -n 2000 "$Q_DIR/waits.log" > "$Q_DIR/waits.log.tmp" && mv "$Q_DIR/waits.log.tmp" "$Q_DIR/waits.log"; }
   rm -f "$samples" "$Q_DIR/frozen.$$"
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$teepid" 2>/dev/null || break; sleep 0.25; done # đợi tee ghi nốt output
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$teepid" 2>/dev/null || break; sleep 0.25; done # wait for tee to flush the remaining output
   rm -f "$fifo"
   if [ -e "$flag" ]; then
     rc=124
-    local msg="jobq: TIMED OUT after ${TIMEOUT}s, command stopped. SPLIT IT into shorter batches and push each batch into jobq (jobq split N -- <file...>, or the tool's --shard=i/N); do not raise -t."
-    echo "$msg" >&2; [ -n "$runid" ] && echo "$msg" >> "$Q_DIR/runs/$runid.log" # ghi cả vào lịch sử để người xem trang cũng thấy
-    # Kèm output đã in ra để người gọi biết lệnh chạy tới đâu trước khi quá hạn và chia lô cho đúng.
+    local msg="jobq: TIMED OUT after ${TIMEOUT}s (the limit set with -t or JOBQ_TIMEOUT), command stopped."
+    echo "$msg" >&2; [ -n "$runid" ] && echo "$msg" >> "$Q_DIR/runs/$runid.log" # also write to history so whoever views the page sees it
+    # Include the printed output so the caller sees how far the command got before the timeout and can batch correctly.
     if [ -s "$Q_DIR/runs/$runid.log" ]; then
       echo "--- Command: $*" >&2
       echo "--- Last output (20 lines; full: jobq logs 1):" >&2

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Raw <FormField render={...}><FormControl><Input> boilerplate trong JSX
-# Rule: dùng Form* wrapper từ UI component library — NEVER viết raw FormField + FormControl + Input
+# Raw <FormField render={...}><FormControl><Input> boilerplate in JSX
+# Rule: use the Form* wrappers from the UI component library — NEVER write raw FormField + FormControl + Input
 RULE_ID="jsx-raw-form-field-boilerplate"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue

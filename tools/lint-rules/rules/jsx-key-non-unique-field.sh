@@ -1,10 +1,10 @@
 #!/bin/bash
-# React key từ field không unique (icon, emoji, color, label) → duplicate key khi list có trùng
-# FIX: key={item.id} hoặc key={i} cho static lists
+# React key from a non-unique field (icon, emoji, color, label) → duplicate keys when the list has repeats
+# FIX: key={item.id} or key={i} for static lists
 # EXAMPLES:
-#   ❌ <g key={item.icon}>     // '📝' có thể xuất hiện 2 lần
-#   ❌ <div key={item.color}>  // '#3b82f6' dùng nhiều lần
-#   ✅ <g key={i}>             // static list, không reorder → index là safe
+#   ❌ <g key={item.icon}>     // '📝' can appear twice
+#   ❌ <div key={item.color}>  // '#3b82f6' used many times
+#   ✅ <g key={i}>             // static list, no reorder → index is safe
 RULE_ID="jsx-key-non-unique-field"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue

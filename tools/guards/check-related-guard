@@ -38,12 +38,18 @@ case_ 2 "first commit with code changes" "$R" "$C" LANG=en_US.UTF-8
 case_ 0 "same change set the second time" "$R" "$C"
 printf 'z\n' > "$R/src/b.ts"
 case_ 2 "a new change set blocks again" "$R" "$C" LANG=vi_VN.UTF-8
-printf '%s' "$LAST" | grep -q 'BLOCKED một lần' || { echo "  wrong case [vi message]"; fails=$((fails + 1)); }
+printf '%s' "$LAST" | grep -q 'BLOCKED once' || { echo "  wrong case [English message under a vi locale]"; fails=$((fails + 1)); }
 case_ 2 "git -C <repo> commit from another folder" "$TMP" "git -C $R commit -am x" VSKILLS_STATE_DIR="$TMP/s1"
 case_ 2 "git -c k=v commit" "$R" 'git -c user.name=t commit -am x' VSKILLS_STATE_DIR="$TMP/s2"
 case_ 2 "git --no-pager commit" "$R" 'git --no-pager commit -am x' VSKILLS_STATE_DIR="$TMP/s3"
 case_ 2 "cd <repo> && git commit from another folder" "$TMP" "cd $R && git add -A && git commit -am x" VSKILLS_STATE_DIR="$TMP/s4"
 case_ 2 "cd with a quoted path" "$TMP" "cd \"$R\" && git commit -am x" VSKILLS_STATE_DIR="$TMP/s5"
+k=0
+for c in $'grep a <<< foo\ngit commit -m x' $'echo $((1<<n))\ngit commit -m x' $'echo \'a"b\'; git commit -m "x"' $'# don\'t skip\ngit commit -m x' $'cat > f <<EOF\nit\'s\nEOF\ngit commit -m x' 'echo "$(git commit -m x)"'; do
+  k=$((k + 1)); case_ 2 "commit still seen #$k" "$R" "$c" VSKILLS_STATE_DIR="$TMP/q$k"
+done
+case_ 0 "commit inside a multi-line string" "$R" $'echo "steps:\ngit commit\ndone"' VSKILLS_STATE_DIR="$TMP/q7"
+case_ 0 "commit inside a heredoc body" "$R" $'cat <<\'EOF\'\ngit commit\nEOF' VSKILLS_STATE_DIR="$TMP/q8"
 rm "$R/src/b.ts"
 case_ 2 "deletion is reported" "$R" "git commit -am x" LANG=en_US.UTF-8
 printf '%s' "$LAST" | grep -q 'src/b.ts' || { echo "  wrong case [deleted file listed]"; fails=$((fails + 1)); }

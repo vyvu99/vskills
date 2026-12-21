@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lint-script: check a test/check script against the shared template (template.sh). Usage: lint-script <file.sh>...
-# Lỗi in dạng "FAIL <file>: <reason>", exit 1 nếu có lỗi bất kỳ.
+# Errors print as "FAIL <file>: <reason>", exit 1 if any.
 set -uo pipefail
 [ $# -gt 0 ] || { sed -n '2p' "$0" >&2; exit 2; }
 bad=0
@@ -15,7 +15,7 @@ for f in "$@"; do
   grep -q 'jobq}" run -- "\$0"' "$f" || err "missing the self-queuing line: exec jobq run -- \"\$0\""
   grep -q 'trap ' "$f" || err "missing a trap that cleans up processes and temp files"
   grep -qE '^echo "(PASS|FAIL)' "$f" || err "missing the final 'echo \"PASS: ...\"' result line"
-  grep -nE 'xargs +(-[a-zA-Z]*P)|[^&]&[[:space:]]*$|parallel ' "$f" | grep -v '^\s*#' | grep -q . && err "no self-parallelism (&, xargs -P, parallel): use jobq/stepper"
+  grep -nE 'xargs +(-[a-zA-Z]*P)|[^&]&[[:space:]]*$|parallel ' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -q . && err "no self-parallelism (&, xargs -P, parallel): use jobq/stepper"
   grep -nE '(workers|concurrency|maxWorkers)[= ]+([3-9]|[1-9][0-9])\b' "$f" | grep -q . && err "worker/concurrency > 2"
   grep -qE '\b(pnpm|npm|yarn|turbo|vitest|jest|playwright|tsc|next build|docker)\b' "$f" && ! grep -q 'jobq' "$f" && err "heavy command not run through 'jobq run --'"
   [ "$(wc -l < "$f")" -le 120 ] || err "over 120 lines: split into steps run by stepper"

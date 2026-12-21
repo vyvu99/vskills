@@ -1,5 +1,5 @@
 #!/bin/bash
-# fetch() response không check res.ok → HTML error page được treat như valid response
+# fetch() response without a res.ok check → an HTML error page is treated like a valid response
 # FIX: if (!res.ok) throw new Error(`fetch failed: ${res.status}`)
 # EXAMPLES:
 #   ❌ const res = await fetch(url); const blob = await res.blob();

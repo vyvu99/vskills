@@ -3,7 +3,7 @@
 ## RULE: fe-mutation-fn-side-effect
 ## PROBLEM: setState call inside mutationFn body — side effects belong in onMutate/onSuccess/onSettled
 ## FIX: move setState to onMutate (set) / onSettled (clear)
-## HARVESTED FROM: .code-review/ — C7: setCopyingId inside mutationFn kẹt khi retry/unmount
+## HARVESTED FROM: .code-review/ — C7: setCopyingId inside mutationFn gets stuck on retry/unmount
 
 ## SCOPE: *.ts, *.tsx (hooks, components with useMutation)
 

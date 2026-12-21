@@ -1,5 +1,5 @@
 #!/bin/bash
-# CANDIDATE: 2 await DB calls liên tiếp — có thể dùng Promise.all nếu độc lập
+# CANDIDATE: 2 consecutive awaited DB calls — Promise.all may be used if they are independent
 RULE_ID="backend-sequential-await-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue

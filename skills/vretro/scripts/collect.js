@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Gom bằng chứng từ các phiên chat và ghi nhớ trong một khoảng thời gian, không đoán và không bỏ sót:
-// mọi sự kiện đều có id, đều được ghi vào dossier.json, và `--verify` kiểm tra báo cáo cuối đã xử lý hết.
-// Chỉ dùng built-in của Node; ghi nhớ đọc bằng `sqlite3` nếu máy có, không có thì bỏ qua và nói rõ.
+// Collects evidence from chat sessions and saved memory in a time window, without guessing or skipping:
+// every event has an id, is written to dossier.json, and `--verify` checks that the final report handled them all.
+// Node built-ins only; memory is read with `sqlite3` when the machine has it, otherwise skipped and said so.
 'use strict';
 
 const crypto = require('crypto');
@@ -16,10 +16,10 @@ const HOME = RETRO_HOME || os.homedir();
 const PROJECTS_DIR = path.join(HOME, '.claude', 'projects');
 const MEMORY_DB = RETRO_MEMORY_DB || path.join(HOME, '.claude-memory', 'memory.db');
 
-// Lời sửa của người dùng: chỉ là tín hiệu để người đọc xem lại, không phải kết luận.
-const CORRECTION = /(sai rồi|không phải ý|không đúng ý|sao lại|tại sao lại|làm lại|sửa lại|vẫn (?:bị|lỗi|sai)|chưa (?:đúng|xong|được)\b|revert|that's wrong|not what i (?:asked|meant|wanted)|you (?:missed|forgot|ignored)|why did you)/i;
-const MAX_CORRECTION_LEN = 300; // câu dài là giao việc, không phải lời sửa
-const BLOCK_TEXT = /BLOCKED|hook error|PreToolUse|PostToolUse|denied|permission|không được phép/i;
+// User corrections: only a signal for the reader to look again, not a conclusion.
+const CORRECTION = /(that'?s (?:wrong|not right)|that is (?:wrong|not right)|not what i (?:asked|meant|wanted)|you (?:missed|forgot|ignored)|why did you|why again|redo (?:it|this|that)|do (?:it|this|that) again|fix (?:it|this|that) again|still (?:broken|failing|wrong|not working)|(?:not|isn't) (?:done|fixed|working|right) yet|revert)/i;
+const MAX_CORRECTION_LEN = 300; // a long message is a task, not a correction
+const BLOCK_TEXT = /BLOCKED|hook error|PreToolUse|PostToolUse|denied|permission|not allowed/i;
 
 function parseArgs(argv) {
   const a = { project: '', out: path.join(process.cwd(), 'plans', 'reports'), memory: true, verify: '' };
@@ -31,22 +31,23 @@ function parseArgs(argv) {
     else if (k === '--out') a.out = path.resolve(argv[++i]);
     else if (k === '--no-memory') a.memory = false;
     else if (k === '--verify') a.verify = argv[++i];
-    else die(`Đối số lạ: ${k}`);
+    else die(`Unknown argument: ${k}`);
   }
   return a;
 }
 
 function out(msg) { process.stdout.write(`${msg}\n`); }
-function die(msg) { process.stderr.write(`LỖI: ${msg}\n`); process.exit(2); }
+function die(msg) { process.stderr.write(`ERROR: ${msg}\n`); process.exit(2); }
 
-// "7d", "36h" tính lùi từ bây giờ; còn lại là ngày hoặc giờ ISO (ngày trần = 00:00 giờ máy).
-// new Date("2026-12-01") là 00:00 UTC, lệch múi giờ máy, nên ngày trần được dựng riêng theo giờ máy.
-function toMs(v, now) {
+// "7d", "36h" count back from now; anything else is an ISO date or time (a bare date = 00:00 local time).
+// new Date("2026-12-01") is 00:00 UTC, off by the machine's time zone, so a bare date is built in local time.
+// end=true (the --to bound): a bare date includes that whole day.
+function toMs(v, now, end = 0) {
   const rel = /^(\d+)([dh])$/.exec(v || '');
   if (rel) return now - Number(rel[1]) * (rel[2] === 'd' ? 864e5 : 36e5);
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
-  const t = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).getTime() : new Date(v).getTime();
-  if (Number.isNaN(t)) die(`Không hiểu mốc thời gian: ${v}`);
+  const t = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + end).getTime() - end : new Date(v).getTime();
+  if (Number.isNaN(t)) die(`Unrecognised time: ${v}`);
   return t;
 }
 
@@ -56,11 +57,11 @@ function textOf(content) {
   return content.filter(b => b && b.type === 'text').map(b => b.text).join('\n');
 }
 
-// Bỏ phần hệ thống chèn vào để chỉ còn lời người dùng gõ.
+// Strips what the system injected so only what the user typed remains.
 function humanText(raw) {
   return raw
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
-    .replace(/<pasted_content[\s\S]*?<\/pasted_content[^>]*>/g, '[đoạn dán]')
+    .replace(/<pasted_content[\s\S]*?<\/pasted_content[^>]*>/g, '[pasted text]')
     .replace(/<command-(?:name|message|args|contents)>[\s\S]*?<\/command-(?:name|message|args|contents)>/g, '')
     .trim();
 }
@@ -72,10 +73,10 @@ function classifyArea(text) {
   if (lint) return `lint:${lint[1]}`;
   if (/jobq/i.test(text)) return 'script:jobq';
   if (/CLAUDE\.md|AGENTS\.md/.test(text)) return 'claude-md';
-  return 'khác';
+  return 'other';
 }
 
-// sub=true: file của subagent, mọi dòng đều là sidechain nên không được bỏ; id có tiền tố để không trùng phiên chính.
+// sub=true: a subagent file, where every line is a sidechain so none may be dropped; the id is prefixed to avoid clashing with the main session.
 function scanFile(file, project, win, out, cov, sub = false) {
   const sid = (sub ? 'sub-' : '') + path.basename(file, '.jsonl').slice(0, 8);
   const lines = fs.readFileSync(file, 'utf8').split('\n');
@@ -130,22 +131,22 @@ function scanFile(file, project, win, out, cov, sub = false) {
     if (/^\[Request interrupted by user/.test(raw.trim())) { push('refused', { tool: '-', text: raw.slice(0, 120) }); return; }
     const text = humanText(raw);
     if (!text || o.isMeta) return;
-    const typed = /^\/([a-z][\w:-]*)(?:\s|$)/.exec(text); // lệnh gõ tay /skill; không có thẻ command-name trong file chat
+    const typed = /^\/([a-z][\w:-]*)(?:\s|$)/.exec(text); // a hand-typed /skill; the chat file has no command-name tag for it
     if (typed) push('skill', { skill: typed[1], args: text.slice(typed[0].length, typed[0].length + 200), via: 'typed' });
     prompts++;
     push('prompt', { n: prompts, text: text.slice(0, 600), correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) });
   });
 }
 
-// Copilot CLI: một file JSON mỗi phiên, timeline đã có sẵn loại sự kiện (user, error...).
+// Copilot CLI: one JSON file per session, with a timeline that already types its events (user, error...).
 function readCopilot(win, cov) {
   const dir = path.join(HOME, '.copilot', 'history-session-state');
-  if (!fs.existsSync(dir)) return { events: [], status: 'không có dữ liệu' };
+  if (!fs.existsSync(dir)) return { events: [], status: 'no data' };
   const events = [];
   let files = 0;
   for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.json'))) {
     const fp = path.join(dir, f);
-    if (fs.statSync(fp).mtimeMs < win.from) continue;
+    if (!(fs.statSync(fp, NO_THROW)?.mtimeMs >= win.from)) continue;
     let j;
     try { j = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch { cov.badLines++; continue; }
     files++;
@@ -159,21 +160,24 @@ function readCopilot(win, cov) {
       else if (t.type === 'error') events.push({ ...base, kind: 'tool_block', tool_name: '-', area: classifyArea(String(t.text || '')), text: String(t.text || '').slice(0, 400) });
     });
   }
-  return { events, status: `đã đọc ${files} file trong khoảng thời gian` };
+  return { events, status: `read ${files} files in the time window` };
 }
 
-// Công cụ khác: chưa có bộ đọc, nhưng báo rõ có dữ liệu hay không để không ai tưởng là đã quét.
-// Thư mục là chỗ các công cụ này thường lưu phiên; muốn đọc thật thì thêm một hàm đọc như readCopilot.
+// Other tools: no reader yet, but say whether they hold data so nobody assumes they were scanned.
+// These are where the tools usually keep sessions; to really read one, add a reader like readCopilot.
 const UNREAD_TOOLS = {
   'codex': '.codex/sessions', 'gemini-cli': '.gemini/tmp', 'opencode': '.local/share/opencode/storage',
   'kiro': '.kiro/sessions', 'command-code': '.commandcode/sessions',
 };
 
+const NO_THROW = { throwIfNoEntry: false };
+
 function hasRecentFiles(dir, from, depth = 0) {
   if (depth > 5 || !fs.existsSync(dir)) return false;
   for (const n of fs.readdirSync(dir)) {
     const p = path.join(dir, n);
-    const st = fs.statSync(p);
+    const st = fs.statSync(p, NO_THROW);
+    if (!st) continue; // broken symlink
     if (st.isDirectory() ? hasRecentFiles(p, from, depth + 1) : st.mtimeMs >= from) return true;
   }
   return false;
@@ -181,7 +185,7 @@ function hasRecentFiles(dir, from, depth = 0) {
 
 function readPromptHistory(win, events, cov) {
   const file = path.join(HOME, '.claude', 'history.jsonl');
-  if (!fs.existsSync(file)) return { events: [], status: 'không có dữ liệu' };
+  if (!fs.existsSync(file)) return { events: [], status: 'no data' };
   const firstChat = Math.min(...events.filter(e => e.tool === 'claude-code' && e.kind === 'prompt').map(e => Date.parse(e.ts)), Infinity);
   const out = [];
   fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
@@ -192,19 +196,21 @@ function readPromptHistory(win, events, cov) {
     const text = humanText(String(o.display || '')).slice(0, 600);
     if (!text) return;
     const typed = /^\/([a-z][\w:-]*)(?:\s|$)/.exec(text);
-    if (typed) out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session: 'hist', tool: 'claude-history', kind: 'skill', skill: typed[1], args: '', via: 'typed' });
-    out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session: 'hist', tool: 'claude-history', kind: 'prompt', n: 0, text, correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) });
+    // Each session (or project, for old lines without a sessionId) stays separate, so a correction there does not count against a skill here.
+    const session = `hist:${o.sessionId || o.project || ''}`;
+    if (typed) out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session, tool: 'claude-history', kind: 'skill', skill: typed[1], args: '', via: 'typed' });
+    out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session, tool: 'claude-history', kind: 'prompt', n: 0, text, correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) });
   });
-  return { events: out, status: `đọc ${out.length} câu cũ hơn mọi file chat còn giữ` };
+  return { events: out, status: `read ${out.length} prompts older than every kept chat file` };
 }
 
 function readMemory(win, projectFilter, cov) {
-  if (!fs.existsSync(MEMORY_DB)) { cov.memory = 'không có file ghi nhớ'; return []; }
+  if (!fs.existsSync(MEMORY_DB)) { cov.memory = 'no memory file'; return []; }
   const probe = spawnSync('sqlite3', ['-version']);
-  if (probe.error || probe.status !== 0) { cov.memory = 'máy không có sqlite3'; return []; }
+  if (probe.error || probe.status !== 0) { cov.memory = 'sqlite3 is not installed'; return []; }
   const sql = `select id,kind,project,created_at,title,substr(body,1,500) from observations where created_at>=${win.from} and created_at<=${win.to} order by created_at`;
   const r = spawnSync('sqlite3', ['-json', '-readonly', MEMORY_DB, sql], { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (r.status !== 0) { cov.memory = `sqlite3 lỗi: ${(r.stderr || '').trim().slice(0, 120)}`; return []; }
+  if (r.status !== 0) { cov.memory = `sqlite3 error: ${(r.stderr || '').trim().slice(0, 120)}`; return []; }
   const rows = r.stdout.trim() ? JSON.parse(r.stdout) : [];
   const f = projectFilter.toLowerCase();
   return rows
@@ -216,7 +222,7 @@ function clusterKey(e) {
   const t = String(e.text || '').replace(/\/[\w./@-]+/g, '/P').replace(/[0-9a-f]{8,}|\d+/g, 'N').replace(/\s+/g, ' ').slice(0, 70);
   return [e.kind, e.mkind || '', e.area || '', e.tool_name || '', t].join('|');
 }
-// Sự kiện giống nhau (cùng loại, khu vực, đầu câu đã bỏ số và đường dẫn) gộp một id cụm.
+// Similar events (same kind, area and opening text with numbers and paths removed) share one cluster id.
 function clusterId(e) {
   return 'K' + crypto.createHash('sha1').update(clusterKey(e)).digest('hex').slice(0, 6);
 }
@@ -230,7 +236,7 @@ function clusters(events) {
   return [...m.values()].sort((a, b) => b.events.length - a.events.length);
 }
 
-// Mọi sự kiện đáng xem lại: bản báo cáo cuối phải nhắc đến từng id này.
+// Every event worth reviewing: the final report must mention each of these ids.
 function reviewable(e) {
   return ['tool_block', 'hook_signal', 'refused'].includes(e.kind)
     || (e.kind === 'prompt' && e.correction)
@@ -239,42 +245,47 @@ function reviewable(e) {
 
 function collect(a) {
   const now = Date.now();
-  const win = { from: toMs(a.from, now), to: a.to ? toMs(a.to, now) : now };
-  if (!a.from) die('Thiếu --from (vd. --from 7d hoặc --from 2026-12-01)');
-  if (win.from >= win.to) die('--from phải trước --to');
+  const win = { from: toMs(a.from, now), to: a.to ? toMs(a.to, now, 1) : now };
+  if (!a.from) die('Missing --from (e.g. --from 7d or --from 2026-12-01)');
+  if (win.from >= win.to) die('--from must be before --to');
   const cov = { files: 0, skippedByMtime: 0, lines: 0, badLines: 0, sidechain: 0, subagentFiles: 0, memory: 'ok', tools: {} };
   const events = [];
-  cov.tools['claude-code'] = fs.existsSync(PROJECTS_DIR) ? 'đã đọc' : 'không có dữ liệu';
+  cov.tools['claude-code'] = fs.existsSync(PROJECTS_DIR) ? 'read' : 'no data';
   for (const dir of fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR) : []) {
     if (a.project && !dir.toLowerCase().includes(a.project.toLowerCase())) continue;
     const full = path.join(PROJECTS_DIR, dir);
-    if (!fs.statSync(full).isDirectory()) continue;
+    if (!fs.statSync(full, NO_THROW)?.isDirectory()) continue;
     for (const f of fs.readdirSync(full).filter(n => n.endsWith('.jsonl'))) {
       const fp = path.join(full, f);
-      if (fs.statSync(fp).mtimeMs < win.from) { cov.skippedByMtime++; continue; }
+      const st = fs.statSync(fp, NO_THROW);
+      if (!st) continue;
+      if (st.mtimeMs < win.from) { cov.skippedByMtime++; continue; }
       cov.files++;
       scanFile(fp, dir, win, events, cov);
     }
     for (const sd of fs.readdirSync(full)) {
       const subDir = path.join(full, sd, 'subagents');
       if (!fs.existsSync(subDir)) continue;
-      for (const f of fs.readdirSync(subDir).filter(n => n.endsWith('.jsonl'))) {
+      // Recursive because workflow agents sit deeper; journal.jsonl is the orchestration log, not a chat.
+      for (const f of fs.readdirSync(subDir, { recursive: true }).filter(n => n.endsWith('.jsonl') && path.basename(n) !== 'journal.jsonl')) {
         const fp = path.join(subDir, f);
-        if (fs.statSync(fp).mtimeMs < win.from) { cov.skippedByMtime++; continue; }
+        const st = fs.statSync(fp, NO_THROW);
+        if (!st) continue;
+        if (st.mtimeMs < win.from) { cov.skippedByMtime++; continue; }
         cov.subagentFiles++;
         scanFile(fp, dir, win, events, cov, true);
       }
     }
   }
-  if (a.project) cov.tools['copilot-cli'] = 'bỏ qua vì --project (phiên Copilot không ghi tên dự án)';
+  if (a.project) cov.tools['copilot-cli'] = 'skipped because of --project (Copilot sessions record no project name)';
   else { const c = readCopilot(win, cov); events.push(...c.events); cov.tools['copilot-cli'] = c.status; }
   const h = readPromptHistory(win, events, cov);
-  if (a.project) { cov.tools['claude-history'] = 'bỏ qua vì --project'; }
+  if (a.project) { cov.tools['claude-history'] = 'skipped because of --project'; }
   else { events.push(...h.events); cov.tools['claude-history'] = h.status; }
   for (const [name, rel] of Object.entries(UNREAD_TOOLS)) {
-    cov.tools[name] = hasRecentFiles(path.join(HOME, rel), win.from) ? 'CÓ dữ liệu trong khoảng thời gian nhưng CHƯA có bộ đọc: chưa được rà' : 'không có dữ liệu';
+    cov.tools[name] = hasRecentFiles(path.join(HOME, rel), win.from) ? 'HAS data in the time window but NO reader yet: not reviewed' : 'no data';
   }
-  events.push(...(a.memory ? readMemory(win, a.project, cov) : (cov.memory = 'tắt bằng --no-memory', [])));
+  events.push(...(a.memory ? readMemory(win, a.project, cov) : (cov.memory = 'off (--no-memory)', [])));
   events.sort((x, y) => x.ts.localeCompare(y.ts));
   return { win, cov, events };
 }
@@ -285,14 +296,14 @@ function report(d, a) {
   events.forEach(e => { byKind[e.kind] = (byKind[e.kind] || 0) + 1; });
   const sessions = new Set(events.filter(e => e.session).map(e => e.session));
   const L = [];
-  L.push(`# Dữ liệu thô: ${new Date(win.from).toISOString()} → ${new Date(win.to).toISOString()}`, '');
-  L.push('## Độ phủ (đọc trước khi tin các con số)', '');
-  L.push(`- File chat đã đọc: ${cov.files} (bỏ qua ${cov.skippedByMtime} file cũ hơn khoảng thời gian), ${cov.lines} dòng, ${cov.badLines} dòng không đọc được, ${cov.subagentFiles} file subagent`);
-  L.push('- Công cụ:', ...Object.entries(cov.tools).map(([k, v]) => `  - ${k}: ${v}`));
-  L.push(`- Phiên có hoạt động: ${sessions.size}; ghi nhớ: ${cov.memory}`);
-  L.push(`- Sự kiện: ${Object.entries(byKind).map(([k, v]) => `${k}=${v}`).join(', ') || 'không có'}`, '');
+  L.push(`# Raw data: ${new Date(win.from).toISOString()} → ${new Date(win.to).toISOString()}`, '');
+  L.push('## Coverage (read before trusting the numbers)', '');
+  L.push(`- Chat files read: ${cov.files} (skipped ${cov.skippedByMtime} files older than the window), ${cov.lines} lines, ${cov.badLines} unreadable lines, ${cov.subagentFiles} subagent files`);
+  L.push('- Tools:', ...Object.entries(cov.tools).map(([k, v]) => `  - ${k}: ${v}`));
+  L.push(`- Sessions with activity: ${sessions.size}; memory: ${cov.memory}`);
+  L.push(`- Events: ${Object.entries(byKind).map(([k, v]) => `${k}=${v}`).join(', ') || 'none'}`, '');
 
-  // Mỗi lần gọi skill kèm 3 lời nhắn kế tiếp của người dùng: đây là chỗ thấy skill chạy trượt.
+  // Each skill call with the next 3 user messages: this is where a skill that missed shows up.
   const skills = {};
   events.forEach((e, i) => {
     if (e.kind !== 'skill') return;
@@ -302,44 +313,44 @@ function report(d, a) {
     s.followUps += next.length;
     next.filter(x => x.correction).forEach(x => s.corrections.push(x.id));
   });
-  L.push('## Skill đã dùng', '', '| Skill | Lần gọi | Phiên | Lời sửa ngay sau đó | Id lời sửa |', '|---|---:|---:|---:|---|');
+  L.push('## Skills used', '', '| Skill | Calls | Sessions | Corrections right after | Correction ids |', '|---|---:|---:|---:|---|');
   Object.entries(skills).sort((x, y) => y[1].n - x[1].n).forEach(([k, s]) =>
     L.push(`| ${k} | ${s.n} | ${s.sessions.size} | ${s.corrections.length} | ${s.corrections.join(' ') || '-'} |`));
-  if (!Object.keys(skills).length) L.push('| (không có) | | | | |');
+  if (!Object.keys(skills).length) L.push('| (none) | | | | |');
 
   const areas = {};
-  events.filter(e => ['tool_block', 'hook_signal'].includes(e.kind)).forEach(e => { (areas[e.area || 'khác'] ||= []).push(e.id); });
-  L.push('', '## Hook, lint và script đã chặn hoặc báo lỗi', '', '| Khu vực | Số lần | Id |', '|---|---:|---|');
+  events.filter(e => ['tool_block', 'hook_signal'].includes(e.kind)).forEach(e => { (areas[e.area || 'other'] ||= []).push(e.id); });
+  L.push('', '## Hooks, lint rules and scripts that blocked or errored', '', '| Area | Count | Ids |', '|---|---:|---|');
   Object.entries(areas).sort((x, y) => y[1].length - x[1].length).forEach(([k, ids]) => L.push(`| ${k} | ${ids.length} | ${ids.slice(0, 8).join(' ')}${ids.length > 8 ? ' …' : ''} |`));
-  if (!Object.keys(areas).length) L.push('| (không có) | | |');
+  if (!Object.keys(areas).length) L.push('| (none) | | |');
 
   const todo = clusters(events);
-  L.push('', `## Mục phải xử lý: ${todo.length} cụm (${todo.reduce((n, c) => n + c.events.length, 0)} sự kiện). Báo cáo cuối phải nhắc từng id cụm`, '');
+  L.push('', `## Items to handle: ${todo.length} clusters (${todo.reduce((n, c) => n + c.events.length, 0)} events). The final report must mention every cluster id`, '');
   todo.forEach(c => {
     const tools = [...new Set(c.events.map(e => e.tool))].join(',');
     const ids = c.events.slice(0, 3).map(e => e.id).join(' ');
-    L.push(`- \`${c.id}\` ×${c.events.length} [${c.kind}${c.mkind ? '/' + c.mkind : ''}${c.area ? ' ' + c.area : ''}] ${tools} ${c.events[0].ts.slice(0, 10)}→${c.events[c.events.length - 1].ts.slice(0, 10)} ví dụ: ${ids} | ${(c.text || '').replace(/\s+/g, ' ').slice(0, 160)}`);
+    L.push(`- \`${c.id}\` ×${c.events.length} [${c.kind}${c.mkind ? '/' + c.mkind : ''}${c.area ? ' ' + c.area : ''}] ${tools} ${c.events[0].ts.slice(0, 10)}→${c.events[c.events.length - 1].ts.slice(0, 10)} e.g. ${ids} | ${(c.text || '').replace(/\s+/g, ' ').slice(0, 160)}`);
   });
   return { text: L.join('\n') + '\n', todo };
 }
 
 function verify(a) {
   const dossierPath = path.join(path.dirname(path.resolve(a.verify)), 'retro-dossier.json');
-  if (!fs.existsSync(dossierPath)) die(`Không thấy ${dossierPath}; chạy collect trước, để báo cáo cuối cùng thư mục với dossier`);
+  if (!fs.existsSync(dossierPath)) die(`${dossierPath} not found; run collect first and keep the final report in the same folder as the dossier`);
   const d = JSON.parse(fs.readFileSync(dossierPath, 'utf8'));
   const final = fs.readFileSync(a.verify, 'utf8');
   const all = clusters(d.events);
-  // Một cụm chỉ tính là đã xử lý khi có dòng nhắc id kèm chữ khác (đề xuất hoặc lý do), không phải id đứng một mình.
+  // A cluster counts as handled only when a line names its id with other text (a proposal or a reason), not the id alone.
   const idRe = new RegExp(all.map(c => c.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
   const lines = final.split('\n');
   const handled = c => lines.some(l => l.includes(c.id) && l.replace(idRe, '').replace(/[\s|*#>_`,;:\-]+/g, '').length >= 12);
   const missing = all.filter(c => !handled(c));
   if (missing.length) {
-    out(`FAIL: ${missing.length} cụm chưa được báo cáo xử lý (thiếu id, hoặc id đứng một mình không kèm đề xuất hay lý do):`);
+    out(`FAIL: ${missing.length} clusters not handled by the report (id missing, or an id alone with no proposal or reason):`);
     missing.forEach(c => out(`  ${c.id} ×${c.events.length} [${c.kind}${c.area ? ' ' + c.area : ''}] ${(c.text || '').replace(/\s+/g, ' ').slice(0, 100)}`));
     process.exit(1);
   }
-  out(`PASS: báo cáo nhắc đủ ${all.length} cụm`);
+  out(`PASS: the report covers all ${all.length} clusters`);
 }
 
 function main() {
@@ -350,7 +361,7 @@ function main() {
   const { text } = report(d, a);
   fs.writeFileSync(path.join(a.out, 'retro-dossier.json'), JSON.stringify(d, null, 1));
   fs.writeFileSync(path.join(a.out, 'retro-raw.md'), text);
-  out(`OK: ${d.events.length} sự kiện → ${a.out}/retro-raw.md, retro-dossier.json`);
+  out(`OK: ${d.events.length} events → ${a.out}/retro-raw.md, retro-dossier.json`);
 }
 
 if (require.main === module) main();

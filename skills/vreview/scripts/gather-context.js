@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Gom context cho vreview và checkout đúng commit cần review vào worktree tạm.
+// Gathers context for vreview and checks out the exact commit under review into a temporary worktree.
 //   gather-context.js [branch|commit|#PR|PR-URL ...] [--base b] [--since 2h] [--path dir ...] [--exclude p ...]
 //   gather-context.js cleanup
 //   gather-context.js check-fix [report-dir]
-// Mọi lệnh git/gh đi qua execFileSync (không có shell) nên tên branch/file lạ không thể chạy lệnh.
+// Every git/gh call goes through execFileSync (no shell), so an odd branch or file name cannot run commands.
 'use strict';
 
 const { execFileSync } = require('child_process');
@@ -52,11 +52,13 @@ function parseArgs(argv) {
   return opts;
 }
 
-// git hiểu "2h" thành một ngày ngẫu nhiên chứ không phải "2 giờ trước", nên phải đổi trước khi gọi.
+// git reads "2h" as an arbitrary date rather than "2 hours ago", so convert it before calling.
 function sinceDate(value) {
   const units = { m: 'minutes', h: 'hours', d: 'days', w: 'weeks' };
   const m = value.trim().match(/^(\d+)\s*([mhdw])$/i);
   if (m) return `${m[1]} ${units[m[2].toLowerCase()]} ago`;
+  // git reads a bare date as "that day at the current time of day", which drops commits made earlier that day.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value} 00:00:00`;
   if (/ ago$|^yesterday$|^\d{4}-\d{2}-\d{2}/.test(value)) return value;
   return fail(`--since "${value}": use 30m, 2h, 1d, 1w, "3 hours ago" or YYYY-MM-DD`);
 }
@@ -85,7 +87,7 @@ function fetchRef(remote, ref) {
   return commitOf('FETCH_HEAD');
 }
 
-// Ảnh chụp working tree (cả file chưa commit, chưa track) thành một commit mà không đụng index của user.
+// Snapshots the working tree (including uncommitted and untracked files) as a commit without touching the user's index.
 function snapshot(notes) {
   const head = commitOf('HEAD');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vreview-index-'));
@@ -94,7 +96,7 @@ function snapshot(notes) {
     const realIndex = path.resolve(root, line(['rev-parse', '--git-path', 'index']));
     if (fs.existsSync(realIndex)) {
       fs.copyFileSync(realIndex, index);
-      // Bản sao phải mang mtime cũ, nếu không git bỏ sót file vừa sửa mà giữ nguyên kích thước.
+      // The copy must keep the old mtime, or git misses a file that was just edited without changing size.
       const seconds = Math.floor(fs.statSync(realIndex).mtimeMs / 1000);
       fs.utimesSync(index, seconds, seconds);
     }
@@ -105,7 +107,7 @@ function snapshot(notes) {
       GIT_AUTHOR_NAME: who, GIT_AUTHOR_EMAIL: who, GIT_COMMITTER_NAME: who, GIT_COMMITTER_EMAIL: who,
     };
     const untracked = git(['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter(Boolean);
-    // shortcut: trên 300 file chưa track thường là thư mục quên ignore; bỏ qua chúng thay vì hash hết.
+    // shortcut: more than 300 untracked files is usually a folder someone forgot to ignore; skip them instead of hashing all.
     const tooMany = untracked.length > 300;
     if (tooMany) notes.push(`${untracked.length} untracked files NOT reviewed (over 300); add them to git or .gitignore`);
     git(['add', tooMany ? '-u' : '-A'], { env });
@@ -118,7 +120,7 @@ function snapshot(notes) {
   }
 }
 
-// Branch đã merge thì base...tip rỗng: tìm merge commit đã đưa nó vào để lấy lại đúng diff.
+// For a merged branch base...tip is empty: find the merge commit that brought it in to recover the diff.
 function mergedBase(tip, baseSha) {
   const merges = tryLine(['rev-list', '--merges', '--ancestry-path', '--reverse', `${tip}..${baseSha}`]);
   for (const merge of (merges || '').split('\n').filter(Boolean)) {
@@ -141,7 +143,7 @@ function prTarget(arg, opts) {
     .find((name) => slug(line(['remote', 'get-url', name])) === slug(pr.url));
   if (!remote) fail(`PR #${pr.number} belongs to ${slug(pr.url)}, which is not a remote of this repository`);
 
-  // Luôn lấy pull/N/head: chạy được cho PR từ fork và không dính branch trùng tên đã cũ.
+  // Always fetch pull/N/head: it works for fork PRs and never picks up a stale branch with the same name.
   const head = fetchRef(remote, `pull/${pr.number}/head`);
   const baseTip = fetchRef(remote, `refs/heads/${pr.baseRefName}`);
   let base;
@@ -149,7 +151,7 @@ function prTarget(arg, opts) {
     base = mergeBase(defaultBase(opts.base).sha, head);
   } else if (pr.state === 'MERGED' && pr.mergeCommit) {
     const merge = commitOf(pr.mergeCommit.oid) || fetchRef(remote, pr.mergeCommit.oid);
-    // merge === head: base được push thẳng tới đầu PR, merge^1 chỉ còn commit cuối.
+    // merge === head: the base was pushed straight to the PR head, so merge^1 holds only the last commit.
     base = merge === head ? commitOf(`${head}~${pr.commits.length}`) : mergeBase(`${merge}^1`, head);
   } else {
     base = mergeBase(baseTip, head);
@@ -169,7 +171,7 @@ function refTarget(arg, opts, current, notes) {
   const remote = commitOf(`refs/remotes/${arg}`) || commitOf(`refs/remotes/origin/${arg}`);
   let tip = local;
   if (local && remote && local !== remote) notes.push(`local ${arg} differs from the remote copy; reviewed the local one`);
-  // Không có branch local thì fetch lại: bản remote-tracking trong máy có thể đã cũ.
+  // With no local branch, fetch again: the remote-tracking copy on this machine may be stale.
   if (!local && (remote || !commitOf(arg))) {
     try {
       tip = fetchRef('origin', `refs/heads/${arg.replace(/^origin\//, '')}`);
@@ -209,13 +211,13 @@ function resolveTargets(opts, notes) {
   }
   return names.map((arg) => (prNumber(arg) ? prTarget(prNumber(arg), opts) : refTarget(arg, opts, current, notes)))
     .filter((target) => !target.skipped || (notes.push(target.skipped), false))
-    // commit gốc không có cha: so với cây rỗng.
+    // a root commit has no parent: compare against the empty tree.
     .map((target) => ({ ...target, base: target.base || emptyTree }));
 }
 
 const BOILERPLATE = /(^|\/)(__generated__|generated)\/|\.generated\.[tj]sx?$|\.(min|bundle)\.js$|(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|go\.sum|poetry\.lock|Gemfile\.lock|composer\.lock)$/;
 
-// openapi viết tay vẫn phải review; chỉ bỏ khi đầu file tự nhận là sinh tự động.
+// A hand-written openapi file still needs review; skip it only when its header says it is generated.
 function isGenerated(file, head) {
   if (BOILERPLATE.test(file)) return true;
   if (!/(^|\/)openapi\.(json|ya?ml)$/.test(file)) return false;
@@ -240,7 +242,8 @@ function changedFiles(target, pathspecs, exclude) {
     const old = code === 'R' || code === 'C' ? status[++i] : null;
     const file = status[++i];
     const { added, deleted } = counts.get(file);
-    if (exclude.some((p) => file.includes(p))) skipped.push(['user-excluded', file]);
+    // Match whole path segments: "test" must not also exclude latest.js or contest/.
+    if (exclude.some((p) => `/${file}/`.includes(`/${p.replace(/^(\.\/|\/)+|\/+$/g, '')}/`))) skipped.push(['user-excluded', file]);
     else if (added === '-') skipped.push(['binary', file]);
     else if (isGenerated(file, target.head)) skipped.push(['generated or lockfile', file]);
     else files.push({ code, old, file, added: Number(added), deleted: Number(deleted) });
@@ -252,18 +255,18 @@ function patchOf(target, files) {
   let patch = '';
   for (let i = 0; i < files.length; i += 500) {
     const specs = files.slice(i, i + 500).flatMap((f) => [f.old, f.file]).filter(Boolean).map((f) => `:(literal)${f}`);
-    patch += git(['diff', '--no-ext-diff', '--no-textconv', '-M', target.base, target.head, '--', ...specs]);
+    patch += git(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', target.base, target.head, '--', ...specs]);
   }
   return patch;
 }
 
 function changedLines(target, file) {
-  const out = git(['diff', '--no-ext-diff', '--no-textconv', '-U0', target.base, target.head, '--', `:(literal)${file}`]);
+  const out = git(['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', target.base, target.head, '--', `:(literal)${file}`]);
   return [...out.matchAll(/^@@ \S+ \+(\d+)(?:,(\d+))? @@/gm)].map((m) => [Number(m[1]), Number(m[1]) + Number(m[2] ?? 1) - 1]);
 }
 
-// Kết quả cũ chỉ dùng lại được khi lần đó đã review xong (cleanup đánh dấu done) và không nằm trong git:
-// PR có thể commit sẵn một report giả để file của nó được bỏ qua.
+// An old result is reused only if that review finished (cleanup marks it done) and it is not tracked by git:
+// a PR could commit a fake report so that its files get skipped.
 function previousRun(reviewDir) {
   const report = path.join(reviewDir, 'REPORT.md');
   const state = path.join(reviewDir, 'run.json');
@@ -276,7 +279,7 @@ function previousRun(reviewDir) {
   }
 }
 
-// Cùng phạm vi (mode, path, exclude, từng target và base) và lịch sử đi thẳng từ tip cũ thì mới dùng lại.
+// Reuse only for the same scope (mode, path, exclude, each target and base) with history running straight from the old tip.
 function reusable(previous, scope, targets) {
   const sha = (value) => /^[0-9a-f]{40,64}$/.test(value);
   if (!previous || scope.mode === 'since' || JSON.stringify(previous.scope) !== JSON.stringify(scope)) return false;
@@ -291,13 +294,13 @@ function reusable(previous, scope, targets) {
   });
 }
 
-// Lint chỉ giữ vi phạm nằm trên dòng đã đổi; lỗi cũ không thuộc phạm vi review.
+// Lint keeps only violations on changed lines; old problems are outside the review.
 function lint(target, files, notes) {
   const script = path.join(os.homedir(), '.claude/scripts/lint-rules/run.sh');
   let names = files.filter((f) => f.code !== 'D' && /\.[cm]?[tj]sx?$/.test(f.file)).map((f) => f.file);
   if (!names.length) return [];
   if (!fs.existsSync(script)) { notes.push('lint scan unavailable (no lint-rules script)'); return []; }
-  // Rule trả kết quả dạng TSV theo dòng: tên chứa tab hoặc xuống dòng làm hỏng bản ghi và file trông như sạch.
+  // Rules print one TSV record per line: a tab or newline in a name breaks the record and the file looks clean.
   const unsafe = names.filter((n) => /[\t\n\r]/.test(n));
   if (unsafe.length) notes.push(`lint skipped for ${unsafe.length} file(s) with a tab or line break in the name`);
   names = names.filter((n) => !unsafe.includes(n)).map((n) => (n.startsWith('-') ? `./${n}` : n));
@@ -334,8 +337,8 @@ function cleanup(reviewDir) {
   tryLine(['worktree', 'prune']);
 }
 
-// Xoá kết quả lần trước để không lần chạy nào đọc nhầm kết quả của commit hay branch khác.
-function reset(reviewDir) {
+// Must run before the snapshot, or `git add -A` would capture the result folder too.
+function prepare(reviewDir) {
   if (fs.existsSync(reviewDir) && fs.lstatSync(reviewDir).isSymbolicLink()) fail('.code-review is a symlink, remove it first');
   fs.mkdirSync(reviewDir, { recursive: true });
   const exclude = path.resolve(root, line(['rev-parse', '--git-path', 'info/exclude']));
@@ -344,6 +347,10 @@ function reset(reviewDir) {
     fs.mkdirSync(path.dirname(exclude), { recursive: true });
     fs.writeFileSync(exclude, `${text}${text && !text.endsWith('\n') ? '\n' : ''}.code-review/\n`);
   }
+}
+
+// Delete the previous results so no run reads those of another commit or branch.
+function reset(reviewDir) {
   cleanup(reviewDir);
   const report = path.join(reviewDir, 'REPORT.md');
   if (fs.existsSync(report)) fs.renameSync(report, path.join(reviewDir, 'REPORT.prev.md'));
@@ -357,7 +364,7 @@ function ruleFiles(files) {
   const add = (file) => fs.existsSync(file) && found.add(file);
   add(path.join(os.homedir(), '.claude/CLAUDE.md'));
   add(path.join(os.homedir(), '.claude/skills/review-checklists/SKILL.md'));
-  // Đọc từ checkout của user, không từ worktree: PR không được tự viết rule cho chính nó.
+  // Read from the user's checkout, not the worktree: a PR must not write the rules it is judged by.
   for (const file of ['.', ...files.map((f) => f.file)]) {
     for (let dir = file === '.' ? '.' : path.dirname(file); ; dir = path.dirname(dir)) {
       add(path.join(root, dir, 'CLAUDE.md'));
@@ -375,10 +382,12 @@ function collect(argv, reviewDir) {
     return `:(literal)${rel || '.'}`;
   });
   const previous = previousRun(reviewDir);
-  reset(reviewDir);
+  prepare(reviewDir);
   const notes = [];
   const targets = resolveTargets(opts, notes);
   if (!targets.length) fail(notes.join('; ') || 'nothing to review');
+  // Delete only once the review target is certain: a mistyped branch name must not lose the old report.
+  reset(reviewDir);
 
   const scope = {
     mode: opts.since ? 'since' : opts.paths.length ? 'path' : 'diff',
@@ -421,7 +430,7 @@ function collect(argv, reviewDir) {
     target.files = files;
     if (!files.length) return;
     target.worktree = fs.mkdtempSync(path.join(reviewDir, 'wt-'));
-    // hooksPath: không chạy hook do nội dung được review mang theo; symlinks=false: không theo link ra ngoài repo.
+    // hooksPath: never run hooks shipped by the content under review; symlinks=false: never follow links out of the repo.
     git(['-c', 'core.hooksPath=/dev/null', '-c', 'core.symlinks=false', 'worktree', 'add', '-q', '--force', '--detach', target.worktree, target.head],
       { env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
     const lines = files.reduce((sum, f) => sum + f.added + f.deleted, 0);
@@ -485,7 +494,7 @@ function collect(argv, reviewDir) {
   return [`CONTEXT: ${path.join(reviewDir, 'CONTEXT.txt')}`, ...summary, ...notes.map((n) => `NOTE: ${n}`)].join('\n');
 }
 
-// Fix mode sửa và commit vào checkout của user, nên checkout phải đúng là thứ đã review.
+// Fix mode edits and commits in the user's checkout, so the checkout must be exactly what was reviewed.
 function checkFix(reviewDir) {
   let targets;
   try {
@@ -513,7 +522,7 @@ function main(argv) {
   const reviewDir = path.join(root, '.code-review');
   if (argv[0] === 'cleanup') {
     cleanup(reviewDir);
-    // Đây là bước cuối của một lần review: chỉ từ đây report mới được phép dùng lại.
+    // This is the last step of a review: only from here on may the report be reused.
     const state = path.join(reviewDir, 'run.json');
     if (fs.existsSync(state) && fs.existsSync(path.join(reviewDir, 'REPORT.md'))) {
       fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, 'utf8')), done: true }, null, 1));

@@ -1,5 +1,5 @@
 #!/bin/bash
-# DB .update() trong catch block không có .catch() → nếu update lỗi, record kẹt state cũ vĩnh viễn
+# DB .update() in a catch block without .catch() → if the update fails, the record is stuck in its old state forever
 # FIX: await db.update(...).catch(err => logger.error(err, 'failed to update status'))
 # EXAMPLES:
 #   ❌ } catch (err) { await db.update(table).set({ status: 'FAILED' }); }

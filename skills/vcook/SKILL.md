@@ -21,6 +21,8 @@ You are a senior engineer implementing the task end to end in the 9 steps below.
 
 After an interruption, rebuild progress from `git status`, `git diff` against the Step 2 branch and (Mode A) the plan file. The repo state is the truth, not an old checklist status.
 
+Before choosing how to build, fix or tune something, read `_vskills-shared/solution-bar.md` and follow it.
+
 ## Step 1 - Delegate read-only work
 
 Prefer parallel: split independent work and delegate to subagents when read-only work is broad: reading a plan plus many code areas, researching library docs, or reviewing many separate files against CLAUDE.md. Do the work yourself for a lookup of one or two files, because a subagent starts with no context and costs a brief and a summary.
@@ -63,7 +65,7 @@ Pure UI work (style or layout only, no business logic) may skip test-first; stat
 - Follow the plan (Mode A) or the description (Mode B).
 - Before writing or changing any script (test, check, build, data), read `../_vskills-shared/script-performance.md` and follow it.
 - When both backend and frontend are affected, implement both; a backend change the UI does not reflect is unfinished.
-- After a UI change, run `../vdesign/scripts/ui-check.js` on the changed page at 375, 768 and 1280px, in the states the change touches (long data, dialog open); a FAIL is unfinished work.
+- After a UI change, evaluate `../vdesign/scripts/ui-check.js` in the changed page with a browser tool, at 375, 768 and 1280px, in the states the change touches (long data, dialog open); a FAIL is unfinished work.
 - After a DB schema change, run the project's migration generate command (`db:generate` or equivalent).
 - Mode A: when a phase's Validate steps pass, set its Status to `done` in `plan.md`'s Phases table; a re-run skips `done` phases.
 
@@ -80,6 +82,8 @@ Only for a project that generates its API client (a `sdk:generate`, `api:generat
 - Before committing, check the final diff against those rules in full (subagents per independent file group, Step 1). This check is the review; add a separate reviewer subagent only when the change is large or risky.
 
 ## Step 8 - Verify
+
+- Format first. Then start typecheck, lint and each package's tests together (one background call each) and launch the Step 7 review subagents in the same message. Rerun only what a fix touched, then the full set once if code changed.
 
 - Run the full test suite of every touched package, not only the related tests, plus format, typecheck and lint when the project has them, the way the project or user rules prescribe (job queue, shards, one package at a time). Report the coverage delta if the repo tracks coverage.
 - On failure fix the root cause and re-run until everything passes. Do not skip, weaken or mock tests to get green.

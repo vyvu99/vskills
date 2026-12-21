@@ -1,7 +1,7 @@
 #!/bin/bash
-# CANDIDATE: INSERT/UPDATE không có RETURNING clause — phải re-query để lấy DB-authoritative value
-# FIX: Tăng lookahead từ 5 lên 15 lines để bắt Drizzle chains dài
-# Drizzle-specific: chỉ flag khi line hoặc 2 lines trước có db./tx. (xác nhận là DB call)
+# CANDIDATE: INSERT/UPDATE without a RETURNING clause — requires a re-query to get the DB-authoritative value
+# FIX: Raise the lookahead from 5 to 15 lines to catch long Drizzle chains
+# Drizzle-specific: only flag when the line or the 2 lines before it contain db./tx. (confirms a DB call)
 RULE_ID="backend-upsert-insert-no-returning-candidate"
 for file in "$@"; do
   [[ "$file" =~ -(repository|repo|service)\.(ts|tsx)$ ]] || continue
@@ -13,7 +13,7 @@ for file in "$@"; do
     if ! echo "$context_before" | grep -qE "(db|tx|database|trx)\.[a-zA-Z]"; then
       continue
     fi
-    # Check next 15 lines for .returning() — Drizzle chains thường dài 5-12 lines
+    # Check next 15 lines for .returning() — Drizzle chains are often 5-12 lines long
     context_after=$(sed -n "${line_num},$((line_num + 15))p" "$file" 2>/dev/null)
     if ! echo "$context_after" | grep -qE "\.returning\s*\(|returning:"; then
       printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "$line_num" "${hit#*:}"

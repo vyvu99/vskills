@@ -1,7 +1,7 @@
 #!/bin/bash
-# Fire-and-forget async call không có .catch() → silent failure, HIPAA audit gap
-# Pattern: method call không có await trên cùng dòng → caller không xử lý rejection
-# FIX: Thêm .catch((err) => logAsyncFailure('context', err, { metadata }))
+# Fire-and-forget async call without .catch() → silent failure, HIPAA audit gap
+# Pattern: method call with no await on the same line → the caller does not handle the rejection
+# FIX: Add .catch((err) => logAsyncFailure('context', err, { metadata }))
 # EXAMPLES:
 #   ❌ activityLog.logHistory(...)                        ← no await, no .catch()
 #   ✅ activityLog.logHistory(...).catch((err) => logAsyncFailure('audit', err))
@@ -9,7 +9,7 @@ RULE_ID="backend-fire-forget-no-catch"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  # Scope: service, route, handler files — nơi fire-and-forget thường xảy ra
+  # Scope: service, route, handler files — where fire-and-forget usually happens
   [[ "$file" =~ -(service|route|handler|controller)\.(ts|tsx)$ ]] || continue
   # Detect: fire-and-forget method calls (no await, no .catch on same line)
   # Targets: common audit/notification methods that must not silently fail

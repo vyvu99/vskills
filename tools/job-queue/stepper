@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # stepper: run the NN-name.sh steps of a folder in order, each through jobq. Usage: stepper <dir> [--from NN] [--reset] [-t SEC] [-- args for the steps]
-# Bước đã PASS được ghi vào <dir>/.state; chạy lại sẽ bỏ qua và tiếp từ bước lỗi. Dừng ở bước FAIL đầu tiên.
+# Steps that PASSed are recorded in <dir>/.state; a rerun skips them and resumes from the failed step. Stops at the first FAIL.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 DIR=${1:-}; { [ -n "$DIR" ] && [ -d "$DIR" ]; } || { echo "FAIL: missing step folder" >&2; sed -n '2p' "$0" >&2; exit 2; }
-shift; FROM=00; RESET=0; TO=${JOBQ_TIMEOUT:-900}
+shift; FROM=00; RESET=0; TO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) FROM=${2:?}; shift 2 ;; --reset) RESET=1; shift ;; -t) TO=${2:?}; shift 2 ;;
@@ -19,7 +19,7 @@ for step in "$DIR"/[0-9][0-9]-*.sh; do
   [ "${name%%-*}" \< "$FROM" ] && continue
   grep -qx "$name" "$STATE" && { echo "SKIP $name (already passed)"; continue; }
   start=$(date +%s)
-  if "$HERE/jobq" run -t "$TO" -- bash "$step" "$@"; then
+  if "$HERE/jobq" run ${TO:+-t "$TO"} -- bash "$step" "$@"; then
     echo "$name" >> "$STATE"; echo "PASS $name ($(( $(date +%s) - start ))s)"
   else
     rc=$?; echo "FAIL $name (exit $rc): fix it, then rerun the same command to resume from this step"; exit "$rc"

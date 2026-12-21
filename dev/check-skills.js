@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deterministic lint over skills/*/SKILL.md (+ SKILL.vi.md) pairs — no Claude invocation.
+// Deterministic lint over skills/*/SKILL.md — no Claude invocation.
 // Plain Node built-ins only (no js-yaml dep) — frontmatter here is flat scalar
 // `key: value` lines plus one nested `metadata:` block, so a hand-rolled
 // line-based parser is sufficient (see phase-01-skill-structure-lint.md §Architecture).
@@ -94,23 +94,23 @@ function checkSkill(skillName, skillDir) {
 
   const fm = parseFrontmatter(lines);
   if (!fm) {
-    addViolation(skillName, 'frontmatter-missing', 'SKILL.md không có frontmatter hợp lệ (thiếu cặp --- mở đầu)');
+    addViolation(skillName, 'frontmatter-missing', 'SKILL.md has no valid frontmatter (missing the opening --- pair)');
     return;
   }
 
   const bodyLineCount = lines.length - fm.bodyStartIndex;
   if (bodyLineCount >= 500) {
-    addViolation(skillName, 'body-length', `${bodyLineCount} dòng (>= 500)`);
+    addViolation(skillName, 'body-length', `${bodyLineCount} lines (>= 500)`);
   }
 
   for (const key of fm.fields.keys()) {
     if (!ALLOWED_FIELDS.includes(key)) {
-      addViolation(skillName, 'frontmatter-field', `field "${key}" không nằm trong allowlist`);
+      addViolation(skillName, 'frontmatter-field', `field "${key}" is not in the allowlist`);
     }
   }
 
   for (const key of ['name', 'description']) {
-    if (!(fm.fields.get(key) || '').trim()) addViolation(skillName, 'frontmatter-required', `thiếu field "${key}"`);
+    if (!(fm.fields.get(key) || '').trim()) addViolation(skillName, 'frontmatter-required', `missing field "${key}"`);
   }
 
   const description = fm.fields.get('description');
@@ -118,32 +118,20 @@ function checkSkill(skillName, skillDir) {
 
   if (description !== undefined) {
     if (description.length > 1024) {
-      addViolation(skillName, 'description-length', `${description.length} ký tự (> 1024)`);
+      addViolation(skillName, 'description-length', `${description.length} characters (> 1024)`);
     }
     const combinedLength = description.length + whenToUse.length;
     if (combinedLength > 1536) {
-      addViolation(skillName, 'description-combined-length', `description+when_to_use ${combinedLength} ký tự (> 1536)`);
+      addViolation(skillName, 'description-combined-length', `description+when_to_use ${combinedLength} characters (> 1536)`);
     }
     // Block scalars normally collapse to a single line during parsing above —
     // a literal "\n" surviving in the joined value means it was hardcoded raw.
     if (description.includes('\\n')) {
-      addViolation(skillName, 'description-format', 'description chứa "\\n" literal thay vì text single-line thực sự');
+      addViolation(skillName, 'description-format', 'description holds a literal "\\n" instead of real single-line text');
     }
     // Advisory only — regex-based first-person detection is unreliable.
     if (/^(you\b|i\s|we\s)/i.test(description.trim())) {
-      addViolation(skillName, 'description-person', 'description có thể đang viết ở ngôi thứ nhất/thứ hai (you/I/we) thay vì ngôi thứ ba', true);
-    }
-  }
-
-  const viPath = path.join(skillDir, 'SKILL.vi.md');
-  if (fs.existsSync(viPath)) {
-    const viLines = splitLines(fs.readFileSync(viPath, 'utf8'));
-    if (viLines.length !== lines.length) {
-      addViolation(
-        skillName,
-        'en-vi-parity',
-        `SKILL.md ${lines.length} dòng vs SKILL.vi.md ${viLines.length} dòng (lệch ${Math.abs(lines.length - viLines.length)})`,
-      );
+      addViolation(skillName, 'description-person', 'description may be written in first/second person (you/I/we) instead of third person', true);
     }
   }
 }
@@ -155,7 +143,7 @@ function checkReferences(skillName, skillDir) {
   const profile = fs.existsSync(profilePath) ? fs.readFileSync(profilePath, 'utf8') : '';
   const sections = new Set([...profile.matchAll(/^## (§\d+)/gm)].map((m) => m[1]));
   const refsDir = path.join(skillDir, 'references');
-  const files = ['SKILL.md', 'SKILL.vi.md'].map((f) => path.join(skillDir, f));
+  const files = [path.join(skillDir, 'SKILL.md')];
   if (fs.existsSync(refsDir)) files.push(...fs.readdirSync(refsDir).map((f) => path.join(refsDir, f)));
 
   for (const file of files.filter((f) => f.endsWith('.md') && fs.existsSync(f))) {
@@ -165,23 +153,47 @@ function checkReferences(skillName, skillDir) {
     for (const [, other, ref] of text.matchAll(/(?:\b(v[a-z]+)\/)?\b((?:_vskills-shared|references)\/[\w-]+\.md)/g)) {
       const base = ref.startsWith('_') ? SKILLS_DIR : other ? path.join(SKILLS_DIR, other) : skillDir;
       if (!fs.existsSync(path.join(base, ref))) {
-        addViolation(skillName, 'broken-reference', `${where} trỏ tới "${ref}" không tồn tại`);
+        addViolation(skillName, 'broken-reference', `${where} points to "${ref}", which does not exist`);
       }
     }
     // Only `repo-profile.md §N` style pointers: a bare §N may mean a section of another file.
-    for (const [, list] of text.matchAll(/repo-profile(?:\.md)?`? ((?:§\d+(?:, | and | và )?)+)/g)) {
+    for (const [, list] of text.matchAll(/repo-profile(?:\.md)?`? ((?:§\d+(?:, | and )?)+)/g)) {
       for (const section of list.match(/§\d+/g)) {
         if (!sections.has(section)) {
-          addViolation(skillName, 'broken-section', `${where} trỏ tới repo-profile ${section} không tồn tại`);
+          addViolation(skillName, 'broken-section', `${where} points to repo-profile ${section}, which does not exist`);
         }
       }
     }
   }
 }
 
+// An eval left behind by a removed skill still bills model calls, and its "must not trigger" cases always pass.
+function checkEvals() {
+  for (const kind of ['trigger', 'behavior']) {
+    const dir = path.join(ROOT, 'dev', 'evals', kind);
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir)) {
+      if (kind === 'trigger' ? !entry.endsWith('.json') : entry.startsWith('.')) continue;
+      const name = entry.replace(/\.json$/, '');
+      if (!fs.existsSync(path.join(SKILLS_DIR, name))) addViolation(name, 'orphan-eval', `dev/evals/${kind}/${entry} has no matching skill`);
+    }
+  }
+}
+
+// CONTRIBUTING.md tells contributors what CI runs, so every CI command must be listed there.
+function checkContributing() {
+  const ciPath = path.join(ROOT, '.github', 'workflows', 'ci.yml');
+  const docPath = path.join(ROOT, 'CONTRIBUTING.md');
+  if (!fs.existsSync(ciPath) || !fs.existsSync(docPath)) return;
+  const doc = fs.readFileSync(docPath, 'utf8');
+  for (const [, script] of fs.readFileSync(ciPath, 'utf8').matchAll(/^\s*- run: (?:.*\s)?(\S+)$/gm)) {
+    if (!doc.includes(script)) addViolation('CONTRIBUTING', 'ci-undocumented', `missing CI command "${script}"`);
+  }
+}
+
 function checkLintRules() {
-  const rulesDir = path.join(ROOT, 'scripts', 'lint-rules', 'rules');
-  const registryPath = path.join(ROOT, 'scripts', 'lint-rules', 'config', 'rule-registry.json');
+  const rulesDir = path.join(ROOT, 'tools', 'lint-rules', 'rules');
+  const registryPath = path.join(ROOT, 'tools', 'lint-rules', 'config', 'rule-registry.json');
   if (!fs.existsSync(rulesDir) || !fs.existsSync(registryPath)) return;
 
   const registryIds = new Set(Object.keys(JSON.parse(fs.readFileSync(registryPath, 'utf8'))));
@@ -194,16 +206,16 @@ function checkLintRules() {
     scriptIds.add(id);
 
     if (!(fs.statSync(fullPath).mode & 0o111)) {
-      addViolation('lint-rules', 'rule-executable', `"${entry}" thiếu quyền thực thi (chmod +x)`);
+      addViolation('lint-rules', 'rule-executable', `"${entry}" is not executable (chmod +x)`);
     }
     if (!registryIds.has(id)) {
-      addViolation('lint-rules', 'rule-registry-mismatch', `script "${id}" không có entry trong rule-registry.json`);
+      addViolation('lint-rules', 'rule-registry-mismatch', `script "${id}" has no entry in rule-registry.json`);
     }
   }
 
   for (const id of registryIds) {
     if (!scriptIds.has(id)) {
-      addViolation('lint-rules', 'rule-registry-mismatch', `registry entry "${id}" không có script tương ứng trong rules/`);
+      addViolation('lint-rules', 'rule-registry-mismatch', `registry entry "${id}" has no matching script in rules/`);
     }
   }
 }
@@ -214,16 +226,18 @@ function main() {
     const full = path.join(SKILLS_DIR, name);
     if (!fs.statSync(full).isDirectory()) return false;
     if (fs.existsSync(path.join(full, 'SKILL.md'))) return true;
-    addViolation(name, 'skill-md-missing', 'thư mục skill không có SKILL.md');
+    addViolation(name, 'skill-md-missing', 'skill folder has no SKILL.md');
     return false;
   });
-  if (skillNames.length === 0) addViolation('skills', 'no-skills', `không tìm thấy skill nào trong ${SKILLS_DIR}`);
+  if (skillNames.length === 0) addViolation('skills', 'no-skills', `no skills found in ${SKILLS_DIR}`);
 
   for (const name of skillNames) {
     checkSkill(name, path.join(SKILLS_DIR, name));
     checkReferences(name, path.join(SKILLS_DIR, name));
   }
   checkLintRules();
+  checkEvals();
+  checkContributing();
 
   const skillsSeen = new Set(violations.map((v) => v.skill));
   for (const v of violations) {

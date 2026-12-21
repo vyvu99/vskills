@@ -22,6 +22,8 @@ If `$ARGUMENTS` is empty, ask with `AskUserQuestion` for the specs path (suggest
 
 **Scope:** this skill writes only `plans/<feature-slug>/plan.md` and its phase files. It does not edit the specs file or any source code.
 
+Before choosing how to build, fix or tune something, read `_vskills-shared/solution-bar.md` and follow it.
+
 ## Step 1 - Read the specs and scout the code
 
 1. Read the whole specs file: Decisions, Edge Cases, Experience Specs, Open Questions. A P0 still open -> stop, list it and suggest `/vspecs`.

@@ -40,11 +40,13 @@ Format before the checks so they verify the final code. Use the first that appli
 
 ## 3. Run the checks
 
-One stage at a time: typecheck, then build, then lint, then test.
+Lint needs no build output, so it runs alongside typecheck and build, within the same cap; where typecheck needs built dependencies, build those first. Test runs after the build.
 
 - Command per stage: typecheck uses the `typecheck` script, then `type-check`, then the `tsc --noEmit` binary; build uses the `build` script and skips packages without one; lint uses `lint`, then `lint:check`, then the `eslint .` binary; test (only with `--test`) prefers `test:run`/`test:ci` over a watch-mode `test`. A package without `tsconfig.json` has no typecheck, which is not an error. Scripts and binaries have different command forms (§1).
 - Build in a workspace follows dependency order: `pnpm --filter <a> --filter <b> --workspace-concurrency=3 run build` or `bun run --filter`. With npm or yarn, build dependencies first, one at a time.
 - Other stages: one line per package, at most 3 per Bash call, each call ending in `wait` with the tool timeout at 600000 ms:
+
+With `jobq`, skip the template below: queue wait has no limit, so a foreground call can be killed while commands are still queued. Issue one `jobq run -- <command>` per Bash call with `run_in_background: true`, all in one message.
 
 ```bash
 (<command>; echo "exit=$?") > <dir>/<stage>-<safe-name>.log 2>&1 &

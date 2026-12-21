@@ -3,7 +3,7 @@ name: vsweep
 description: "Unattended, time-boxed sweep through an open-ended body of work (audit, backlog, research, writing, data cleanup, ops checklist, brainstorming): dispatches subagents, finishes and verifies clear-cut items, logs ambiguous ones as pending decisions, and on resume implements the user's answers."
 argument-hint: "[--until <HH:MM>|<duration>] [--resume] [topic/scope hint]"
 user-invocable: true
-when_to_use: "Use for an open-ended pass with a deadline and no fixed task list: 'audit the whole system until morning', 'brainstorm every angle for 2 hours', 'work through the backlog while I'm away', 'kiểm tra toàn hệ thống tới sáng', or --resume with decisions on a previous sweep. Not for a single well-defined task."
+when_to_use: "Use for an open-ended pass with a deadline and no fixed task list: 'audit the whole system until morning', 'brainstorm every angle for 2 hours', 'work through the backlog while I'm away', or --resume with decisions on a previous sweep. Not for a single well-defined task."
 metadata:
   author: vyvu
   version: "2.2.0"
@@ -19,6 +19,8 @@ $ARGUMENTS
 ```
 
 `--resume` or decisions on logged findings: read `references/resume-mode.md`; it replaces Phases 1-4, while the standing rules and Phases 5-6 still apply.
+
+Before choosing how to build, fix or tune something, read `_vskills-shared/solution-bar.md` and follow it.
 
 ## Standing rules
 

@@ -47,9 +47,9 @@ Bộ cài tự tìm các CLI AI trên máy và thiết lập cho từng CLI: ski
 
 Một CLI được tính là có trên máy khi lệnh của nó nằm trong `PATH`. Trình soạn thảo không có lệnh (Cline, Zed, Junie, Cursor) thì xét thư mục cấu hình.
 
-- **An toàn mặc định.** Không xoá gì của bạn. Tệp nằm vướng đường được chuyển sang `<tên>.bak.<giờ>`, hook và tệp chỉ dẫn của bạn được giữ nguyên, chạy lại không thêm trùng.
+- **An toàn mặc định.** Không xoá gì của bạn. Tệp nằm vướng đường được chuyển sang `<tên>.bak.<giờ>` (thư mục skill do bạn tự liên kết được chuyển vào `skills.bak/`), hook và tệp chỉ dẫn của bạn được giữ nguyên, chạy lại không thêm trùng.
 - **Sửa trong repo.** Skill là symlink, nên hãy sửa tệp trong thư mục này, đừng sửa qua `~/.claude/skills/...`.
-- **Hai tuỳ chọn.** `--dry-run` cho xem việc sẽ làm mà không đổi gì. `--lang=vi` cài bản skill tiếng Việt (mặc định là `en`).
+- **Xem trước.** `--dry-run` cho xem việc sẽ làm mà không đổi gì. Skill chỉ có bản tiếng Anh.
 
 > [!NOTE]
 > Skill được viết cho Claude Code, và các bài kiểm tra hành vi chỉ chạy ở đó. Với CLI khác, tệp được liên kết và nạp được, nhưng chưa ai kiểm tra quy trình có chạy giống hệt hay không.

@@ -22,6 +22,8 @@ If `$ARGUMENTS` is empty, ask with `AskUserQuestion`: which feature the specs ar
 
 **Scope:** this skill writes only `plans/specs/*.md` and recon reports under `plans/reports/`. It never edits source code.
 
+Before choosing how to build, fix or tune something, read `_vskills-shared/solution-bar.md` and follow it.
+
 ## Step 1 - Reconnaissance
 
 Do 1 and 2 directly; run 3, 4 and 5 as parallel subagents.
@@ -146,7 +148,7 @@ The `ID` column reuses the Type-Number scheme of Edge Cases (`UI-1`, `FLOW-3`); 
 
 ## Rules
 
-- **Language:** project `CLAUDE.md` `## Ngôn ngữ` / `## Language` section, then `~/.claude/CLAUDE.md`, else English. Plain language a non-technical reader follows, written by the rules in `_vskills-shared/plain-writing.md`: give any unavoidable technical term its own short sentence the first time it appears, not a bracket.
+- **Language:** project `CLAUDE.md` `## Language` section (or an equivalent heading in any language), then `~/.claude/CLAUDE.md`, else English. Plain language a non-technical reader follows, written by the rules in `_vskills-shared/plain-writing.md`: give any unavoidable technical term its own short sentence the first time it appears, not a bracket.
 - **No code identifiers in the specs file**, not even in a reference-matrix style file. Technical evidence stays in the `plans/reports/*-recon.md` file; the specs carry only what a fact means for a real user or role.
 - **No implementation-status marker** on any Decision, Edge Case or table row. A spec states intended behavior regardless of how much is built; whether code matches is `vplan`'s PASS/FAIL/MISSING comparison, and writing it back would make the spec stale as soon as the code changes.
 - **No comparison requested:** drop the Compare field and focus on the gap between current behavior and expectation.

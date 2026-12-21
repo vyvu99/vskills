@@ -1,6 +1,6 @@
 #!/bin/bash
-# `as` cast trên JSONB field đã có .$type<T>() trong Drizzle schema → mask union branches
-# FIX: Xóa cast, dùng trực tiếp — Drizzle infer type đúng từ .$type<T>()
+# `as` cast on a JSONB field that already has .$type<T>() in the Drizzle schema → masks union branches
+# FIX: Remove the cast and use it directly — Drizzle infers the correct type from .$type<T>()
 # EXAMPLES:
 #   ❌ const family = profile.familyData as StudentFamilyData | null;
 #   ✅ const family = profile.familyData;  // Drizzle infer: FamilyData = Student | Professional

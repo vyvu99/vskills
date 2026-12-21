@@ -1,5 +1,5 @@
 #!/bin/bash
-# CANDIDATE: DB query trực tiếp trong route/handler file — business logic phải ở service
+# CANDIDATE: DB query directly in a route/handler file — business logic belongs in the service
 RULE_ID="backend-db-query-in-route-candidate"
 for file in "$@"; do
   [[ "$file" =~ -(route|handler|controller|router)\.(ts|tsx)$ ]] || continue

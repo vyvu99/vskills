@@ -1,6 +1,6 @@
 #!/bin/bash
-# CANDIDATE: logger.error/warn nhận Error object bọc trong object literal — mất stack trace
-# Rule: logger.error(err, 'msg') hoặc logger.error({ ctx }, 'msg') — KHÔNG wrap err vào object
+# CANDIDATE: logger.error/warn gets the Error object wrapped in an object literal — the stack trace is lost
+# Rule: logger.error(err, 'msg') or logger.error({ ctx }, 'msg') — do NOT wrap err in an object
 RULE_ID="backend-logger-error-wrapped-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue

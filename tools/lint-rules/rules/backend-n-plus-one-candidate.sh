@@ -1,10 +1,10 @@
 #!/bin/bash
-# CANDIDATE: await DB call bên trong .map(async/.forEach(async — N+1 query pattern
+# CANDIDATE: awaited DB call inside .map(async/.forEach(async — N+1 query pattern
 RULE_ID="backend-n-plus-one-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  # Flag .map(async và .forEach(async — cần verify xem body có DB call không
+  # Flag .map(async and .forEach(async — check whether the body makes a DB call
   grep -nE "\.(map|forEach|filter|reduce)\s*\(\s*async" "$file" 2>/dev/null | while IFS= read -r hit; do
     line_num="${hit%%:*}"
     # Check within next 10 lines for DB-related calls

@@ -1,6 +1,6 @@
 #!/bin/bash
-# void operator trên async function call → floating promise, error bị nuốt hoàn toàn
-# FIX: asyncFn().catch(() => setStatus('failed')) hoặc .catch(logAsyncFailure)
+# void operator on an async function call → floating promise, the error is swallowed completely
+# FIX: asyncFn().catch(() => setStatus('failed')) or .catch(logAsyncFailure)
 # EXAMPLES:
 #   ❌ void downloadPdfFile(url);
 #   ❌ void sendAnalytics(data);

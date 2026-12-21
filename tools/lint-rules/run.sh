@@ -1,10 +1,10 @@
 #!/bin/bash
-# Entry point cho lint-rules scanner
+# Entry point for the lint-rules scanner
 # Usage: bash run.sh [file1 file2 ...]
-# Output: SCRIPT_SCAN.json (có git blame) + stdout
-# Không có args → scan file đã sửa so với HEAD và file mới chưa git add (trong thư mục hiện tại)
-# Exit: 0 đã scan (kể cả khi có vi phạm), 2 không scan được gì. LINT_STRICT=1: 1 khi có vi phạm, 2 khi có lỗi bất kỳ.
-# Rule riêng của project: đặt ở local/rules/ + local/rule-registry.json (git bỏ qua)
+# Output: SCRIPT_SCAN.json (with git blame) + stdout
+# No args → scan files modified against HEAD and new files not yet git added (in the current directory)
+# Exit: 0 scanned (even with violations), 2 nothing could be scanned. LINT_STRICT=1: 1 on violations, 2 on any error.
+# Project-specific rules: put them in local/rules/ + local/rule-registry.json (ignored by git)
 set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,10 +25,10 @@ else
   git rev-parse --is-inside-work-tree &>/dev/null || die "not a git repository: pass the files to scan as arguments"
   while IFS= read -r line; do
     [[ -f "$line" ]] && files+=("$line")
-  done < <({ git diff --name-only --relative HEAD 2>/dev/null || git ls-files; git ls-files -o --exclude-standard; } | grep -E '\.(ts|tsx|js|jsx)$' | grep -v node_modules | sort -u)
+  done < <({ git diff -z --name-only --relative HEAD 2>/dev/null || git ls-files -z; git ls-files -z -o --exclude-standard; } | tr '\0' '\n' | grep -E '\.(ts|tsx|js|jsx)$' | grep -v node_modules | sort -u)
 fi
 
-# timeout command: GNU coreutils (Linux hoặc macOS via brew install coreutils)
+# timeout command: GNU coreutils (Linux, or macOS via brew install coreutils)
 if command -v timeout &>/dev/null; then
   TIMEOUT_CMD="timeout 30s"
 elif command -v gtimeout &>/dev/null; then
@@ -37,10 +37,10 @@ else
   TIMEOUT_CMD=""
 fi
 
-# Đọc registry một lần duy nhất → temp file "rule_id<TAB>scope<TAB>confidence" (không dùng
-# declare -A vì bash 3.2 stock trên macOS không hỗ trợ associative array)
-SCOPE_MAP_FILE="$(mktemp)"
-trap 'rm -f "$SCOPE_MAP_FILE"' EXIT
+# Read the registry only once → temp file "rule_id<TAB>scope<TAB>confidence" (no
+# declare -A because the stock bash 3.2 on macOS has no associative arrays)
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 node -e '
   const fs = require("fs");
   for (const file of process.argv.slice(1)) {
@@ -48,44 +48,65 @@ node -e '
     const r = JSON.parse(fs.readFileSync(file, "utf8"));
     for (const id in r) console.log([id, r[id].scope || "", r[id].confidence || ""].join("\t"));
   }
-' "$SCRIPT_DIR/config/rule-registry.json" "$SCRIPT_DIR/local/rule-registry.json" > "$SCOPE_MAP_FILE" || die "cannot read rule-registry.json"
+' "$SCRIPT_DIR/config/rule-registry.json" "$SCRIPT_DIR/local/rule-registry.json" > "$TMP_DIR/map" || die "cannot read rule-registry.json"
 
-# Mỗi rule in TSV vi phạm; hai dòng đánh dấu __RAN__/__ERROR__ để merger không ghi "passed" cho rule không chạy
+SCOPE_MAP=$'\n'"$(<"$TMP_DIR/map")"$'\n'
+JOBS="${LINT_JOBS:-4}"
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || JOBS=4
+
+run_rule() { # script
+  local script="$1" rule_id row scope="" confidence="" f rc scoped_files=()
+  rule_id="${script##*/}"; rule_id="${rule_id%.sh}"
+  if [[ "$SCOPE_MAP" == *$'\n'"$rule_id"$'\t'* ]]; then
+    row="${SCOPE_MAP#*$'\n'"$rule_id"$'\t'}"; row="${row%%$'\n'*}"
+    scope="${row%%$'\t'*}"; confidence="${row#*$'\t'}"
+  fi
+  # LINT_MIN_CONFIDENCE=high: the automatic hook runs only high-confidence rules, to stay light and misfire less
+  [[ -z "${LINT_MIN_CONFIDENCE:-}" || "$confidence" == "$LINT_MIN_CONFIDENCE" ]] || return 0
+  for f in "${files[@]}"; do
+    if [[ -z "$scope" ]]; then scoped_files+=("$f"); continue; fi
+    [[ "$f" =~ $scope ]]; rc=$?
+    [[ $rc -eq 0 ]] && scoped_files+=("$f")
+    [[ $rc -gt 1 ]] && { printf '__ERROR__\t%s: invalid scope regex\n' "$rule_id"; break; }
+  done
+  [[ ${#scoped_files[@]} -eq 0 ]] && return 0
+  # the time limit is per batch, so that when scanning many files one slow rule does not lose all its results
+  rc=0
+  for ((f = 0; f < ${#scoped_files[@]}; f += 50)); do
+    $TIMEOUT_CMD bash "$script" "${scoped_files[@]:f:50}" || rc=1
+  done
+  if [[ $rc -eq 0 ]]; then
+    printf '__RAN__\t%s\n' "$rule_id"
+  else
+    printf '__ERROR__\t%s: timed out or failed\n' "$rule_id"
+  fi
+}
+
+# Each rule prints violations as TSV; the __RAN__/__ERROR__ marker lines keep the merger from recording "passed" for a rule that did not run
 scan() {
-  local e script rule_id scope f rc
+  local e script rules=() w i
   for e in ${errors[@]+"${errors[@]}"}; do printf '__ERROR__\t%s\n' "$e"; done
   [[ ${#files[@]} -gt 0 ]] || return 0
   for script in "$SCRIPT_DIR"/rules/*.sh "$SCRIPT_DIR"/local/rules/*.sh; do
-    [[ -x "$script" ]] || continue
-    rule_id="$(basename "$script" .sh)"
-    # LINT_MIN_CONFIDENCE=high: hook tự động chỉ chạy rule độ tin cậy cao để nhẹ máy và ít báo nhầm
-    if [[ -n "${LINT_MIN_CONFIDENCE:-}" ]] && [[ "$(awk -F'\t' -v id="$rule_id" '$1 == id { print $3 }' "$SCOPE_MAP_FILE")" != "$LINT_MIN_CONFIDENCE" ]]; then
-      continue
-    fi
-    scope=$(awk -F'\t' -v id="$rule_id" '$1 == id { print $2 }' "$SCOPE_MAP_FILE")
-    scoped_files=()
-    for f in "${files[@]}"; do
-      if [[ -z "$scope" ]]; then scoped_files+=("$f"); continue; fi
-      grep -qE -- "$scope" <<< "$f"; rc=$?
-      [[ $rc -eq 0 ]] && scoped_files+=("$f")
-      [[ $rc -gt 1 ]] && { printf '__ERROR__\t%s: invalid scope regex\n' "$rule_id"; break; }
-    done
-    [[ ${#scoped_files[@]} -eq 0 ]] && continue
-    if $TIMEOUT_CMD bash "$script" "${scoped_files[@]}"; then
-      printf '__RAN__\t%s\n' "$rule_id"
-    else
-      printf '__ERROR__\t%s: timed out or failed\n' "$rule_id"
-    fi
+    [[ -f "$script" ]] && rules+=("$script")
   done
+  # worker w takes rules w, w+JOBS, ...; each writes its own output file so lines do not interleave and order is kept
+  for ((w = 0; w < JOBS; w++)); do
+    for ((i = w; i < ${#rules[@]}; i += JOBS)); do
+      run_rule "${rules[i]}" > "$TMP_DIR/$((10000 + i)).tsv"
+    done &
+  done
+  wait
+  cat "$TMP_DIR"/*.tsv 2>/dev/null
 }
 
 scan | node "$MERGER" | tee "$OUTPUT_FILE"
 rc=${PIPESTATUS[1]}
-# merger: 3 = có vi phạm, 4 = có lỗi scan; mã khác 0 là merger hỏng
+# merger: 3 = violations found, 4 = scan errors; any other non-zero code means the merger itself failed
 case $rc in
   3) rc=0; [[ -n "${LINT_STRICT:-}" ]] && rc=1 ;;
   4) rc=0; [[ -n "${LINT_STRICT:-}" ]] && rc=2 ;;
 esac
-# mọi file yêu cầu đều thiếu → không scan được gì
+# every requested file is missing → nothing could be scanned
 [[ ${#files[@]} -eq 0 && ${#errors[@]} -gt 0 ]] && rc=2
 exit "$rc"

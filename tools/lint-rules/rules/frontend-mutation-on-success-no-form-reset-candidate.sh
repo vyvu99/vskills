@@ -1,5 +1,5 @@
 #!/bin/bash
-# CANDIDATE: useMutation onSuccess không có form.reset() — form có thể reopen với stale data
+# CANDIDATE: useMutation onSuccess without form.reset() — the form may reopen with stale data
 RULE_ID="frontend-mutation-on-success-no-form-reset-candidate"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue

@@ -4,7 +4,7 @@ for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue
   [[ -f "$file" ]] || continue
   # Skip server-side files
-  [[ "$file" =~ (server|api/)/ ]] && continue
+  [[ "$file" =~ (^|/)(server|api)/ ]] && continue
   # console.log debug leftover in component files
   grep -nE "console\.log\s*\(" "$file" 2>/dev/null \
     | while IFS= read -r hit; do
