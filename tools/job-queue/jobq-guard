@@ -101,6 +101,11 @@ while IFS= read -r seg; do
   esac
 done <<< "$segments"
 
+many=""
+while IFS= read -r seg; do
+  s=$(strip "$seg"); read -r -a w <<< "$s"
+  case "${w[0]:-}" in python|python3|node|bun|bash|sh|zsh) [ "${#w[@]}" -ge 14 ] && { many=${#w[@]}; break; } ;; esac
+done <<< "$segments"
 [ -z "$loose" ] || say "Reminder: \"${loose:0:80}\" looks heavy. Run it through the queue: jobq run -- <command>, with run_in_background: true."
 if [ "${#queued[@]}" -gt 0 ]; then
   [ "$bg" = true ] || case "$cmd" in *JOBQ_FG=1*) ;; *) say "Reminder: run jobq commands with run_in_background: true and do independent work meanwhile (JOBQ_FG=1 only when the next step needs the result)." ;; esac
@@ -119,5 +124,6 @@ if [ "${#queued[@]}" -gt 0 ]; then
   done
   [ "$bg" != true ] || say "Queued. Do independent work while it runs; you are notified on exit, so no polling or sleep."
 fi
+[ -z "$many" ] || say "Reminder: this command hands about $((many - 2)) items to one script, which runs them one after another. If they are independent, 'jobq map -- <script> ::: item...' splits them into batches sized by the machine and runs all batches at once (do not wrap map in jobq run)."
 [ -z "$status" ] || say "Reminder: the jobq queue never fills up and handles load, RAM and ordering itself. Do not use its status to decide whether to wait: push every independent command now."
 exit 0

@@ -31,6 +31,9 @@ Cần `~/.local/bin` có trong `PATH`. Bộ cài cũng thêm hook (cần `jq`): 
 jobq run -- pnpm --filter api test        # xếp hàng rồi chạy
 jobq run -t 1800 -- pnpm test:e2e         # tuỳ chọn: dừng lệnh sau 30 phút
 jobq run --cost cpu=3,mem=2000 -- <lệnh>  # khai sẵn mức nặng cho lệnh chưa có lịch sử
+jobq profile                             # các ngưỡng tự suy từ số nhân, RAM và độ trễ lúc rảnh của máy này
+jobq slots                               # máy đang chạy được bao nhiêu lệnh cùng lúc (đang chạy + còn chỗ)
+jobq map [-n N] [-t GIÂY] -- lệnh... ::: mục...   # chia mục thành lô, đẩy hết một lượt, chờ, chạy lại lô lỗi một lần
 jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM/slot, áp lực RAM và swap, lệnh đang chạy có hàng tiêu đề cột, lý do đang chờ, lệnh bị tạm dừng, 8 lệnh vừa xong; bấm f xem đủ lệnh, q để thoát
 jobq status                               # lệnh đang chạy và đang chờ (lệnh chờ giống nhau gộp một dòng), giới hạn đang áp dụng, tải máy
 jobq stats                                # lệnh nặng nhất (số lần, CPU/RAM lớn nhất, thời gian) và lý do lệnh đầu hàng phải chờ
@@ -60,7 +63,8 @@ flowchart LR
 - **Điều tiết theo số đo thật.** Lệnh đã chạy quá 10 giây được tính theo CPU và RAM đo thật (không dùng ước lượng nữa), nên lệnh nhẹ hơn dự đoán thì nhường chỗ cho lệnh khác, lệnh nặng hơn dự đoán thì chặn bớt. Lệnh mới chạy vẫn tính theo ước lượng cho thận trọng.
 - **Chờ khởi động.** Sau khi nhận một lệnh, `jobq` đợi 3 giây (`JOBQ_COOLDOWN_SEC`) rồi mới nhận lệnh tiếp, để lệnh kia kịp dùng đủ tài nguyên, tránh nhận một loạt lệnh cùng lúc rồi cùng nghẽn.
 - **Phanh theo swap.** Swap tăng từ 256MB (`JOBQ_SWAP_GROWTH_MB`) giữa hai lần đo cách nhau 5 đến 60 giây thì ngừng nhận lệnh mới 30 giây (`JOBQ_SWAP_BRAKE_SEC`).
-- **Đóng băng khi RAM nguy cấp.** Khi áp lực RAM của macOS ở mức nguy cấp và có từ 2 lệnh chạy, `jobq` tạm dừng riêng lệnh mới nhất (`SIGSTOP`) để các lệnh cũ xong trước. Nó nhả khi áp lực hạ, hoặc sau 30 giây (`JOBQ_FREEZE_MAX_SEC`) rồi chờ 20 giây (`JOBQ_FREEZE_COOL_SEC`) mới được đóng băng lại, để hạn giờ của test không bị tiêu hao lâu. Tạm dừng chỉ chặn lệnh ăn thêm RAM, không trả lại RAM đã dùng.
+- **Đầu dò độ trễ và RAM trống thật.** Cứ 3 giây một tiến trình đo xem lệnh ngủ 0,1 giây bị trễ bao lâu ở độ ưu tiên thường, tức là độ giật bạn cảm thấy. Trễ quá ngưỡng (ít nhất 120ms, `JOBQ_MAX_LAT`; máy chậm hoặc máy ảo tự nâng theo độ trễ lúc rảnh) thì không nhận thêm lệnh. RAM trống trên macOS lấy theo con số của hệ điều hành, lệnh tiếp theo cần trống 60% RAM đỉnh của nó (`JOBQ_RAMF_MIN`).
+- **Đóng băng khi máy đuối.** Khi áp lực RAM của macOS ở mức nguy cấp, máy đang đẩy RAM ra đĩa, hoặc đầu dò độ trễ báo giật, và có từ 2 lệnh chạy, `jobq` tạm dừng riêng lệnh mới nhất (`SIGSTOP`) để các lệnh cũ xong trước. Nó nhả khi áp lực hạ, hoặc sau 30 giây (`JOBQ_FREEZE_MAX_SEC`) rồi chờ 20 giây (`JOBQ_FREEZE_COOL_SEC`) mới được đóng băng lại, để hạn giờ của test không bị tiêu hao lâu. Tạm dừng chỉ chặn lệnh ăn thêm RAM, không trả lại RAM đã dùng.
 - **Linux.** Kiểm tra đẩy RAM ra đĩa, phanh theo swap và việc nới hạn mức khi bạn rời máy đều dựa vào công cụ của macOS, nên trên Linux chúng không chạy. Giới hạn CPU và RAM trống chạy trên cả hai.
 - **Môi trường của lệnh con.** `nice 10` và `taskpolicy -b` (macOS), `NODE_OPTIONS` giới hạn heap 3GB, và `JOBQ_WORKERS` (cùng `UV_THREADPOOL_SIZE`) để script con lấy làm số worker mặc định: 90% số nhân chia cho số lệnh đang chạy cùng lúc, nên lệnh chạy một mình dùng gần hết nhân để xong nhanh, còn đông lệnh thì mỗi lệnh ít worker và không chen nhau CPU.
 - **Gọi lồng nhau.** Lệnh con gọi `jobq` lần nữa thì chạy thẳng, vì đã giữ chỗ.

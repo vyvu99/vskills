@@ -4,6 +4,8 @@
 #
 #   jobq run [-t TIMEOUT_S] [--cost cpu=N,mem=MB] -- <command...>
 #   jobq split N -- file...   # split a file list into N even batches, one escaped batch per line (paste into jobq run)
+#   jobq map [-n BATCHES] [-t SEC] -- cmd... ::: item...   # split items into batches, queue every batch at once, wait, retry failed batches once
+#   jobq slots   # how many commands the machine can run at once right now (running + room for more), at least 1
 #   jobq logs [N|id]   # last 50 commands with their output (N=1 is the newest)
 #   jobq watch [-n SECS]   # live terminal view: running/waiting commands + last 8, press q to quit
 #   jobq status | stats | clean
@@ -16,26 +18,31 @@ HIST="$Q_DIR/history.tsv"
 # No manual config: limits are derived from the machine's core count and RAM, then tightened by live measurements (CPU, RAM, swap, memory pressure).
 # The JOBQ_* variables in this block are only test overrides and are normally not needed. CPU is in "centi-cores" (100 = 1 core).
 cc() { awk -v v="$1" 'BEGIN{printf "%d", v*100}'; }
-NCPU=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-if [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
+NCPU=${JOBQ_NCPU:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+if [ -n "${JOBQ_TOTAL_MB:-}" ]; then TOTAL_MB=$JOBQ_TOTAL_MB
+elif [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
 MAX_JOBS=$(( NCPU * 3 ))                                # very generous slot cap: the real limit is the live machine measurement, not a fixed number
 B_JOBS=${JOBQ_SLOTS:-$MAX_JOBS}
 B_CPU=$(cc "${JOBQ_BUDGET_CPU:-$(( NCPU * 3 ))}")       # generous CPU booking because estimates usually exceed real use; commands run at background priority so they yield CPU to foreground apps
 B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # RAM estimates usually exceed real use, so allow booking up to 150% of total RAM; real RAM is watched by the live measurements below
-MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-1500}                      # this many pages swapped out to disk in one sample (about 1-2s) or more means the machine is stuttering, so stop admitting
+PAGE_KB=$(( $(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024 ))
+PAGEOUT_MB=$(( TOTAL_MB / 640 )); [ "$PAGEOUT_MB" -lt 8 ] && PAGEOUT_MB=8; [ "$PAGEOUT_MB" -gt 64 ] && PAGEOUT_MB=64 # data pushed to disk in one sample that already means stutter: scales with RAM (a 16GB Mac gives 25MB)
+MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-$(( PAGEOUT_MB * 1024 / PAGE_KB ))}   # the same limit counted in pages, because vm_stat and /proc/vmstat count pages
+MAX_LAT=${JOBQ_MAX_LAT:-120}                           # lowest lag limit in ms: a 0.1s sleep overshooting this much means the machine is lagging for the user; slower machines learn a higher limit from their own idle lag (see lat_limit)
+RAMF_MIN=${JOBQ_RAMF_MIN:-60}                          # least share (%) of a command's peak RAM that must be free before it is admitted next to others
 MAX_PRESSURE=${JOBQ_MAX_PRESSURE:-4}                    # macOS memory pressure: 1 normal, 2 warning, 4 critical; only block at critical
 CEIL_MIN=70                                             # the CPU ceiling lowers itself to no less than this when commands run unusually slowly; recovers to 100 when calm
 DEF_C=$(( NCPU * 25 )); [ "$DEF_C" -lt 50 ] && DEF_C=50; [ "$DEF_C" -gt 200 ] && DEF_C=200 # default weight for a command with no history, by machine size: 1/4 of the cores (50-200 centi-cores)
 DEF_M=$(( TOTAL_MB / 6 )); [ "$DEF_M" -lt 300 ] && DEF_M=300; [ "$DEF_M" -gt 2000 ] && DEF_M=2000 # and 1/6 of RAM (300-2000MB)
 COOLDOWN=${JOBQ_COOLDOWN_SEC:-3}                        # after admitting a command, wait this many seconds for it to reach full resource use before admitting the next
 WARM_SEC=10                                             # a command running longer than this many seconds is counted by real measurements instead of the estimate
-SWAP_GROWTH_MB=${JOBQ_SWAP_GROWTH_MB:-256}              # brake when swap grows by this many MB or more between two samples
+SWAP_GROWTH_MB=${JOBQ_SWAP_GROWTH_MB:-$(( TOTAL_MB / 64 < 64 ? 64 : TOTAL_MB / 64 > 512 ? 512 : TOTAL_MB / 64 ))}              # brake when swap grows by this many MB or more between two samples
 SWAP_MAX_MB=${JOBQ_SWAP_MAX_MB:-$(( TOTAL_MB / 3 ))}        # once used swap reaches this many MB (default 33% of RAM), stop admitting a 2nd or later command: the machine is already pushing RAM to disk, more work only makes it stutter
 FREEZE_MAX=${JOBQ_FREEZE_MAX_SEC:-30}                   # longest single freeze in seconds, so test timeout clocks do not run unfairly long
 FREEZE_COOL=${JOBQ_FREEZE_COOL_SEC:-20}                 # after releasing, wait this many seconds before freezing again
 SWAP_BRAKE_SEC=${JOBQ_SWAP_BRAKE_SEC:-30}             # how long to brake when swap grows fast
 BACKFILL=120                                            # light commands may backfill only while the head command has waited no longer than this many seconds
-NODE_MB=3072                                            # heap cap for child node processes
+NODE_MB=$(( TOTAL_MB / 4 < 512 ? 512 : TOTAL_MB / 4 > 3072 ? 3072 : TOTAL_MB / 4 ))   # heap cap for child node processes: a quarter of RAM, so a small machine is not pushed into swap by one node process
 KEEP_RUNS=${JOBQ_KEEP_RUNS:-50}                         # number of recent commands kept with their output
 LOG_MAX_KB=512                                          # keep only the last this many KB of each command's output
 
@@ -52,6 +59,9 @@ stop_tree() { # TERM the whole tree, wait up to 5s, then KILL survivors; the lis
 
 free_mb() {
   if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; return; fi
+  local fp; fp=$(machine_field 6)
+  # macOS reports its own free-memory percentage, which counts file cache and compressible pages as reclaimable; the vm_stat sum below ignores most of the cache and makes a calm 16GB machine look nearly full
+  [ "${fp:-0}" -gt 0 ] && { echo $(( TOTAL_MB * fp / 100 )); return; }
   vm_stat | awk '/page size of/{ps=$8} /Pages (free|speculative)/{gsub(/\./,"",$3); n+=$3} /Pages inactive/{gsub(/\./,"",$3); n+=$3/2} END{print int(n*ps/1048576)}'
 }
 
@@ -133,11 +143,11 @@ newest_running() { # id of the most recently admitted running command
 freeze_step() { # $1 pgid; fz/fz_t/cool are held by sample(). With RAM critical and 2 or more commands running, freeze only the newest so older ones finish first; release when no longer critical or after FREEZE_MAX seconds
   local t; t=$(now)
   if [ "$fz" = 1 ]; then
-    if [ "$(pressure)" -lt "$MAX_PRESSURE" ] || [ $(( t - fz_t )) -ge "$FREEZE_MAX" ]; then
+    if ! stutter || [ $(( t - fz_t )) -ge "$FREEZE_MAX" ]; then
       kill -CONT -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=0; cool=$(( t + FREEZE_COOL )); rm -f "$Q_DIR/frozen.$$"
     fi
-  elif [ "$t" -ge "$cool" ] && [ "$(pressure)" -ge "$MAX_PRESSURE" ] && [ "$(held_slots)" -ge 2 ] && [ "$(newest_running)" = "$runid" ]; then
-    kill -STOP -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=1; fz_t=$t; : > "$Q_DIR/frozen.$$" # so status/watch show the command as paused
+  elif [ "$t" -ge "$cool" ] && [ "$(held_slots)" -ge 2 ] && stutter && [ "$(newest_running)" = "$runid" ]; then
+    ramf_reset; kill -STOP -- "-$1" $(tree_pids "$1") 2>/dev/null; fz=1; fz_t=$t; : > "$Q_DIR/frozen.$$" # so status/watch show the command as paused
   fi
 }
 sample() { # $1 pgid $2 output file: every 2s writes "mem_mb centi_cpu" for the whole process group
@@ -154,7 +164,9 @@ pressure() { # JOBQ_FAKE_PRESSURE_FILE is used by tests
   sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1 # Linux has no such value: treat as normal
 }
 
-pageouts() { vm_stat 2>/dev/null | awk '/^Pageouts/{gsub(/\./,"",$2); print $2+0}'; }
+pageouts() { # pages swapped out so far: Linux counts them in /proc/vmstat, macOS in vm_stat
+  if [ -r /proc/vmstat ]; then awk '/^pswpout /{print $2+0}' /proc/vmstat; else vm_stat 2>/dev/null | awk '/^Pageouts/{gsub(/\./,"",$2); print $2+0}'; fi
+}
 cpu_percent() { # CPU % (user+sys) over 1 second: Linux reads /proc/stat (JOBQ_PROC_STAT is used by tests), macOS uses top
   local stat=${JOBQ_PROC_STAT:-/proc/stat} b1 t1 b2 t2
   if [ -r "$stat" ]; then
@@ -165,17 +177,29 @@ cpu_percent() { # CPU % (user+sys) over 1 second: Linux reads /proc/stat (JOBQ_P
   top -l 2 -n 0 -s 1 2>/dev/null | awk '/CPU usage/{u=$3+0; s=$5+0} END{printf "%d", u+s}'
 }
 sample_machine() { # real measurement: CPU % (user+sys, 1s sample), pages swapped out during the sample, seconds since last keyboard/mouse input
-  local p1 p2 c idle; p1=$(pageouts); c=$(cpu_percent); p2=$(pageouts)
+  local p1 p2 c idle lat fp; p1=$(pageouts); c=$(cpu_percent); p2=$(pageouts)
   idle=$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/{print int($NF/1000000000); exit}')
-  echo "${c:-0} $(( ${p2:-0} - ${p1:-0} )) ${idle:-0}"
+  # the probe runs at normal priority while commands run at background priority, so it shows what the user feels, not what the commands do
+  lat=$(perl -MTime::HiRes=time,sleep -e '$t=time; sleep 0.1; printf "%d", (time-$t-0.1)*1000' 2>/dev/null)
+  fp=$(memory_pressure 2>/dev/null | awk '/free percentage/{gsub(/%/,"",$NF); print $NF; exit}')
+  echo "${c:-0} $(( ${p2:-0} - ${p1:-0} )) ${idle:-0} ${lat:-0} ${fp:-0}"
+}
+lat_learn() { # follows this machine's idle scheduler lag: drops at once to a lower reading, creeps up 1/16 of the gap, and ignores readings the limit already calls lag, so overload cannot raise its own limit; capped at 100ms
+  local b; read -r b 2>/dev/null < "$Q_DIR/lat_base" || b=$1
+  if [ "$1" -lt "${b:-0}" ]; then b=$1; elif [ "$1" -lt $(( 3 * ${b:-0} + 40 )) ]; then b=$(( b + ($1 - b) / 16 )); fi
+  [ "$b" -gt 100 ] && b=100; echo "$b" > "$Q_DIR/lat_base.tmp" && mv "$Q_DIR/lat_base.tmp" "$Q_DIR/lat_base"
+}
+lat_limit() { # lag in ms that counts as stutter: MAX_LAT, or 3x this machine's idle lag plus 40ms when that is higher; a fixed JOBQ_MAX_LAT is used as given (tests)
+  [ -n "${JOBQ_MAX_LAT:-}" ] && { echo "$JOBQ_MAX_LAT"; return; }
+  local b=0 l; read -r b 2>/dev/null < "$Q_DIR/lat_base" || true; l=$(( 3 * ${b:-0} + 40 )); [ "$l" -lt "$MAX_LAT" ] && l=$MAX_LAT; echo "$l"
 }
 measure_machine() { # prints "cpu_% pageouts idle_seconds" from the latest sample; only one process samples every 3 seconds and waiting commands read that result, so a long queue does not call top constantly; JOBQ_FAKE_MACHINE is used by tests
   [ -n "${JOBQ_FAKE_MACHINE:-}" ] && { echo "$JOBQ_FAKE_MACHINE"; return; }
-  local f="$Q_DIR/machine" ts=0 cpu=0 po=0 idle=0 t; t=$(now)
-  read -r ts cpu po idle 2>/dev/null < "$f" || true
+  local f="$Q_DIR/machine" ts=0 cpu=0 po=0 idle=0 lat=0 fp=0 t; t=$(now)
+  read -r ts cpu po idle lat fp 2>/dev/null < "$f" || true
   if [ $(( t - ${ts:-0} )) -ge 3 ]; then
     if mkdir "$Q_DIR/machine.lock" 2>/dev/null; then
-      read -r cpu po idle <<< "$(sample_machine)"; echo "$(now) ${cpu:-0} ${po:-0} ${idle:-0}" > "$f.tmp" && mv "$f.tmp" "$f"; rmdir "$Q_DIR/machine.lock" 2>/dev/null
+      read -r cpu po idle lat fp <<< "$(sample_machine)"; echo "$(now) ${cpu:-0} ${po:-0} ${idle:-0} ${lat:-0} ${fp:-0}" > "$f.tmp" && mv "$f.tmp" "$f"; lat_learn "${lat:-0}"; rmdir "$Q_DIR/machine.lock" 2>/dev/null
     elif [ -n "$(find "$Q_DIR/machine.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
       rm -rf "$Q_DIR/machine.lock" # orphaned lock left by a sampler killed midway: more than a minute old and never released
     fi
@@ -204,6 +228,20 @@ limits() { # prints "max_cpu% min_free_ram_MB idle_seconds": use the whole machi
 }
 machine() { measure_machine; } # one shared reading (cpu, pageouts, idle seconds) for every reader, never overwrites the sample file with fewer columns
 # Always let at least 1 command run so a machine busy with other work cannot stall the queue forever.
+machine_field() { # $1 = column of the shared machine sample (5 = scheduler delay in ms, 6 = OS free-memory %); 0 when tests fake the machine or there is no sample yet
+  [ -n "${JOBQ_FAKE_MACHINE:-}" ] && { echo 0; return; }
+  measure_machine >/dev/null; awk -v n="$1" '{print $n+0}' "$Q_DIR/machine" 2>/dev/null || echo 0
+}
+lat_ms() { [ -n "${JOBQ_FAKE_LAT:-}" ] && { echo "$JOBQ_FAKE_LAT"; return; }; machine_field 5; } # JOBQ_FAKE_LAT is used by tests
+stutter() { # true when the machine is struggling right now: memory pressure critical, paging to disk, or the scheduler probe overshot the lag limit
+  local c po i; read -r c po i <<< "$(machine)"
+  [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ] || [ "$(lat_ms)" -ge "$(lat_limit)" ]
+}
+ram_factor() { # % of the incoming command's peak RAM that must be free. Starts bold (RAMF_MIN), jumps to 100 when a command had to be frozen, then relaxes 10 points per calm minute, like the CPU ceiling
+  local ts=0 v=0 t; t=$(now); read -r ts v 2>/dev/null < "$Q_DIR/ramf" || { echo "$RAMF_MIN"; return; }
+  v=$(( ${v:-100} - (t - ${ts:-t}) / 60 * 10 )); [ "$v" -lt "$RAMF_MIN" ] && v=$RAMF_MIN; echo "$v"
+}
+ramf_reset() { echo "$(now) 100" > "$Q_DIR/ramf.tmp" && mv "$Q_DIR/ramf.tmp" "$Q_DIR/ramf"; }
 swap_used_mb() { # used swap in MB; JOBQ_FAKE_SWAP_FILE is used by tests; systems without swapusage (Linux) count as 0, so no brake
   if [ -n "${JOBQ_FAKE_SWAP_FILE:-}" ]; then cat "$JOBQ_FAKE_SWAP_FILE" 2>/dev/null || echo 0; return 0; fi
   sysctl -n vm.swapusage 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="used"){v=$(i+2); sub(/M$/,"",v); print int(v); exit}}' | grep . || echo 0
@@ -224,11 +262,12 @@ gate_ok() { # $1 $2 = CPU (centi-cores) and RAM (MB) weight of the incoming comm
   [ "$(held_slots)" -eq 0 ] && return 0
   [ "$(pressure)" -lt "$MAX_PRESSURE" ] || return 1
   swap_ok || return 1
+  [ "$(lat_ms)" -lt "$(lat_limit)" ] || return 1
   read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
   [ "${po:-0}" -lt "$MAX_PAGEOUT" ] || return 1
   read -r rc rm <<< "$(ramp)"
   [ $(( (mcpu - cpu) * NCPU - rc )) -ge "$c" ] || return 1
-  [ $(( $(free_mb) - rm )) -ge $(( mfree + m )) ]
+  [ $(( $(free_mb) - rm )) -ge $(( mfree + m * $(ram_factor) / 100 )) ]
 }
 
 lock() { # short lock around "check budget + take slot" so two commands cannot both get in
@@ -250,7 +289,7 @@ fits() { # $1 centi-cpu $2 mem_mb; needs hn hc hm from held()
 # --- Figures for status/watch ---
 headroom() { # how many more commands can be admitted right now: free CPU and RAM under current limits divided by half the weight of the head waiting command (1 core, 1GB if none waits); 0 when the machine is stuttering or short of RAM
   local cpu po idle mcpu mfree _i wc=$DEF_C wm=$DEF_M first n_cpu n_mem n rc rm; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
-  if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${cpu:-0}" -ge "$mcpu" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo 0; return; fi
+  if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${cpu:-0}" -ge "$mcpu" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ] || [ "$(lat_ms)" -ge "$(lat_limit)" ]; then echo 0; return; fi
   first=$(ls "$Q_DIR/queue" 2>/dev/null | sort | head -1); [ -n "$first" ] && read -r wc wm 2>/dev/null < "$Q_DIR/queue/$first"
   wc=$(( wc * 3 / 4 )); [ "$wc" -lt 25 ] && wc=25; [ "$wm" -lt 100 ] && wm=100; read -r rc rm <<< "$(ramp)"
   n_cpu=$(( ((mcpu - cpu) * NCPU - rc) / wc )); n_mem=$(( ($(free_mb) - mfree - rm) / wm )); n=$n_cpu; [ "$n_mem" -lt "$n" ] && n=$n_mem; [ "$n" -lt 0 ] && n=0; echo "$n"
@@ -261,6 +300,7 @@ wait_reason() { # why the head command is not admitted yet, checked in the same 
   if [ "$(pressure)" -ge "$MAX_PRESSURE" ]; then echo "memory pressure is critical"
   elif [ "$(swap_used_mb)" -ge "$SWAP_MAX_MB" ]; then echo "swap is nearly full"
   elif [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo "machine is paging to disk"
+  elif [ "$(lat_ms)" -ge "$(lat_limit)" ]; then echo "machine is lagging ($(lat_ms)ms scheduler delay)"
   elif [ "${cpu:-0}" -ge "$mcpu" ]; then echo "CPU busy (${cpu}% of ${mcpu}%)"
   elif [ "$fr" -lt "$mfree" ]; then echo "free RAM low (${fr}MB, needs ${mfree}MB)"
   else echo "waiting for the previous command to finish starting up"; fi
@@ -383,6 +423,48 @@ cmd_stats() { # which commands are heavy: run count, peak CPU/RAM, average time;
 }
 
 
+cmd_profile() { # what jobq derived from this machine, so a limit that looks wrong can be traced to its cause
+  echo "cores=$NCPU ram=${TOTAL_MB}MB max_slots=$MAX_JOBS pageout_limit=${PAGEOUT_MB}MB($MAX_PAGEOUT pages of ${PAGE_KB}KB) lag_limit=$(lat_limit)ms swap_growth=${SWAP_GROWTH_MB}MB swap_max=${SWAP_MAX_MB}MB node_heap=${NODE_MB}MB"
+}
+cmd_slots() { # running commands plus the ones that fit now; scripts use it to decide how many workers to open
+  mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap
+  local n=$(( $(held_slots) + $(headroom) )); [ "$n" -lt 1 ] && n=1; echo "$n"
+}
+cmd_map() { # jobq map [-n BATCHES] [-t SEC] -- cmd... ::: item...  (items may also come from stdin, one per line). Do not wrap map in jobq run: a nested run executes directly and nothing would run in parallel
+  local n="" t="" a l cmd=() items=() seen=0
+  while [ $# -gt 0 ]; do case "$1" in -n) n=${2:-}; shift 2 ;; -t) t=${2:-}; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+  for a in "$@"; do if [ "$seen" = 1 ]; then items+=("$a"); elif [ "$a" = ":::" ]; then seen=1; else cmd+=("$a"); fi; done
+  [ ${#cmd[@]} -gt 0 ] || { echo "jobq: use 'jobq map [-n N] [-t SEC] -- command... ::: item...'" >&2; return 2; }
+  if [ ${#items[@]} -eq 0 ] && [ ! -t 0 ]; then while IFS= read -r l; do [ -n "$l" ] && items+=("$l"); done; fi
+  local total=${#items[@]}
+  [ "$total" -gt 0 ] || { echo "jobq: map needs items after ':::' or on stdin" >&2; return 2; }
+  # twice the slots keeps the queue fed when one batch ends early, while few batches mean few start-up costs (model loads, cold caches)
+  [ -n "$n" ] || { n=$(( $(cmd_slots) * 2 )); [ "$n" -lt 2 ] && n=2; }
+  case "$n" in *[!0-9]*|0) echo "jobq: -n needs a positive integer" >&2; return 2 ;; esac
+  [ "$n" -gt "$total" ] && n=$total
+  local size=$(( (total + n - 1) / n )) tmp g pass rc fails=0 left=() pids=() lastpass
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
+  for (( g = 0; g * size < total; g++ )); do left+=("$g"); done
+  local batches=${#left[@]}
+  for pass in 1 2; do
+    pids=()
+    for g in "${left[@]}"; do
+      "$0" run ${t:+-t "$t"} -- "${cmd[@]}" "${items[@]:$((g * size)):$size}" > "$tmp/$g.out" 2>&1 & pids+=("$!")
+    done
+    local next=() i=0
+    for g in "${left[@]}"; do
+      wait "${pids[$i]}"; rc=$?; i=$((i + 1))
+      if [ "$rc" -eq 0 ]; then echo "map: batch $((g + 1))/$batches ok"
+      else echo "map: batch $((g + 1))/$batches FAILED (exit $rc)$([ "$pass" = 1 ] && echo ', retrying once')"; next+=("$g"); fi
+    done
+    left=(${next[@]+"${next[@]}"}); [ ${#left[@]} -eq 0 ] && break
+  done
+  if [ ${#left[@]} -gt 0 ]; then
+    for g in "${left[@]}"; do echo "--- batch $((g + 1)) last output:"; tail -n 15 "$tmp/$g.out"; done
+    echo "map: ${#left[@]} of $batches batches failed"; return 1
+  fi
+  echo "map: all $batches batches ok"
+}
 cmd_split() { # split files into N contiguous batches (keeps files of the same folder together to reuse cache), one batch per line
   local n=${1:-}; shift || true; [ "${1:-}" = "--" ] && shift
   case "$n" in ''|*[!0-9]*|0) echo "jobq: use 'jobq split N -- file...' with N a positive integer" >&2; exit 2 ;; esac
@@ -607,7 +689,10 @@ case "${1:-}" in
   stats) cmd_stats ;;
   watch) shift; cmd_watch "$@" ;;
   split) shift; cmd_split "$@" ;;
+  slots) cmd_slots ;;
+  profile) cmd_profile ;;
+  map) shift; cmd_map "$@"; exit $? ;;
   logs) shift; cmd_logs "$@" ;;
   clean) mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap; [ -f "$HIST" ] && tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; echo "jobq: removed dead slots/tickets, history trimmed to 2000 lines" ;;
-  *) sed -n '2,8p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
 esac
