@@ -24,7 +24,6 @@ if [ -n "${JOBQ_TOTAL_MB:-}" ]; then TOTAL_MB=$JOBQ_TOTAL_MB
 elif [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
 MAX_JOBS=$(( NCPU * 3 ))                                # very generous slot cap: the real limit is the live machine measurement, not a fixed number
 B_JOBS=${JOBQ_SLOTS:-$MAX_JOBS}
-B_CPU=$(cc "${JOBQ_BUDGET_CPU:-$(( NCPU * 3 ))}")       # generous CPU booking because estimates usually exceed real use; commands run at background priority so they yield CPU to foreground apps
 B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # RAM estimates usually exceed real use, so allow booking up to 150% of total RAM; real RAM is watched by the live measurements below
 PAGE_KB=$(( $(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024 ))
 PAGEOUT_MB=$(( TOTAL_MB / 640 )); [ "$PAGEOUT_MB" -lt 8 ] && PAGEOUT_MB=8; [ "$PAGEOUT_MB" -gt 64 ] && PAGEOUT_MB=64 # data pushed to disk in one sample that already means stutter: scales with RAM (a 16GB Mac gives 25MB)
@@ -306,7 +305,7 @@ waited_summary() { # from waits.log (one line per ~5s of waiting): the top 3 wai
 }
 snapshot_tsv() {
   local f p w wc wm st args nrun cap emax efree idle; read -r emax efree idle <<< "$(limits)"; nrun=$(held_slots); cap=$(( nrun + $(headroom) )); [ "$cap" -gt "$MAX_JOBS" ] && cap=$MAX_JOBS
-  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_CPU" "$B_MEM" \
+  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$B_JOBS" "$B_MEM" \
     "$(machine | cut -d' ' -f1)" "$emax" "$(free_mb)" "$efree" "$(pressure)" "$MAX_PRESSURE" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$cap" "$idle" "$(swap_used_mb)" "$(wait_reason)" "$(limit_note)" "$(waited_summary)"
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue; p=$(readlink "$f"); wc=200; wm=2000
@@ -339,7 +338,7 @@ AWK_GROUP='function norm(c){ sub(/^sh -c /,"",c); gsub(/[^ \/]+\.(mjs|cjs|js|ts|
 cmd_status() {
   mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap
   snapshot_tsv | awk -F'\t' -v now="$(now)" -v w="${COLUMNS:-110}" "$AWK_GROUP"'
-    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; minf=$8; pr=$9; why=$17 }
+    $1=="META"{ cap=$13; load=$4; maxl=$5; fr=$6; minf=$7; pr=$8; why=$16 }
     $1=="RUN"{ r[++nr]=sprintf("RUN  %-6s %s cpu=%.1f mem=%s  %s%s", $2, mmss(now-$5), $3/100, sz($4), ($7=="paused"?"[paused: low RAM] ":""), substr(norm($6),1,w-40)) }
     $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
     END{ printf "running %d · waiting %d · can take %d more | cpu=%s%%/%s%% free=%dMB/%d mem-pressure=%d\n", nr, nw, (cap>nr ? cap-nr : 0), load, maxl, fr, minf, pr
@@ -360,7 +359,7 @@ draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share 
     function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s  COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
     function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,  i){ printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
       if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",46), substr(cmd,i,cmdw) }
-    $1=="META"{ cap=$14; load=$5; maxl=$6; fr=$7; tot=$13; to=$12; pr_=$9; mp=$10; sw=$16; why=$17; note=$18; wsum=$19 }
+    $1=="META"{ cap=$13; load=$4; maxl=$5; fr=$6; tot=$12; to=$11; pr_=$8; mp=$9; sw=$15; why=$16; note=$17; wsum=$18 }
     $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=full?$6:norm($6); rpause[nr]=($7=="paused") }
     $1=="WAIT"{ k=norm($6); if(!(k in n)){ order[++ng]=k; first[k]=$5; raw[k]=$6 } n[k]++; if($5<first[k]) first[k]=$5; nw++ }
     $1=="HIST"&&$5!="-"{ ++nh; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }

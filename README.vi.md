@@ -75,7 +75,12 @@ Cờ và ca biên nằm trong `skills/<tên>/SKILL.md`.
 
 ## Hàng đợi lệnh (tuỳ chọn)
 
-`jobq` giữ máy mượt khi agent chạy các lệnh nặng. Nó chạy vài lệnh một lúc, tự tính giới hạn từ CPU và RAM, và báo agent chia nhỏ lệnh chạy quá lâu. Bộ cài thêm hook nhắc để agent dùng nó.
+`jobq` giữ máy mượt khi agent chạy các lệnh nặng:
+
+- Cho chạy nhiều lệnh tới mức RAM cho phép.
+- Điều tiết CPU khi lệnh đang chạy: ưu tiên nền, lệnh mới nhất bị tạm dừng khi máy giật.
+- Báo agent chia nhỏ lệnh chạy quá lâu.
+- Bộ cài thêm hook nhắc để agent dùng nó.
 
 ```bash
 jobq run -- pnpm --filter api test   # xếp một lệnh vào hàng đợi
