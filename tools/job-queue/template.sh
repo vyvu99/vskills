@@ -18,7 +18,7 @@ done
 # Self-queuing: any script from this template goes through jobq even when called directly, so the hook need not know script names.
 [ -n "${JOBQ_ACTIVE:-}" ] || exec "${JOBQ_BIN:-jobq}" run -- "$0" ${ARGS[@]+"${ARGS[@]}"}
 
-WORKERS=${JOBQ_WORKERS:-2}   # default worker count, never raised automatically
+WORKERS=${JOBQ_WORKERS:-2}   # fixed worker count for a one-shot command; for a loop over many items use `jobq each -- <cmd> ::: <items>`, whose pool resizes itself from live load
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
 # --- the work: heavy commands run as `jobq run -- <command>`, using $WORKERS and $SCOPE ---

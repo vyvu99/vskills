@@ -5,6 +5,7 @@
 #   jobq run [-t TIMEOUT_S] [--cost cpu=N,mem=MB] -- <command...>
 #   jobq split N -- file...   # split a file list into N even batches, one escaped batch per line (paste into jobq run)
 #   jobq map [-n BATCHES] [-t SEC] -- cmd... ::: item...   # split items into batches, queue every batch at once, wait, retry failed batches once
+#   jobq each [-n MAX] -- cmd... ::: item...   # elastic pool inside a running command: resizes its own worker count every 5s from live machine load
 #   jobq slots   # how many commands the machine can run at once right now (running + room for more), at least 1
 #   jobq logs [N|id]   # last 50 commands with their output (N=1 is the newest)
 #   jobq watch [-n SECS]   # live terminal view: running/waiting commands + last 8, press q to quit
@@ -28,7 +29,7 @@ B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # RAM estimates usually 
 PAGE_KB=$(( $(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024 ))
 PAGEOUT_MB=$(( TOTAL_MB / 640 )); [ "$PAGEOUT_MB" -lt 8 ] && PAGEOUT_MB=8; [ "$PAGEOUT_MB" -gt 64 ] && PAGEOUT_MB=64 # data pushed to disk in one sample that already means stutter: scales with RAM (a 16GB Mac gives 25MB)
 MAX_PAGEOUT=${JOBQ_MAX_PAGEOUT:-$(( PAGEOUT_MB * 1024 / PAGE_KB ))}   # the same limit counted in pages, because vm_stat and /proc/vmstat count pages
-MAX_LAT=${JOBQ_MAX_LAT:-120}                           # lowest lag limit in ms: a 0.1s sleep overshooting this much means the machine is lagging for the user; slower machines learn a higher limit from their own idle lag (see lat_limit)
+MAX_LAT=${JOBQ_MAX_LAT:-5000}                          # a 0.1s sleep that overshoots by this many ms means the machine is lagging too much to admit more: the owner accepts lags of 5-10s in exchange for speed, so only a lag past 5s brakes
 RAMF_MIN=${JOBQ_RAMF_MIN:-60}                          # least share (%) of a command's peak RAM that must be free before it is admitted next to others
 MAX_PRESSURE=${JOBQ_MAX_PRESSURE:-4}                    # macOS memory pressure: 1 normal, 2 warning, 4 critical; only block at critical
 CEIL_MIN=70                                             # the CPU ceiling lowers itself to no less than this when commands run unusually slowly; recovers to 100 when calm
@@ -58,6 +59,7 @@ stop_tree() { # TERM the whole tree, wait up to 5s, then KILL survivors; the lis
 }
 
 free_mb() {
+  [ -n "${JOBQ_FAKE_FREE_MB:-}" ] && { echo "$JOBQ_FAKE_FREE_MB"; return; } # used by tests
   if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; return; fi
   local fp; fp=$(machine_field 6)
   # macOS reports its own free-memory percentage, which counts file cache and compressible pages as reclaimable; the vm_stat sum below ignores most of the cache and makes a calm 16GB machine look nearly full
@@ -184,22 +186,13 @@ sample_machine() { # real measurement: CPU % (user+sys, 1s sample), pages swappe
   fp=$(memory_pressure 2>/dev/null | awk '/free percentage/{gsub(/%/,"",$NF); print $NF; exit}')
   echo "${c:-0} $(( ${p2:-0} - ${p1:-0} )) ${idle:-0} ${lat:-0} ${fp:-0}"
 }
-lat_learn() { # follows this machine's idle scheduler lag: drops at once to a lower reading, creeps up 1/16 of the gap, and ignores readings the limit already calls lag, so overload cannot raise its own limit; capped at 100ms
-  local b; read -r b 2>/dev/null < "$Q_DIR/lat_base" || b=$1
-  if [ "$1" -lt "${b:-0}" ]; then b=$1; elif [ "$1" -lt $(( 3 * ${b:-0} + 40 )) ]; then b=$(( b + ($1 - b) / 16 )); fi
-  [ "$b" -gt 100 ] && b=100; echo "$b" > "$Q_DIR/lat_base.tmp" && mv "$Q_DIR/lat_base.tmp" "$Q_DIR/lat_base"
-}
-lat_limit() { # lag in ms that counts as stutter: MAX_LAT, or 3x this machine's idle lag plus 40ms when that is higher; a fixed JOBQ_MAX_LAT is used as given (tests)
-  [ -n "${JOBQ_MAX_LAT:-}" ] && { echo "$JOBQ_MAX_LAT"; return; }
-  local b=0 l; read -r b 2>/dev/null < "$Q_DIR/lat_base" || true; l=$(( 3 * ${b:-0} + 40 )); [ "$l" -lt "$MAX_LAT" ] && l=$MAX_LAT; echo "$l"
-}
 measure_machine() { # prints "cpu_% pageouts idle_seconds" from the latest sample; only one process samples every 3 seconds and waiting commands read that result, so a long queue does not call top constantly; JOBQ_FAKE_MACHINE is used by tests
   [ -n "${JOBQ_FAKE_MACHINE:-}" ] && { echo "$JOBQ_FAKE_MACHINE"; return; }
   local f="$Q_DIR/machine" ts=0 cpu=0 po=0 idle=0 lat=0 fp=0 t; t=$(now)
   read -r ts cpu po idle lat fp 2>/dev/null < "$f" || true
   if [ $(( t - ${ts:-0} )) -ge 3 ]; then
     if mkdir "$Q_DIR/machine.lock" 2>/dev/null; then
-      read -r cpu po idle lat fp <<< "$(sample_machine)"; echo "$(now) ${cpu:-0} ${po:-0} ${idle:-0} ${lat:-0} ${fp:-0}" > "$f.tmp" && mv "$f.tmp" "$f"; lat_learn "${lat:-0}"; rmdir "$Q_DIR/machine.lock" 2>/dev/null
+      read -r cpu po idle lat fp <<< "$(sample_machine)"; echo "$(now) ${cpu:-0} ${po:-0} ${idle:-0} ${lat:-0} ${fp:-0}" > "$f.tmp" && mv "$f.tmp" "$f"; rmdir "$Q_DIR/machine.lock" 2>/dev/null
     elif [ -n "$(find "$Q_DIR/machine.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
       rm -rf "$Q_DIR/machine.lock" # orphaned lock left by a sampler killed midway: more than a minute old and never released
     fi
@@ -233,9 +226,9 @@ machine_field() { # $1 = column of the shared machine sample (5 = scheduler dela
   measure_machine >/dev/null; awk -v n="$1" '{print $n+0}' "$Q_DIR/machine" 2>/dev/null || echo 0
 }
 lat_ms() { [ -n "${JOBQ_FAKE_LAT:-}" ] && { echo "$JOBQ_FAKE_LAT"; return; }; machine_field 5; } # JOBQ_FAKE_LAT is used by tests
-stutter() { # true when the machine is struggling right now: memory pressure critical, paging to disk, or the scheduler probe overshot the lag limit
+stutter() { # true when the machine is struggling right now: memory pressure critical, paging to disk, or the scheduler probe overshot MAX_LAT
   local c po i; read -r c po i <<< "$(machine)"
-  [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ] || [ "$(lat_ms)" -ge "$(lat_limit)" ]
+  [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ] || [ "$(lat_ms)" -ge "$MAX_LAT" ]
 }
 ram_factor() { # % of the incoming command's peak RAM that must be free. Starts bold (RAMF_MIN), jumps to 100 when a command had to be frozen, then relaxes 10 points per calm minute, like the CPU ceiling
   local ts=0 v=0 t; t=$(now); read -r ts v 2>/dev/null < "$Q_DIR/ramf" || { echo "$RAMF_MIN"; return; }
@@ -257,16 +250,14 @@ swap_ok() { # if swap grows by SWAP_GROWTH_MB or more between two samples 5-60s 
   if [ "${pe:-0}" -eq 0 ] || [ $((t - pe)) -ge 10 ]; then echo "$t $cur 0" > "$Q_DIR/swap"; fi
   return 0
 }
-gate_ok() { # $1 $2 = CPU (centi-cores) and RAM (MB) weight of the incoming command; needs room for the sustained CPU part (75% of peak) and all of peak RAM, after subtracting what recent admissions will still add, so commands do not fight for resources
-  local c=${1:-0} m=${2:-0} cpu po idle mcpu mfree _i rc rm; c=$(( c * 3 / 4 ))
+gate_ok() { # $2 = RAM (MB) weight of the incoming command. Only RAM gates admission: a paused command still holds its memory, so RAM cannot be fixed after the fact. CPU needs no gate because commands run at background priority and the freeze step in sample() pauses the newest one when the machine lags
+  local m=${2:-0} po mfree _c _i rc rm
   [ "$(held_slots)" -eq 0 ] && return 0
   [ "$(pressure)" -lt "$MAX_PRESSURE" ] || return 1
   swap_ok || return 1
-  [ "$(lat_ms)" -lt "$(lat_limit)" ] || return 1
-  read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
+  read -r _c po _i <<< "$(machine)"; read -r _c mfree _i <<< "$(limits)"
   [ "${po:-0}" -lt "$MAX_PAGEOUT" ] || return 1
   read -r rc rm <<< "$(ramp)"
-  [ $(( (mcpu - cpu) * NCPU - rc )) -ge "$c" ] || return 1
   [ $(( $(free_mb) - rm )) -ge $(( mfree + m * $(ram_factor) / 100 )) ]
 }
 
@@ -282,17 +273,17 @@ lock() { # short lock around "check budget + take slot" so two commands cannot b
 }
 unlock() { rm -rf "$Q_DIR/admit.lock"; }
 
-fits() { # $1 centi-cpu $2 mem_mb; needs hn hc hm from held()
-  [ "$hn" -eq 0 ] || { [ "$hn" -lt "$B_JOBS" ] && [ $((hc + $1)) -le "$B_CPU" ] && [ $((hm + $2)) -le "$B_MEM" ]; }
+fits() { # $2 mem_mb; needs hn hm from held(): slot count and booked RAM only, CPU is not booked
+  [ "$hn" -eq 0 ] || { [ "$hn" -lt "$B_JOBS" ] && [ $((hm + $2)) -le "$B_MEM" ]; }
 }
 
 # --- Figures for status/watch ---
-headroom() { # how many more commands can be admitted right now: free CPU and RAM under current limits divided by half the weight of the head waiting command (1 core, 1GB if none waits); 0 when the machine is stuttering or short of RAM
-  local cpu po idle mcpu mfree _i wc=$DEF_C wm=$DEF_M first n_cpu n_mem n rc rm; read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"
-  if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${cpu:-0}" -ge "$mcpu" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ] || [ "$(lat_ms)" -ge "$(lat_limit)" ]; then echo 0; return; fi
-  first=$(ls "$Q_DIR/queue" 2>/dev/null | sort | head -1); [ -n "$first" ] && read -r wc wm 2>/dev/null < "$Q_DIR/queue/$first"
-  wc=$(( wc * 3 / 4 )); [ "$wc" -lt 25 ] && wc=25; [ "$wm" -lt 100 ] && wm=100; read -r rc rm <<< "$(ramp)"
-  n_cpu=$(( ((mcpu - cpu) * NCPU - rc) / wc )); n_mem=$(( ($(free_mb) - mfree - rm) / wm )); n=$n_cpu; [ "$n_mem" -lt "$n" ] && n=$n_mem; [ "$n" -lt 0 ] && n=0; echo "$n"
+headroom() { # how many more commands fit right now: free RAM under current limits divided by the weight of the head waiting command (DEF_M if none waits); 0 when memory is under strain
+  local _c po _i mfree wm=$DEF_M first n rc rm; read -r _c po _i <<< "$(machine)"; read -r _c mfree _i <<< "$(limits)"
+  if [ "$(pressure)" -ge "$MAX_PRESSURE" ] || [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo 0; return; fi
+  first=$(ls "$Q_DIR/queue" 2>/dev/null | sort | head -1); [ -n "$first" ] && read -r _c wm 2>/dev/null < "$Q_DIR/queue/$first"
+  [ "$wm" -lt 100 ] && wm=100; read -r rc rm <<< "$(ramp)"
+  n=$(( ($(free_mb) - mfree - rm) / wm )); [ "$n" -lt 0 ] && n=0; echo "$n"
 }
 wait_reason() { # why the head command is not admitted yet, checked in the same order as gate_ok; empty when nobody waits
   [ -n "$(ls "$Q_DIR/queue" 2>/dev/null)" ] || return 0
@@ -300,15 +291,13 @@ wait_reason() { # why the head command is not admitted yet, checked in the same 
   if [ "$(pressure)" -ge "$MAX_PRESSURE" ]; then echo "memory pressure is critical"
   elif [ "$(swap_used_mb)" -ge "$SWAP_MAX_MB" ]; then echo "swap is nearly full"
   elif [ "${po:-0}" -ge "$MAX_PAGEOUT" ]; then echo "machine is paging to disk"
-  elif [ "$(lat_ms)" -ge "$(lat_limit)" ]; then echo "machine is lagging ($(lat_ms)ms scheduler delay)"
-  elif [ "${cpu:-0}" -ge "$mcpu" ]; then echo "CPU busy (${cpu}% of ${mcpu}%)"
   elif [ "$fr" -lt "$mfree" ]; then echo "free RAM low (${fr}MB, needs ${mfree}MB)"
-  else echo "waiting for the previous command to finish starting up"; fi
+  else echo "waiting for enough free RAM or for the previous command to finish starting up"; fi
 }
-limit_note() { # why the CPU ceiling is below 100%: battery/hot machine, or slow commands lowered it
+limit_note() { # why worker threads are limited below the whole machine (the CPU ceiling no longer gates admission, only the thread count): battery/hot machine, or slow commands lowered it
   local n="" pf cc; pf=$(power_factor); cc=$(cpu_ceiling)
-  [ "$pf" -lt 100 ] && n="battery or heat caps CPU at ${pf}%"
-  [ "$cc" -lt 100 ] && n="${n:+$n; }commands ran slow, ceiling lowered to ${cc}%"
+  [ "$pf" -lt 100 ] && n="battery or heat limits worker threads to ${pf}% of the cores"
+  [ "$cc" -lt 100 ] && n="${n:+$n; }commands ran slow, worker threads limited to ${cc}% of the cores"
   echo "$n"
 }
 waited_summary() { # from waits.log (one line per ~5s of waiting): the top 3 wait reasons over the past hour
@@ -380,7 +369,7 @@ draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share 
       cmdw=w-46; if(cmdw<16) cmdw=16
       left=sprintf(" jobq  %d running . %d waiting", nr, nw); pad=(w-1)-length(left)-length(clk); if(pad<1)pad=1
       printf " \033[1mjobq\033[0m  \033[2m%d running · %d waiting\033[0m%s\033[2m%s\033[0m\n \033[2m%s\033[0m\n", nr, nw, rep(" ",pad), clk, rep("─",w-2)
-      printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,maxl,14), pl(sprintf("%d%% of %d%%",load,maxl),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
+      printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,100,14), pl(sprintf("%d%%",load),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
       if(pr_>=mp){pc="\033[31m";pg="●";pw="critical"} else if(pr_>=2){pc="\033[33m";pg="▲";pw="elevated"} else {pc="\033[32m";pg="●";pw="normal"}
       printf " %s%s  %s    %s%s%s %s\033[0m  Swap %s\n", lab("Slots"), bar(nr,cap,14,"\033[36m"), pl(nr " of " cap,15), lab("Memory"), pc, pg, pl(pw,12), sz(sw)
       if(note!="") printf " %s\033[2m%s\033[0m\n", lab("Limit"), substr(note,1,w-10)
@@ -424,7 +413,45 @@ cmd_stats() { # which commands are heavy: run count, peak CPU/RAM, average time;
 
 
 cmd_profile() { # what jobq derived from this machine, so a limit that looks wrong can be traced to its cause
-  echo "cores=$NCPU ram=${TOTAL_MB}MB max_slots=$MAX_JOBS pageout_limit=${PAGEOUT_MB}MB($MAX_PAGEOUT pages of ${PAGE_KB}KB) lag_limit=$(lat_limit)ms swap_growth=${SWAP_GROWTH_MB}MB swap_max=${SWAP_MAX_MB}MB node_heap=${NODE_MB}MB"
+  echo "cores=$NCPU ram=${TOTAL_MB}MB max_slots=$MAX_JOBS pageout_limit=${PAGEOUT_MB}MB($MAX_PAGEOUT pages of ${PAGE_KB}KB) lag_limit=${MAX_LAT}ms swap_growth=${SWAP_GROWTH_MB}MB swap_max=${SWAP_MAX_MB}MB node_heap=${NODE_MB}MB"
+}
+cmd_workers() { # [-s PID] [N]: prints how many worker threads one command may use now = cores still free under the current limits, capped by free RAM at this machine's RAM per core, split among N batches (default 1); 1 when the machine is stuttering, never above the core count. With -s PID the CPU and RAM that PID's process tree already uses are counted as free again, so a script resizing its own pool mid-run does not shrink just because its own workers keep the machine busy
+  local self="" n cpu po idle mcpu mfree _i rc rm cores ram w own_c=0 own_m=0
+  mkdir -p "$Q_DIR"; [ "${1:-}" = "-s" ] && { self=${2:-}; shift 2; }
+  n=${1:-1}; case "$n" in ''|*[!0-9]*|0) n=1 ;; esac
+  stutter && { echo 1; return; }
+  if [ -n "$self" ]; then
+    # tree_pids lists descendants only, so add the root itself; rss is KB and pcpu is percent of one core, the same unit as centi-cores
+    read -r own_c own_m <<< "$(ps -axo pid=,rss=,pcpu= | awk -v t="$self $(tree_pids "$self" | tr '\n' ' ')" 'BEGIN{n=split(t,a," "); for(i=1;i<=n;i++) s[a[i]]=1} ($1 in s){c+=$3; m+=$2} END{printf "%d %d", c, m/1024}')"
+  fi
+  read -r cpu po idle <<< "$(machine)"; read -r mcpu mfree _i <<< "$(limits)"; read -r rc rm <<< "$(ramp)"
+  cores=$(( ((mcpu - cpu) * NCPU + own_c - rc) / 100 )); ram=$(( ($(free_mb) + own_m - mfree - rm) / (TOTAL_MB / NCPU) ))
+  w=$cores; [ "$ram" -lt "$w" ] && w=$ram; w=$(( w / n )); [ "$w" -gt "$NCPU" ] && w=$NCPU; [ "$w" -lt 1 ] && w=1; echo "$w"
+}
+cmd_each() { # jobq each [-n MAX] -- cmd... ::: item...  runs "cmd item" per item inside the calling command's slot with a pool that resizes itself: every 5s it asks cmd_workers (counting its own usage) and stops starting items when over target, adds one more per check when under. Call it from a script already running under jobq run
+  local max=$NCPU a seen=0 cmd=() items=() l target=${JOBQ_WORKERS:-1} last=0 t w tmp running
+  while [ $# -gt 0 ]; do case "$1" in -n) max=${2:-}; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+  for a in "$@"; do if [ "$seen" = 1 ]; then items+=("$a"); elif [ "$a" = ":::" ]; then seen=1; else cmd+=("$a"); fi; done
+  [ ${#cmd[@]} -gt 0 ] || { echo "jobq: use 'jobq each [-n MAX] -- command... ::: item...'" >&2; return 2; }
+  if [ ${#items[@]} -eq 0 ] && [ ! -t 0 ]; then while IFS= read -r l; do [ -n "$l" ] && items+=("$l"); done; fi
+  case "$max" in ''|*[!0-9]*|0) echo "jobq: -n needs a positive integer" >&2; return 2 ;; esac
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
+  for a in "${items[@]}"; do
+    while :; do
+      t=$(now)
+      if [ $(( t - last )) -ge 5 ]; then # shrink at once (just stop starting items), grow one step per check so a slow-starting worker is seen before adding more
+        w=$(cmd_workers -s "$$"); last=$t
+        if [ "$w" -gt "$target" ]; then target=$(( target + 1 )); else target=$w; fi
+        [ "$target" -gt "$max" ] && target=$max
+      fi
+      running=$(jobs -rp | wc -l | tr -d ' ')
+      [ "$running" -lt "$target" ] && break
+      sleep 0.5
+    done
+    ( "${cmd[@]}" "$a" || : > "$tmp/failed" ) &
+  done
+  wait
+  [ ! -e "$tmp/failed" ] || { echo "each: some items failed" >&2; return 1; }
 }
 cmd_slots() { # running commands plus the ones that fit now; scripts use it to decide how many workers to open
   mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"; reap
@@ -690,6 +717,8 @@ case "${1:-}" in
   watch) shift; cmd_watch "$@" ;;
   split) shift; cmd_split "$@" ;;
   slots) cmd_slots ;;
+  each) shift; cmd_each "$@"; exit $? ;;
+  workers) shift; cmd_workers "$@" ;;
   profile) cmd_profile ;;
   map) shift; cmd_map "$@"; exit $? ;;
   logs) shift; cmd_logs "$@" ;;
