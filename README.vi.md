@@ -34,25 +34,19 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 ./install.sh
 ```
 
-Cần `bash` và `git`. Có thêm thì tốt: `jq` (hook), `gh` (skill dùng GitHub), Node.js (lint rule). Muốn cập nhật thì chạy lại sau mỗi lần `git pull`.
+Bộ cài tự tìm các CLI AI trên máy và thiết lập giúp bạn. File bạn đang có được giữ lại hoặc sao lưu.
 
-Bộ cài tự tìm các CLI AI trên máy và thiết lập cho từng CLI: skill, một tệp quy tắc dùng chung, hook và script của hàng đợi lệnh.
+- **Cần có:** `bash` và `git`.
+- **Có thêm thì tốt:** `jq` (hook), `gh` (skill dùng GitHub), Node.js (lint rule).
+- **Xem trước:** `./install.sh --dry-run` cho biết sẽ thay đổi gì.
+- **Cập nhật:** `git pull` rồi chạy lại `./install.sh`.
 
-| CLI | Skill | Hook |
+| Dùng được với | Skill | Hook |
 |---|:---:|:---:|
-| Claude Code, Codex, Command Code, Factory Droid | ✓ | ✓ |
-| OpenCode | ✓ | ✓ (plugin) |
-| Gemini, Copilot, Kiro, Qwen, Goose, Cline | ✓ | chưa có |
-| Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | chưa có |
+| Claude Code, Codex, Command Code, Factory Droid, OpenCode | ✓ | ✓ |
+| Gemini, Copilot, Kiro, Qwen, Goose, Cline, Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | |
 
-Một CLI được tính là có trên máy khi lệnh của nó nằm trong `PATH`. Trình soạn thảo không có lệnh (Cline, Zed, Junie, Cursor) thì xét thư mục cấu hình.
-
-- **An toàn mặc định.** Không xoá gì của bạn. Tệp nằm vướng đường được chuyển sang `<tên>.bak.<giờ>` (thư mục skill do bạn tự liên kết được chuyển vào `skills.bak/`), hook và tệp chỉ dẫn của bạn được giữ nguyên, chạy lại không thêm trùng.
-- **Sửa trong repo.** Skill là symlink, nên hãy sửa tệp trong thư mục này, đừng sửa qua `~/.claude/skills/...`.
-- **Xem trước.** `--dry-run` cho xem việc sẽ làm mà không đổi gì.
-
-> [!NOTE]
-> Skill được viết cho Claude Code, và các bài kiểm tra hành vi chỉ chạy ở đó. Với CLI khác, tệp được liên kết và nạp được, nhưng chưa ai kiểm tra quy trình có chạy giống hệt hay không.
+Bộ skill được viết và kiểm thử trên Claude Code.
 
 ## Các skill
 

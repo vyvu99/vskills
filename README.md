@@ -34,25 +34,19 @@ git clone git@github.com:vyvu99/vskills.git && cd vskills
 ./install.sh
 ```
 
-Needs `bash` and `git`. Optional: `jq` (hooks), `gh` (GitHub skills), Node.js (lint rules). Run it again after a `git pull` to update.
+The installer finds your AI CLIs and sets them up. Your existing files are kept or backed up.
 
-The installer finds the AI CLIs on your machine and sets up each one: skills, one shared rules file, job queue hooks and scripts.
+- **Needs:** `bash` and `git`.
+- **Optional:** `jq` (hooks), `gh` (GitHub skills), Node.js (lint rules).
+- **Preview:** `./install.sh --dry-run` shows the changes first.
+- **Update:** `git pull`, then run `./install.sh` again.
 
-| CLI | Skills | Hooks |
+| Works with | Skills | Hooks |
 |---|:---:|:---:|
-| Claude Code, Codex, Command Code, Factory Droid | ✓ | ✓ |
-| OpenCode | ✓ | ✓ (plugin) |
-| Gemini, Copilot, Kiro, Qwen, Goose, Cline | ✓ | not yet |
-| Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | not yet |
+| Claude Code, Codex, Command Code, Factory Droid, OpenCode | ✓ | ✓ |
+| Gemini, Copilot, Kiro, Qwen, Goose, Cline, Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | |
 
-A CLI counts as installed when its command is on your `PATH`. Editors with no command (Cline, Zed, Junie, Cursor) count by their config folder.
-
-- **Safe by default.** Nothing of yours is deleted. A file in the way is moved to `<name>.bak.<time>` (a skill folder you linked yourself goes to `skills.bak/`), your own hooks and instruction files are kept, and running again adds nothing twice.
-- **Edit in the repo.** Skills are symlinks, so edit the files in this folder, not through `~/.claude/skills/...`.
-- **Preview first.** `--dry-run` shows what would happen and changes nothing.
-
-> [!NOTE]
-> Skills are written for Claude Code, and the behavior tests run only there. On other CLIs the files link and load, but nobody has checked that the workflows behave the same.
+Built and tested on Claude Code.
 
 ## Skills
 
