@@ -19,7 +19,12 @@ Hàng đợi cho các lệnh nặng (test, typecheck, build, e2e, xử lý ảnh
 ./install.sh   # link thư mục này vào ~/.claude/scripts/job-queue và jobq, stepper, lint-script vào ~/.local/bin
 ```
 
-Cần `~/.local/bin` có trong `PATH`. Bộ cài cũng thêm hook (cần `jq`): `jobq-guard` ở PreToolUse và `jobq-stop-guard` ở Stop cho Claude, Codex, Command Code và Factory Droid, và `opencode-plugin/` cho OpenCode. Plugin chạy cùng `jobq-guard` và thêm lời nhắc vào kết quả của lệnh. Muốn gắn hook Claude bằng tay, thêm vào mảng `hooks.PreToolUse` trong `~/.claude/settings.json`:
+- Cần `~/.local/bin` có trong `PATH`.
+- Bộ cài cũng thêm hook (cần `jq`):
+  - Claude, Codex, Command Code, Factory Droid: `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop).
+  - OpenCode: `opencode-plugin/`, chạy `jobq-guard` rồi thêm lời nhắc vào kết quả của lệnh.
+
+Muốn gắn hook Claude bằng tay, thêm vào mảng `hooks.PreToolUse` trong `~/.claude/settings.json`:
 
 ```json
 { "matcher": "Bash", "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-guard", "timeout": 5 }] }
@@ -31,7 +36,10 @@ Cần `~/.local/bin` có trong `PATH`. Bộ cài cũng thêm hook (cần `jq`): 
 jobq run -- pnpm --filter api test        # xếp hàng rồi chạy
 jobq run -t 1800 -- pnpm test:e2e         # tuỳ chọn: dừng lệnh sau 30 phút
 jobq run --cost cpu=3,mem=2000 -- <lệnh>  # khai sẵn mức nặng cho lệnh chưa có lịch sử
+jobq logs [N]                            # các lệnh gần đây kèm output (1 = mới nhất)
+jobq split N -- <file...>                # chia danh sách file thành N lô
 jobq profile                             # các ngưỡng tự suy từ số nhân, RAM và độ trễ lúc rảnh của máy này
+jobq workers [N]                         # số luồng một lệnh được dùng lúc này (chia cho N lô); truyền vào --maxWorkers=$(jobq workers)
 jobq each [-n MAX] -- lệnh... ::: mục...  # nhóm luồng cho script đang chạy dưới `jobq run`: tự chỉnh số luồng mỗi 5 giây theo tải máy, đã tính phần mình dùng
 jobq slots                               # máy đang chạy được bao nhiêu lệnh cùng lúc (đang chạy + còn chỗ)
 jobq map [-n N] [-t GIÂY] -- lệnh... ::: mục...   # chia mục thành lô, đẩy hết một lượt, chờ, chạy lại lô lỗi một lần
@@ -57,41 +65,84 @@ flowchart LR
     E --> F[Đo CPU/RAM mỗi 2 giây, ghi lịch sử]
 ```
 
-- **Điểm nặng.** Mỗi lệnh có điểm CPU và RAM bằng số đo lớn nhất trong 5 lần chạy gần nhất của cùng lệnh ở cùng thư mục. Chưa có lịch sử thì ước lượng theo cỡ máy (xem bên dưới).
-- **Giới hạn tự suy ra.** Không có gì để chỉnh tay: số chỗ và mức đặt chỗ rất rộng (ba lệnh mỗi nhân, RAM tới 150% tổng RAM, vì điểm ước lượng thường cao hơn mức dùng thật); giới hạn thật là các số đo sống bên dưới. Lệnh được chạy khi tổng điểm đang chạy cộng điểm của nó chưa vượt giới hạn; lệnh nặng hơn cả giới hạn vẫn chạy khi hàng trống, để hàng đợi không kẹt.
-- **Điều kiện máy.** Mọi thứ tự thích nghi theo máy, không cần cấu hình gì. Khi đã có lệnh chạy, lệnh tiếp theo chỉ chờ khi bộ nhớ có dấu hiệu quá tải thật: máy đang đẩy RAM ra đĩa nhiều (1500 trang trong một lần đo), swap gần đầy hoặc tăng nhanh, hoặc áp lực bộ nhớ macOS ở mức nguy cấp. Không còn ngưỡng cố định cho CPU hay RAM trống: trần CPU bắt đầu ở 100% và hạ 10 điểm (tối thiểu 70%) mỗi lần có lệnh chạy chậm hơn 1,5 lần so với trung bình gần đây của chính nó, rồi hồi 10 điểm mỗi phút êm; mức RAM trống chừa lại (10% RAM, kẹp 1-6GB) chỉ áp dụng khi macOS báo áp lực bộ nhớ ở mức cảnh báo, còn lại lệnh chỉ cần vừa RAM đỉnh của chính nó. Trần còn tự theo phần cứng (macOS, kiểm tra mỗi 30 giây): máy nóng bị hạ xung thì trần giảm theo đúng tỉ lệ tốc độ còn lại, chạy bằng pin thì còn 85% để máy khỏi nóng và hao pin; nơi không có `pmset` thì hệ số là 100%. Chỉ RAM mới chặn lệnh vào: một lệnh được nhận khi toàn bộ RAM đỉnh của nó còn vừa, sau khi trừ phần các lệnh vừa nhận còn sẽ tăng thêm trong 10 giây đầu. CPU không phải cổng, vì lệnh chạy ở mức ưu tiên nền và lệnh bị tạm dừng vẫn giữ RAM; thay vào đó lệnh mới nhất bị tạm dừng (rồi cho chạy tiếp) mỗi khi máy giật hoặc đẩy RAM ra đĩa, còn trần CPU ở trên chỉ quyết định `jobq workers` cấp bao nhiêu luồng. Lệnh chưa có lịch sử được ước lượng theo cỡ máy (một phần tư số nhân, một phần sáu RAM). Một tiến trình đo mỗi 3 giây, mọi lệnh đang chờ đọc kết quả đó.
-- **Chạy lách.** Lệnh nhẹ được vào trước nếu lệnh đầu hàng chưa vừa chỗ. Đầu hàng chờ quá 120 giây thì dừng cho lách, để lệnh nặng không bị bỏ đói.
-- **Điều tiết theo số đo thật.** Lệnh đã chạy quá 10 giây được tính theo CPU và RAM đo thật (không dùng ước lượng nữa), nên lệnh nhẹ hơn dự đoán thì nhường chỗ cho lệnh khác, lệnh nặng hơn dự đoán thì chặn bớt. Lệnh mới chạy vẫn tính theo ước lượng cho thận trọng.
-- **Chờ khởi động.** Sau khi nhận một lệnh, `jobq` đợi 3 giây (`JOBQ_COOLDOWN_SEC`) rồi mới nhận lệnh tiếp, để lệnh kia kịp dùng đủ tài nguyên, tránh nhận một loạt lệnh cùng lúc rồi cùng nghẽn.
-- **Phanh theo swap.** Swap tăng từ 256MB (`JOBQ_SWAP_GROWTH_MB`) giữa hai lần đo cách nhau 5 đến 60 giây thì ngừng nhận lệnh mới 30 giây (`JOBQ_SWAP_BRAKE_SEC`).
-- **Đầu dò độ trễ và RAM trống thật.** Cứ 3 giây một tiến trình đo xem lệnh ngủ 0,1 giây bị trễ bao lâu ở độ ưu tiên thường, tức là độ giật bạn cảm thấy. Trễ quá ngưỡng (ít nhất 120ms, `JOBQ_MAX_LAT`; máy chậm hoặc máy ảo tự nâng theo độ trễ lúc rảnh) thì không nhận thêm lệnh. RAM trống trên macOS lấy theo con số của hệ điều hành, lệnh tiếp theo cần trống 60% RAM đỉnh của nó (`JOBQ_RAMF_MIN`).
-- **Đóng băng khi máy đuối.** Khi áp lực RAM của macOS ở mức nguy cấp, máy đang đẩy RAM ra đĩa, hoặc đầu dò độ trễ báo giật, và có từ 2 lệnh chạy, `jobq` tạm dừng riêng lệnh mới nhất (`SIGSTOP`) để các lệnh cũ xong trước. Nó nhả khi áp lực hạ, hoặc sau 30 giây (`JOBQ_FREEZE_MAX_SEC`) rồi chờ 20 giây (`JOBQ_FREEZE_COOL_SEC`) mới được đóng băng lại, để hạn giờ của test không bị tiêu hao lâu. Tạm dừng chỉ chặn lệnh ăn thêm RAM, không trả lại RAM đã dùng.
-- **Linux.** Kiểm tra đẩy RAM ra đĩa, phanh theo swap và việc nới hạn mức khi bạn rời máy đều dựa vào công cụ của macOS, nên trên Linux chúng không chạy. Giới hạn CPU và RAM trống chạy trên cả hai.
-- **Môi trường của lệnh con.** `nice 10` và `taskpolicy -b` (macOS), `NODE_OPTIONS` giới hạn heap 3GB, và `JOBQ_WORKERS` (cùng `UV_THREADPOOL_SIZE`) để script con lấy làm số worker mặc định: 90% số nhân chia cho số lệnh đang chạy cùng lúc, nên lệnh chạy một mình dùng gần hết nhân để xong nhanh, còn đông lệnh thì mỗi lệnh ít worker và không chen nhau CPU.
-- **Gọi lồng nhau.** Lệnh con gọi `jobq` lần nữa thì chạy thẳng, vì đã giữ chỗ.
+**Ước lượng một lệnh**
+
+- Mức nặng là CPU và RAM cao nhất trong 5 lần chạy gần nhất của lệnh đó ở cùng thư mục.
+- Chưa có lịch sử thì lấy một phần tư số nhân và một phần sáu RAM.
+- Chạy quá 10 giây thì dùng số đo thật thay cho ước lượng.
+
+**Cho lệnh vào chạy**
+
+- Khi không có lệnh nào đang chạy, lệnh tiếp theo luôn được chạy.
+- Còn lại chỉ bộ nhớ mới bắt lệnh phải chờ:
+  - Phải trống 60% RAM đỉnh của lệnh (100% ngay sau một lần tạm dừng, rồi mỗi phút êm giảm 10 điểm).
+  - Swap chưa gần đầy (một phần ba RAM) và không tăng nhanh.
+  - Máy không đẩy RAM ra đĩa nhiều, và macOS không báo bộ nhớ nguy cấp.
+- Mức đặt chỗ rất rộng: 3 lệnh mỗi nhân, RAM tới 150% của máy.
+- Sau khi một lệnh vào, lệnh sau chờ 3 giây (1 giây khi CPU gần như rảnh).
+- Lệnh nhẹ được chen lên trước, cho tới khi lệnh đầu hàng đã chờ 120 giây.
+
+**Khi lệnh đang chạy**
+
+- Lệnh chạy ở mức ưu tiên thấp, Node bị giới hạn bộ nhớ bằng một phần tư RAM (512MB đến 3GB).
+- Khi máy đẩy RAM ra đĩa, bộ nhớ nguy cấp, hoặc giật từ 5 giây trở lên, lệnh mới nhất bị tạm dừng.
+  - Chỉ khi có từ 2 lệnh đang chạy.
+  - Máy êm lại hoặc sau 30 giây thì lệnh chạy tiếp.
+  - Tạm dừng giữ cho RAM không tăng thêm, nhưng không trả lại RAM đã dùng.
+- Lệnh con gọi `jobq` lần nữa thì chạy ngay, dùng luôn chỗ đang giữ.
+
+**Số luồng**
+
+- `JOBQ_WORKERS` bằng 90% số nhân chia cho số lệnh đang chạy.
+- Số này giảm khi máy nóng, khi chạy pin (còn 85%), hoặc khi lệnh chạy chậm bất thường (thấp nhất 70%).
+
+`jobq profile` in ra các con số của máy bạn. Trên Linux không có kiểm tra đẩy RAM ra đĩa và phanh theo swap.
 
 ## Cấu hình
 
-Không có tệp cấu hình hay lệnh chỉnh số: mọi giới hạn tự suy ra từ số nhân và RAM của máy rồi được siết thêm bằng số đo thật. Lệnh trong hàng chờ bao lâu cũng được, không bao giờ bị bỏ, và lệnh đang chạy không bị giới hạn thời gian. Theo từng lệnh chỉnh được `-t` (giây chạy tối đa; biến môi trường `JOBQ_TIMEOUT` có cùng tác dụng), cùng `--cost cpu=N,mem=MB` để khai trước mức nặng cho lệnh chưa có lịch sử. Các biến `JOBQ_*` còn lại trong đầu tệp `jobq` chỉ là điểm ghi đè cho kiểm thử.
+- Không có tệp cấu hình: mọi giới hạn suy ra từ số nhân và RAM, rồi chỉnh theo số đo thật.
+- Lệnh trong hàng chờ bao lâu cũng được, không bao giờ bị bỏ.
+- Lệnh đang chạy không bị giới hạn thời gian.
+- Với từng lệnh bạn đặt được:
+  - `-t` là số giây chạy tối đa (hoặc `JOBQ_TIMEOUT`).
+  - `--cost cpu=N,mem=MB` là mức nặng cho lệnh chưa có lịch sử.
+- Các biến `JOBQ_*` khác trong tệp `jobq` chỉ dùng để kiểm thử.
 
 ## Lịch sử lệnh và output
 
-Mỗi lệnh chạy qua `jobq run` được lưu vào `~/.cache/jobq/runs/` (50 lệnh gần nhất, cũ hơn bị xoá): thông tin (`.meta`), output thô (`.log`). Output đi qua `tee` nên người gọi vẫn thấy ngay như cũ, nhưng stdout và stderr được gộp chung. Mỗi lệnh chỉ giữ 512KB cuối của output. Xem trong terminal bằng `jobq logs`. Lệnh bị `kill -9` được chốt mã 137 khi `jobq` dọn.
+- Giữ 50 lệnh gần nhất trong `~/.cache/jobq/runs/`: thông tin (`.meta`) và output (`.log`).
+- Bạn vẫn thấy output ngay khi chạy, stdout và stderr gộp chung.
+- Mỗi lệnh chỉ giữ 512KB cuối.
+- Xem bằng `jobq logs`.
+- Lệnh bị `kill -9` được ghi mã thoát 137.
 
 ## Hook `jobq-guard`
 
-Chỉ nhắc, không chặn. Khi một lệnh có vẻ nặng mà không đi qua `jobq run`, hook thêm một dòng nhắc vào ngữ cảnh của Claude (`additionalContext`) rồi vẫn để lệnh chạy. Hook luôn thoát mã 0: việc giới hạn tải là của `jobq`, nên lọt một lệnh thì máy chậm, còn chặn nhầm thì agent bị kẹt.
+- **Chỉ nhắc:** lệnh nặng không đi qua `jobq run` thì hook chèn một dòng nhắc cho Claude rồi vẫn cho chạy.
+- **Luôn thoát mã 0:** lọt một lệnh thì máy chỉ chậm, còn chặn nhầm thì agent bị kẹt.
 
-- **Lệnh nặng:** script trong package (`test`, `check`, `typecheck`, `build`, `lint`, `e2e`, `verify`), công cụ JS/TS (`tsc`, `vitest`, `jest`, `playwright`, `eslint`, `turbo`, `next build`...), `cargo`, `go`, `pytest`, `gradle`, `docker build`, `ffmpeg`, `check-*.sh`... Hook nhìn xuyên qua `timeout`, `nohup`, `npx`, `pnpm -C dir` và đường dẫn đầy đủ. Danh sách nằm trong hàm `heavy()` của hook.
+- **Lệnh được coi là nặng:**
+  - Script trong package: `test`, `check`, `typecheck`, `build`, `lint`, `e2e`, `verify`.
+  - Công cụ JS/TS: `tsc`, `vitest`, `jest`, `playwright`, `eslint`, `turbo`, `next build`...
+  - Loại khác: `cargo`, `go`, `pytest`, `gradle`, `docker build`, `ffmpeg`, `check-*.sh`...
+  - Vẫn nhận ra khi đứng sau `timeout`, `nohup`, `npx`, `pnpm -C dir` hoặc đường dẫn đầy đủ.
+  - Danh sách đầy đủ nằm ở hàm `heavy()` của hook.
 - **Các lời nhắc khác:** chạy `jobq` ở chế độ nền (`JOBQ_FG=1` để tắt nhắc), mỗi `jobq run` một lệnh nặng, `turbo` cần `--filter`, và đừng coi `jobq status` là lý do ngừng đẩy lệnh. `JOBQ_WHOLE=1` tắt các lời nhắc chia lô.
 
-**Tự chia lô** là việc của `jobq`: `jobq run -- vitest run` (cũng `jest`, `playwright`, có thể đứng sau `npx`/`pnpm exec`) mà không có cờ chia/lọc/grep và không chọn tệp thì được chia thành `NCPU/2` lô (2-6); output gộp theo lô, mã thoát là mã lớn nhất. Muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
+**Tự chia lô** là việc của `jobq`:
+
+- Áp dụng cho `vitest run`, `jest`, `playwright` (kể cả sau `npx` hoặc `pnpm exec`) khi không chia lô, lọc hay chọn tệp.
+- Số lô bằng một nửa số nhân (từ 2 đến 6).
+- Output gộp theo lô, mã thoát là mã lớn nhất.
+- Muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
 
 Gỡ hook: xóa mục của nó trong `hooks.PreToolUse`.
 
 ## Hook `jobq-stop-guard`
 
-Khi Claude sắp dừng mà một job `jobq` chạy trong thư mục phiên vẫn chưa xong, hook chặn lần dừng đó một lần và bảo Claude làm nốt các việc không phụ thuộc kết quả. Mỗi phiên bị chặn tối đa một lần mỗi 10 phút, nên job chạy lâu có thể được nhắc lại, còn job mới bắt đầu trong 10 phút đó thì không được nhắc. Hook không kiểm gì khác. Thêm vào mảng `hooks.Stop`:
+- **Làm gì:** nếu còn job `jobq` của thư mục phiên đang chạy, chặn lần dừng một lần và bảo Claude làm nốt việc không phụ thuộc kết quả.
+- **Bao lâu một lần:** tối đa một lần mỗi 10 phút trong một phiên.
+- **Cách gắn:** thêm vào mảng `hooks.Stop`:
 
 ```json
 { "hooks": [{ "type": "command", "command": "$HOME/.claude/scripts/job-queue/jobq-stop-guard", "timeout": 10 }] }
@@ -105,7 +156,19 @@ Mọi script mới bắt đầu từ `template.sh` rồi qua `lint-script`:
 cp template.sh check-foo.sh && lint-script check-foo.sh
 ```
 
-Khuôn bắt buộc: shebang `#!/usr/bin/env bash`, dòng 2 có `Usage:`, `set -euo pipefail`, `--help`, `--scope`, `trap` dọn tệp tạm, dòng cuối `echo "PASS: ..."`, và dòng tự xếp hàng `exec jobq run -- "$0"` nên script vào hàng dù gọi thẳng. `lint-script` còn chặn tự chạy song song (`&`, `xargs -P`), worker/concurrency lớn hơn 2, gọi lệnh nặng không qua `jobq`, và script dài hơn 120 dòng.
+`template.sh` đã có sẵn những thứ một script phải có:
+
+- `#!/usr/bin/env bash`, dòng 2 có `Usage:`, `set -euo pipefail`.
+- `--help` và `--scope`.
+- `trap` dọn tệp tạm, và dòng cuối `echo "PASS: ..."`.
+- `exec jobq run -- "$0"`, nên gọi thẳng vẫn vào hàng đợi.
+
+`lint-script` còn chặn:
+
+- Tự chạy song song (`&`, `xargs -P`).
+- Quá 2 worker.
+- Lệnh nặng không qua `jobq`.
+- Script dài hơn 120 dòng.
 
 Script nặng (quá 120 dòng, chạy quá 2 phút, hoặc nhiều pha) tách thành thư mục `NN-tên.sh` rồi chạy bằng `stepper`:
 
@@ -119,9 +182,13 @@ Bước nào lỗi thì dừng tại đó; sửa xong chạy lại cùng lệnh 
 
 ## Lỗi hay gặp
 
-- **Exit `124`:** lệnh chạy quá giới hạn đặt bằng `-t` hoặc `JOBQ_TIMEOUT`. `jobq` in "TIMED OUT", ghi vào lịch sử, kèm tên lệnh và 20 dòng output cuối để biết lệnh chạy tới đâu.
-- **Exit `125`:** `jobq` từ chối chạy vì một trong 3 lần chạy gần nhất của đúng lệnh này có RAM tối đa vượt một phần tư RAM máy. Chia lệnh thành lô nhỏ (`jobq split N -- <file...>` hoặc `--shard=i/N`) rồi chạy từng lô; thật sự cần chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
-- **Chỉ một lệnh chạy dù giới hạn cao hơn:** thiếu RAM, swap tăng nhanh, áp lực bộ nhớ nguy cấp, hoặc lệnh vừa được nhận còn trong 3 giây chờ khởi động. `jobq status` hiện CPU đang dùng, RAM trống và số lệnh còn nhận thêm được ngay lúc này (tính sống từ RAM trống và độ nặng của lệnh chờ tiếp theo nên đổi theo máy).
-- **Lệnh con tự sinh nhiều worker:** `jobq` không giới hạn được, vẫn phải truyền `--concurrency=2`, `--maxWorkers=2`, `--workers=2` cho turbo/vitest/jest/playwright.
+- **Exit `124`:** lệnh chạy quá giới hạn bạn đặt bằng `-t` hoặc `JOBQ_TIMEOUT`.
+  - `jobq` in "TIMED OUT" kèm mấy dòng output cuối, để biết lệnh chạy tới đâu.
+- **Exit `125`:** một lần chạy gần đây của đúng lệnh này dùng quá một phần tư RAM máy.
+  - Chia lô (`jobq split N -- <file...>` hoặc `--shard=i/N`) rồi chạy từng lô.
+  - Vẫn muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
+- **Chỉ một lệnh chạy:** thiếu RAM, swap đang tăng, hoặc lệnh vừa vào còn đang khởi động.
+  - `jobq status` cho biết RAM trống và còn nhận thêm được mấy lệnh.
+- **Lệnh con tự sinh nhiều worker:** `jobq` không giới hạn được. Truyền `--concurrency`, `--maxWorkers` hoặc `--workers` bằng `$(jobq workers)`.
 - **Số đo CPU/RAM chỉ gần đúng:** lấy từ `ps` mỗi 2 giây, RAM cộng dồn nên có thể thừa với tiến trình dùng chung bộ nhớ, và tiến trình tự tách nhóm (như Chrome) có thể không được tính.
 - **Dev server của bạn (api, web) không đi qua `jobq`:** chúng làm tải máy tăng nên lệnh trong hàng có thể chờ lâu hơn.

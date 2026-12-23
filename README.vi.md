@@ -6,7 +6,7 @@
 🌐 [English](README.md) | Tiếng Việt
 
 **Bộ skill đưa một task lập trình đi từ ý tưởng đến pull request: viết specs, lập plan, code, kiểm tra, review, sửa.**
-Mỗi skill là một tệp `SKILL.md` thuần. Một lệnh là đủ để liên kết chúng vào mọi CLI lập trình AI trên máy bạn. Không có lớp plugin, không có tệp cấu hình.
+Mỗi skill là một tệp `SKILL.md` thuần, viết bằng tiếng Anh. Một lệnh là đủ để liên kết chúng vào mọi CLI lập trình AI trên máy bạn. Không có lớp plugin, không có tệp cấu hình.
 
 ## Quy trình
 
@@ -49,7 +49,7 @@ Một CLI được tính là có trên máy khi lệnh của nó nằm trong `PA
 
 - **An toàn mặc định.** Không xoá gì của bạn. Tệp nằm vướng đường được chuyển sang `<tên>.bak.<giờ>` (thư mục skill do bạn tự liên kết được chuyển vào `skills.bak/`), hook và tệp chỉ dẫn của bạn được giữ nguyên, chạy lại không thêm trùng.
 - **Sửa trong repo.** Skill là symlink, nên hãy sửa tệp trong thư mục này, đừng sửa qua `~/.claude/skills/...`.
-- **Xem trước.** `--dry-run` cho xem việc sẽ làm mà không đổi gì. Skill chỉ có bản tiếng Anh.
+- **Xem trước.** `--dry-run` cho xem việc sẽ làm mà không đổi gì.
 
 > [!NOTE]
 > Skill được viết cho Claude Code, và các bài kiểm tra hành vi chỉ chạy ở đó. Với CLI khác, tệp được liên kết và nạp được, nhưng chưa ai kiểm tra quy trình có chạy giống hệt hay không.
@@ -91,7 +91,18 @@ Chi tiết: [`tools/job-queue/README.vi.md`](tools/job-queue/README.vi.md).
 
 ## Nhắc rà liên quan khi commit (bật mặc định)
 
-Trước lần `git commit` đầu tiên của một tập thay đổi, một hook hỏi agent bốn câu về những gì khác mà thay đổi chạm tới: nó đã bỏ hay đổi tên gì, còn nơi nào hiện cùng dữ liệu, đơn vị cùng loại nào chưa được sửa theo, và plan còn gì. Agent trả lời rồi chạy lại đúng lệnh commit đó thì được qua. Thay đổi chỉ là tài liệu hoặc file khoá thì bỏ qua. Hook được đăng ký cho Claude Code, Codex, Command Code và Factory Droid; các CLI khác đọc được skill nhưng không có hook này. Tắt bằng `VSKILLS_RELATED_GUARD=off`.
+Trước lần `git commit` đầu tiên của một tập thay đổi, một hook bắt agent rà xem thay đổi còn chạm tới đâu:
+
+- Đã bỏ hay đổi tên gì mà nơi khác còn dùng.
+- Còn nơi nào hiện cùng dữ liệu.
+- Phần nào cùng loại chưa được sửa theo.
+- Kế hoạch còn việc gì chưa làm.
+
+Agent trả lời, chạy lại đúng lệnh commit đó thì được qua.
+
+- **Bỏ qua:** thay đổi chỉ gồm tài liệu hoặc file khoá.
+- **Chạy trên:** Claude Code, Codex, Command Code, Factory Droid.
+- **Tắt:** `VSKILLS_RELATED_GUARD=off`.
 
 Chi tiết: [`tools/guards/README.vi.md`](tools/guards/README.vi.md).
 

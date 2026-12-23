@@ -91,7 +91,18 @@ Details: [`tools/job-queue/README.md`](tools/job-queue/README.md).
 
 ## Commit reminder (on by default)
 
-Before the first `git commit` of a set of changes, a hook asks the agent four questions about what else the change touches: what it removed or renamed, what else shows the same data, which units of the same kind are not updated yet, and what is left of the plan. The agent answers, then runs the same commit again and it passes. Changes that are only docs or lock files are skipped. The hook is registered for Claude Code, Codex, Command Code and Factory Droid; other CLIs read the skills but do not get it. Turn it off with `VSKILLS_RELATED_GUARD=off`.
+Before the first `git commit` of a set of changes, a hook makes the agent check what else the change touches:
+
+- What it removed or renamed that something still uses.
+- What else shows the same data.
+- Which units of the same kind are not updated yet.
+- What is left of the plan.
+
+The agent answers, runs the same commit again, and it passes.
+
+- **Skipped:** changes that are only docs or lock files.
+- **Works in:** Claude Code, Codex, Command Code, Factory Droid.
+- **Off:** `VSKILLS_RELATED_GUARD=off`.
 
 Details: [`tools/guards/README.md`](tools/guards/README.md).
 
