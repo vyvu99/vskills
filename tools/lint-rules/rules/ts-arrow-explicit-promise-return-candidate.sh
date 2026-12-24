@@ -3,11 +3,9 @@
 # when TS can usually infer it from the callee — remove the annotation and let TS infer
 # Only flag arrow functions (`=> `), not regular function declarations
 RULE_ID="ts-arrow-explicit-promise-return-candidate"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  grep -nE "\): Promise<[^>]*> =>" "$file" 2>/dev/null \
-    | while IFS= read -r hit; do
-        printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-      done
+  strip blank "$file" | grep -nE "\): Promise<[^>]*> =>" | emit "$RULE_ID" "$file"
 done

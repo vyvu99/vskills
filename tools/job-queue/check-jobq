@@ -36,14 +36,15 @@ echo "$msg" | grep -q "Last output" && echo "$msg" | grep -q "reached-step-7" ||
 "$HERE/jobq" logs 1 | grep -q "TIMED OUT" || fail "history did not record the timeout"
 sleep 1; pgrep -f "^sleep 30\.$$\$" >/dev/null && fail "sleep 30 still alive after timeout"
 
-# 3b) only RAM is refused (125), previous run time is not; JOBQ_WHOLE=1 lets it run
-( export JOBQ_DIR="$T/q27"; h="$T/q27/history.tsv"; t=$(printf '\t')
-  "$HERE/jobq" run -- true || exit 1
+# 3b) a command that used too much RAM before still runs, but alone; previous run time changes nothing
+( export JOBQ_DIR="$T/q27" JOBQ_BUDGET_MEM=1000; h="$T/q27/history.tsv"
+  "$HERE/jobq" run -- /bin/sleep 3 || exit 1
   awk -F'\t' -v OFS='\t' '{$4=100000; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
-  "$HERE/jobq" run -- true || exit 1
+  try 5 || exit 1
   awk -F'\t' -v OFS='\t' '{$3=999999999; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
-  msg=$("$HERE/jobq" run -- true 2>&1); [ $? -eq 125 ] && echo "$msg" | grep -q "SPLIT IT" && echo "$msg" | grep -q "JOBQ_WHOLE=1" || exit 1
-  JOBQ_WHOLE=1 "$HERE/jobq" run -- true ) || fail "wrong refusal: run time must not block, too much RAM must"
+  "$HERE/jobq" run -- /bin/sleep 3 >"$T/alone" 2>&1 & p=$!; sleep 1.5
+  try 1; [ $? -eq 75 ] || exit 1
+  wait "$p" && grep -q "runs alone" "$T/alone" ) || fail "a command heavy on RAM must run, and run alone"
 
 # 3c) no -t means no kill. A sleep function exported to jobq makes each 2s watchdog tick pass instantly, so any default limit would expire at once
 mkdir -p "$T/nocap"
@@ -153,6 +154,13 @@ run|yarn workspaces foreach -A run build
 run|pnpm -C apps/web test
 run|npm --prefix web test
 run|yarn workspace api test
+run|timeout -k 5 600 pnpm test
+run|make -C api test
+run|make -j 8 build
+-|make -n test
+-|make -C api clean
+-|test -d node_modules && echo ok
+-|test -f x
 run|./node_modules/.bin/vitest run
 run|/usr/local/bin/pnpm test
 run|timeout 600 pnpm test
@@ -255,7 +263,7 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
 # 28) swap brake (small declared weights so the test machine's real RAM does not make the second command wait): steady swap lets the second command in; swap growing fast between two samples holds it back
 ( export JOBQ_DIR="$T/q16" JOBQ_FAKE_SWAP_FILE="$T/swap.mb" JOBQ_SWAP_GROWTH_MB=100 JOBQ_SWAP_BRAKE_SEC=20
   echo 1000 > "$T/swap.mb"
-  "$HERE/jobq" run --cost cpu=1,mem=100 -- sleep 16 & A=$!; sleep 1.5
+  "$HERE/jobq" run --cost cpu=1,mem=100 -- sleep 60 & A=$!; sleep 1.5
   try 4 --cost cpu=1,mem=100; ok_rc=$?
   sleep 5.5; echo 1300 > "$T/swap.mb"
   try 4 --cost cpu=1,mem=100; brake_rc=$?
@@ -264,14 +272,13 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
 
 # 29) admit by real free room: when the running command uses more RAM than estimated, a new one must wait
 ( export JOBQ_DIR="$T/q17" JOBQ_BUDGET_MEM=2500 JOBQ_SLOTS=3; mkdir -p "$JOBQ_DIR/slots" "$JOBQ_DIR/queue"
-  sleep 30 & P=$!
-  ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 1000 $(( $(date +%s) - 60 ))" > "$JOBQ_DIR/slots/1.w"
+  P=$$ # this script: a process already older than the admission time written below
+  ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 1000 $(( $(date +%s) - 12 ))" > "$JOBQ_DIR/slots/1.w"
   printf '2200 100\n' > "$JOBQ_DIR/sample.$P"
   try 3 --cost cpu=1,mem=500; heavy_rc=$?
   rm -f "$JOBQ_DIR/sample.$P"
   try 10 --cost cpu=1,mem=500; est_rc=$?   # wait longer: a slow machine takes a few seconds to measure, an allowed command runs as soon as that is done
-  kill $P 2>/dev/null
-  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] ) || fail "admission by real measurement wrong (2200MB measured must block a 500MB command, a 1000MB estimate must pass; block=$heavy_rc pass=$est_rc)"
+  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] || { echo "block=$heavy_rc pass=$est_rc"; exit 1; } ) || fail "admission by real measurement wrong (2200MB measured must block a 500MB command, a 1000MB estimate must pass)"
 
 # 31) a throttled hot machine or battery power lowers how many workers a command gets (it no longer gates admission)
 ( export JOBQ_DIR="$T/q18" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0"
@@ -320,7 +327,7 @@ sed 's/^SCOPE=""/# the steps run in parallel via jobq \&\nSCOPE=""/' "$HERE/temp
 "$HERE/lint-script" "$T/comment.sh" >/dev/null || fail "lint wrongly flagged a comment line"
 
 # 38) concurrent cleanup: a fake alive reproduces what happens between the read and the pid check
-( eval "$(sed -n '/^reap() /,/^}/p' "$HERE/jobq")"
+( eval "$(sed -n '/^owned() /,/^}/p;/^reap() /,/^}/p' "$HERE/jobq")"
   Q_DIR="$T/q26"; mkdir -p "$Q_DIR/slots" "$Q_DIR/runs"; tab=$(printf '\t')
   seal_log() { :; }; prune_runs() { :; }; lock() { :; }; unlock() { :; }; now() { date +%s; }
   meta_write() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$Q_DIR/runs/$1.meta"; }
@@ -353,11 +360,12 @@ w1=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 J
 wl=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" JOBQ_FAKE_LAT=9000 "$HERE/jobq" workers)
 [ "$w1" -ge 3 ] && [ "$w1" -le 8 ] || fail "calm machine workers out of range: $w1"; [ "$w4" -lt "$w1" ] && [ "$w4" -ge 1 ] || fail "workers not split among batches: $w1 vs $w4"; [ "$wl" = 1 ] || fail "lagging machine did not get 1 worker: $wl"
 
-# 43) workers -s: on a saturated machine a plain call gets 1 worker, but a script whose own busy processes cause the load gets them counted as free again
-( export JOBQ_DIR="$T/q43" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="100 0 0"
-  bash -c 'for _ in 1 2 3 4; do yes >/dev/null & done; wait' & P=$!; sleep 3
-  wp=$("$HERE/jobq" workers); ws=$("$HERE/jobq" workers -s "$P"); pkill -P "$P" yes 2>/dev/null; kill "$P" 2>/dev/null
-  [ "$wp" = 1 ] && [ "$ws" -ge 2 ] ) || fail "workers -s did not count the caller's own CPU (plain=$wp self=$ws)"
+# 43) workers -s: on a saturated machine a plain call gets 1 worker, but a script whose own busy processes cause the load gets them counted as free again.
+# ps is faked (PID 4242 using 4 cores) and power fixed: what real busy processes get depends on battery, priority and other load
+mkdir -p "$T/ps"; printf '#!/bin/sh\ncase "$*" in *ppid=*) ;; *rss=*) echo "4242 1000 400.0" ;; esac\n' > "$T/ps/ps"; chmod +x "$T/ps/ps"
+( export JOBQ_DIR="$T/q43" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="100 0 0" JOBQ_FAKE_POWER=100 JOBQ_MAX_PRESSURE=99 PATH="$T/ps:$PATH"
+  wp=$("$HERE/jobq" workers); ws=$("$HERE/jobq" workers -s 4242)
+  [ "$wp" = 1 ] && [ "$ws" = 4 ] || { echo "plain=$wp self=$ws"; exit 1; } ) || fail "workers -s did not count the caller's own CPU"
 
 # 44) each: runs every item, never above -n at once, and reports a failing item
 ( export JOBQ_DIR="$T/q44" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" JOBQ_WORKERS=2
@@ -365,6 +373,114 @@ wl=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 J
   "$HERE/jobq" each -n 2 -- bash -c 'touch "$0/run.$1"; ls "$0" | grep -c run >> "$0/peak"; sleep 1; rm "$0/run.$1"; touch "$0/done.$1"' "$T/each" ::: 1 2 3 4 5 6 || exit 1
   [ "$(ls "$T/each" | grep -c done)" -eq 6 ] && [ "$(sort -n "$T/each/peak" | tail -1)" -le 2 ] || exit 2
   "$HERE/jobq" each -- bash -c 'exit 1' ::: a 2>/dev/null; [ $? -eq 1 ] ) || fail "each did not run all items within -n or did not report a failure (code $?)"
+
+# 45) an option with no value must fail at once instead of looping forever
+for a in "run -t" "run --cost" "each -n" "map -n" "map -t"; do
+  "$HERE/jobq" $a >/dev/null 2>&1 & J=$!
+  for _ in $(seq 40); do kill -0 "$J" 2>/dev/null || break; sleep 0.25; done
+  kill -0 "$J" 2>/dev/null && { kill "$J"; fail "jobq $a without a value hangs"; }
+  wait "$J"; [ $? -eq 2 ] || fail "jobq $a without a value must exit 2"
+done
+# 46) each with no items is a no-op, also on bash 3.2
+"$HERE/jobq" each -- true ::: </dev/null || fail "each with no items failed"
+
+# 47) a state folder that cannot be written fails with a reason instead of waiting forever
+: > "$T/notdir"
+( export JOBQ_DIR="$T/notdir/q"; msg=$("$HERE/jobq" run -- true 2>&1); [ $? -eq 1 ] && echo "$msg" | grep -q "cannot write the state folder" ) || fail "unwritable state folder not reported"
+
+# 48) records of a dead owner whose PID now belongs to a younger process are dropped: ticket, slot and unfinished run
+( export JOBQ_DIR="$T/q48"; mkdir -p "$JOBQ_DIR/queue" "$JOBQ_DIR/slots" "$JOBQ_DIR/runs"
+  sleep 60 & P=$!
+  echo "100 100" > "$JOBQ_DIR/queue/000000000001-$P"; ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 100 1" > "$JOBQ_DIR/slots/1.w"
+  printf '%s\t1\t-\t-\t-\t/tmp\tghost\n' "000000000001-$P" > "$JOBQ_DIR/runs/000000000001-$P.meta"
+  try 10; r=$?
+  [ ! -L "$JOBQ_DIR/slots/1" ] && grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-$P.meta" || r=1; kill $P; exit $r ) || fail "a reused PID kept the queue blocked"
+
+# 49) the admit lock stays with a live owner however long it takes, and is taken from a dead one
+( eval "$(sed -n '/^alive() /p;/^now() /p;/^reused() /,/^}/p;/^die() /p;/^unwritable() /p;/^lock() /,/^}/p;/^break_lock() /,/^}/p' "$HERE/jobq")"
+  Q_DIR="$T/q49"; mkdir -p "$Q_DIR/admit.lock"; echo $$ > "$Q_DIR/admit.lock/pid"; date +%s > "$Q_DIR/admit.lock/at"
+  i=0; sleep() { i=$((i+1)); [ "$i" -lt 300 ] || exit 0; } # 300 rounds is 30s of waiting
+  lock; exit 1 ) || fail "lock was taken from a live owner"
+( eval "$(sed -n '/^alive() /p;/^now() /p;/^reused() /,/^}/p;/^die() /p;/^unwritable() /p;/^lock() /,/^}/p;/^break_lock() /,/^}/p' "$HERE/jobq")"
+  Q_DIR="$T/q49"; echo 99999999 > "$Q_DIR/admit.lock/pid"; lock; [ "$(cat "$Q_DIR/admit.lock/pid")" = $$ ] ) || fail "lock of a dead owner was not taken"
+
+# 50) state paths with spaces: logs lists and prunes correctly
+( export JOBQ_DIR="$T/with space/q" JOBQ_KEEP_RUNS=2
+  for n in 1 2 3; do "$HERE/jobq" run -- echo "n-$n" >/dev/null; sleep 1; done
+  [ "$("$HERE/jobq" logs | wc -l | tr -d ' ')" -eq 2 ] && "$HERE/jobq" logs 1 | grep -q n-3 ) || fail "state folder with a space broke the history"
+
+# 51) a command started from a terminal cannot be stopped by reading it: it sees end-of-input and finishes
+if command -v python3 >/dev/null; then
+  ( export JOBQ_DIR="$T/q51"; python3 - "$HERE/jobq" "$T/tty.out" <<'PY'
+import os, pty, signal, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], [sys.argv[1], 'run', '--', 'bash', '-c', 'read x; echo done > "$0"', sys.argv[2]])
+end = time.time() + 15
+while time.time() < end:
+    try:
+        os.read(fd, 1024)
+    except OSError:
+        break
+    if os.path.exists(sys.argv[2]): break
+ok = os.path.exists(sys.argv[2])
+if not ok: os.kill(pid, signal.SIGTERM)
+os.waitpid(pid, 0)
+sys.exit(0 if ok else 1)
+PY
+  ) || fail "a command reading the terminal got stuck"
+fi
+
+# 52) a paused command that reaches its time limit still gets to run its TERM handler
+( export JOBQ_DIR="$T/q52"; "$HERE/jobq" run -t 2 -- bash -c 'trap "touch $0; exit 1" TERM; kill -STOP $$; sleep 30' "$T/cleaned" >/dev/null 2>&1; [ -e "$T/cleaned" ] ) || fail "paused command was killed without cleaning up"
+
+# 53) -t inside a running command is ignored out loud
+"$HERE/jobq" run -- "$HERE/jobq" run -t 9 -- true 2>&1 | grep -q -- "-t is ignored" || fail "nested -t was dropped silently"
+
+# 54) runs that cannot be judged in batches: reporting flags are not split; too few test files or configured coverage run whole
+printf '#!/usr/bin/env bash\necho "args:$*"\ncase "$*" in *--shard*) echo "--shard <count> must be a smaller than count of test files"; exit 1 ;; esac\n' > "$T/fake/vitest"
+( export JOBQ_DIR="$T/q54"
+  out=$("$HERE/jobq" run -- "$T/fake/vitest" run 2>&1) || exit 1; echo "$out" | grep -qx "args:run" || exit 2
+  for f in --coverage --version "--reporter=junit"; do "$HERE/jobq" run -- "$T/fake/vitest" run $f 2>&1 | grep -q shard && exit 3; done; exit 0 ) || fail "small project or reporting flags wrongly batched (code $?)"
+printf '#!/usr/bin/env bash\necho "args:$*"; echo "Coverage report from v8"\n' > "$T/fake/vitest"
+( export JOBQ_DIR="$T/q54b"; "$HERE/jobq" run -- "$T/fake/vitest" run 2>&1 | grep -qx "args:run" ) || fail "configured coverage was judged on batches"
+
+# 55) stepper --from compares step numbers, and running nothing is not a PASS
+mkdir -p "$T/st2"; for n in 01 02 03 10; do printf 'touch %s/st2-%s\n' "$T" "$n" > "$T/st2/$n-x.sh"; done
+"$HERE/stepper" "$T/st2" --from 3 >/dev/null || fail "stepper --from 3 failed"
+[ "$(cd "$T" && ls st2-* | tr '\n' ' ')" = "st2-03 st2-10 " ] || fail "stepper --from 3 ran the wrong steps"
+"$HERE/stepper" "$T/st2" --from 11 >/dev/null 2>&1 && fail "stepper passed without running any step"
+
+# 56) a template script without the executable bit still queues itself
+chmod -x "$T/self.sh"; rm "$T/active"; JOBQ_BIN="$HERE/jobq" bash "$T/self.sh" >/dev/null 2>&1 && [ "$(cat "$T/active")" = 1 ] || fail "template script needs the executable bit"
+
+# 57) a container's cgroup limits replace the host's cores and RAM
+mkdir -p "$T/cg"; echo $(( 2048 * 1048576 )) > "$T/cg/memory.max"; echo "150000 100000" > "$T/cg/cpu.max"; echo $(( 1536 * 1048576 )) > "$T/cg/memory.current"; echo "inactive_file 0" > "$T/cg/memory.stat"
+( unset JOBQ_NCPU JOBQ_TOTAL_MB JOBQ_FAKE_FREE_MB; export JOBQ_DIR="$T/q57" JOBQ_CGROUP="$T/cg"
+  "$HERE/jobq" profile | grep -q "cores=2 ram=2048MB" && "$HERE/jobq" status | grep -q "free=512MB" ) || fail "cgroup limits ignored"
+
+# 58) the OpenCode plugin speaks of its own "background" parameter and stays quiet about it when already set
+if command -v node >/dev/null; then
+  mkdir -p "$T/oc/.claude/scripts"; ln -s "$HERE" "$T/oc/.claude/scripts/job-queue"; cp "$HERE/opencode-plugin/index.js" "$T/oc/plugin.mjs"
+  HOME="$T/oc" node --input-type=module -e '
+    const h = {}; const p = (await import(process.argv[1])).default
+    await p.setup({ tool: { hook: (n, f) => { h[n] = f } } })
+    const run = (background, id) => { h["execute.before"]({ tool: "shell", id, input: { command: "jobq run -- pnpm test", background } })
+      const e = { id, status: "completed", result: { content: [] } }; h["execute.after"](e); return e.result.content.map((c) => c.text).join("") }
+    const fg = run(false, 1), bg = run(true, 2)
+    process.exit(fg.includes("background: true") && !fg.includes("run_in_background") && bg.startsWith("Queued") ? 0 : 1)
+  ' "$T/oc/plugin.mjs" || fail "OpenCode plugin advice does not match its shell tool"
+fi
+
+# 59) a PATH without the sbin folders still finds sysctl
+( export JOBQ_DIR="$T/q59"; out=$(PATH=/usr/bin:/bin "$HERE/jobq" profile 2>&1 && PATH=/usr/bin:/bin "$HERE/jobq" run -- true 2>&1) && ! echo "$out" | grep -q "not found" || { echo "$out"; exit 1; } ) || fail "jobq breaks when PATH lacks /usr/sbin"
+
+# a starved machine takes long between reading the clock and asking ps: a live owner must still be kept
+( eval "$(sed -n '/^reused()/,/^}/p' "$HERE/jobq")"; f="$T/psran"
+  ps() { : > "$f"; command ps "$@"; }; now() { if [ -e "$f" ]; then echo $(( $(date +%s) + 100 )); else date +%s; fi; }
+  ! reused $$ "$(date +%s)" ) || fail "a slow ps call made a live owner look dead"
+( eval "$(sed -n '/^reused()/,/^}/p' "$HERE/jobq")"; ps() { return 0; }; now() { date +%s; }
+  ! reused $$ $(( $(date +%s) - 60 )) ) || fail "an empty ps answer made a live owner look dead"
 
 [ -z "$(find "$T/q/slots" "$T/q/queue" -mindepth 1 2>/dev/null)" ] || fail "leftover slot/queue files"
 echo "PASS: jobq (queue, weights, memory pressure, backfill, live measurement, startup cooldown, swap brake, child cleanup) + lint-script + stepper"

@@ -10,17 +10,11 @@
 #      if (!result.success) return null;
 #      return result.data;
 RULE_ID="ts-json-parse-cast-without-safeParse-candidate"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
   # Only flag if the file has JSON.parse but no safeParse or Zod validation
-  grep -q "JSON\.parse\b" "$file" 2>/dev/null || continue
-  if grep -qE "\.safeParse\s*\(|safeParse\s*\(" "$file" 2>/dev/null; then
-    continue
-  fi
-  grep -nE "\bJSON\.parse\s*\(" "$file" 2>/dev/null \
-    | grep -vE "^[0-9]+:.*[/][/]" \
-    | while IFS= read -r hit; do
-        printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-      done
+  strip blank "$file" | grep -qE "safeParse\s*\(" && continue
+  strip blank "$file" | grep -nE "\bJSON\.parse\s*\(" | emit "$RULE_ID" "$file"
 done

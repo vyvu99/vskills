@@ -11,12 +11,14 @@ while [ $# -gt 0 ]; do
     --) shift; break ;; *) echo "FAIL: unknown argument $1" >&2; exit 2 ;;
   esac
 done
+case "$FROM" in ''|*[!0-9]*) echo "FAIL: --from needs a step number" >&2; exit 2 ;; esac
 STATE="$DIR/.state"; [ "$RESET" = 1 ] && rm -f "$STATE"; touch "$STATE"
-n=0
+n=0 ran=0
 for step in "$DIR"/[0-9][0-9]-*.sh; do
   [ -e "$step" ] || { echo "FAIL: $DIR has no NN-name.sh step" >&2; exit 2; }
   name=$(basename "$step" .sh); n=$((n+1))
-  [ "${name%%-*}" \< "$FROM" ] && continue
+  [ $(( 10#${name%%-*} )) -lt $(( 10#$FROM )) ] && continue # as numbers: as text "03" sorts before "3"
+  ran=$((ran+1))
   grep -qx "$name" "$STATE" && { echo "SKIP $name (already passed)"; continue; }
   start=$(date +%s)
   if "$HERE/jobq" run ${TO:+-t "$TO"} -- bash "$step" "$@"; then
@@ -25,4 +27,5 @@ for step in "$DIR"/[0-9][0-9]-*.sh; do
     rc=$?; echo "FAIL $name (exit $rc): fix it, then rerun the same command to resume from this step"; exit "$rc"
   fi
 done
-echo "PASS: $n steps done"; rm -f "$STATE"
+[ "$ran" -gt 0 ] || { echo "FAIL: no step at or after --from $FROM" >&2; exit 2; }
+echo "PASS: $ran of $n steps done"; rm -f "$STATE"

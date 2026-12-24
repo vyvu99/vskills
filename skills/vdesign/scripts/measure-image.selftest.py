@@ -9,6 +9,9 @@ import tempfile
 try:
     from PIL import Image
 except ImportError:
+    # On CI a missing Pillow must fail, or the test would pass without testing anything.
+    if os.environ.get("CI"):
+        sys.exit("FAIL measure-image self-test: Pillow is not installed on CI")
     print("SKIP measure-image self-test: Pillow is not installed")
     sys.exit(0)
 
@@ -35,6 +38,12 @@ with tempfile.TemporaryDirectory() as tmp:
     drift = run("--compare", warm, cool, "--board", board)
     assert drift.returncode == 0 and "cooler than the reference" in drift.stdout, drift.stdout + drift.stderr
     assert os.path.getsize(board) > 0
+
+    deep, black = (os.path.join(tmp, n) for n in ("deep.png", "black.png"))
+    Image.new("I;16", (40, 30), 20000).save(deep)
+    Image.new("RGB", (40, 30), (0, 0, 0)).save(black)
+    assert 0.25 < json.loads(run(deep).stdout)["luminance_mean"] < 0.35, run(deep).stdout
+    assert json.loads(run(black).stdout)["light_centroid"] == [0.5, 0.5]
 
     assert run(os.path.join(tmp, "missing.png")).returncode != 0
     assert run("--nope").returncode != 0

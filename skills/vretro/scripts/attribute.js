@@ -18,7 +18,8 @@ function walk(dir, root, out) {
     if (SKIP_DIRS.has(e.name)) continue;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) walk(full, root, out);
-    else if (e.isFile() || e.isSymbolicLink()) out.push(path.relative(root, full));
+    // A link to a folder or to nothing is not a file, and reading it would end the run.
+    else if (e.isFile() || (e.isSymbolicLink() && fs.statSync(full, { throwIfNoEntry: false })?.isFile())) out.push(path.relative(root, full));
   }
 }
 

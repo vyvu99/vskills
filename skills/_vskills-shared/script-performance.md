@@ -21,7 +21,7 @@ Every choice below follows from these. A one-off over a handful of items needs o
 
 ## Shape
 
-1. **Set up once.** Anything slow to start (process, browser, connection, model, index, build) is created once and shared by every case. Import the folder's existing setup helper; write one when a second script needs the same setup.
+1. **Set up once.** Anything slow to start (process, browser, connection, model, index, build) is created once and shared by every case. Import the folder's existing setup helper; write one when a second script needs the same setup. Before sharing one browser server across scripts that run at the same time, measure run time as well as memory under that real load: it saves memory, but GPU-heavy pages then share one GPU process and can load far slower.
 2. **Wait for the condition, not the clock.** Wait on the event, state or file that means "ready". Where only polling works, use a short interval with an upper bound.
 3. **Do only what a result reads.** Set the state under test directly instead of replaying the steps that lead to it, and skip any rendering, writing, copying or fetching that no check reads. Replay the steps only when the path itself is under test.
 4. **Cross a boundary once per batch.** One call that returns many facts beats one call per fact (process, network, database, page).

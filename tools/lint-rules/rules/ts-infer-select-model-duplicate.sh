@@ -7,16 +7,13 @@
 #      type UserModel = InferSelectModel<typeof users>;   (line 45) — duplicate
 #   ✅ export type User = InferSelectModel<typeof users>;  (only once)
 RULE_ID="ts-infer-select-model-duplicate"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
   # Find all table names passed to InferSelectModel, detect duplicates
-  grep -oE "InferSelectModel<typeof [a-zA-Z_0-9]+>" "$file" 2>/dev/null \
-    | sort | uniq -d \
-    | while IFS= read -r pattern; do
-        grep -nF "$pattern" "$file" 2>/dev/null \
-          | while IFS= read -r hit; do
-              printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-            done
-      done
+  code=$(strip blank "$file")
+  grep -oE "InferSelectModel<typeof [a-zA-Z_0-9]+>" <<< "$code" | sort | uniq -d \
+    | while IFS= read -r pattern; do grep -nF "$pattern" <<< "$code"; done \
+    | emit "$RULE_ID" "$file"
 done

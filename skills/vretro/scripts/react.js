@@ -16,7 +16,8 @@ const STRONG = new RegExp([
   'vẫn lỗi', 'vẫn chưa', 'chưa được', 'chưa xong',
 ].join('|'), 'i');
 const WEAK = /(?:đừng|\bsai\b|\blại\b|chưa|\bko\b|không|nhầm|thiếu|sao lại|\bbut\b|\bstill\b|\bwhy\b|wrong|\binstead\b|\bagain\b|\bdon'?t\b)/i;
-const APPROVE = /^(?:ok|oke|okay|ổn|được|tốt|đúng|chuẩn|hay|làm đi|làm|theo|theo đề xuất|go|yes|thanks|thank you|cảm ơn|tiếp|tiếp đi|xong)(?![\p{L}])/iu;
+// The whole reply must be agreement words: "ok nhưng…", "được không?" or "go back, …" start with one and are complaints or questions.
+const APPROVE = /^(?:(?:ok|oke|okay|ổn|được|tốt|đúng|chuẩn|hay|làm|theo|đề xuất|go ahead|go|yes|thanks|thank you|cảm ơn|tiếp|xong|đi|rồi|luôn|nhé|nha|ạ|bạn|please)(?![\p{L}\p{M}])[\s,.!]*)+$/iu;
 
 const words = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
 

@@ -28,14 +28,11 @@ else
   done < <({ git diff -z --name-only --relative HEAD 2>/dev/null || git ls-files -z; git ls-files -z -o --exclude-standard; } | tr '\0' '\n' | grep -E '\.(ts|tsx|js|jsx)$' | grep -v node_modules | sort -u)
 fi
 
-# timeout command: GNU coreutils (Linux, or macOS via brew install coreutils)
-if command -v timeout &>/dev/null; then
-  TIMEOUT_CMD="timeout 30s"
-elif command -v gtimeout &>/dev/null; then
-  TIMEOUT_CMD="gtimeout 30s"
-else
-  TIMEOUT_CMD=""
-fi
+# per rule batch; deadline.pl rather than timeout(1), which stock macOS does not ship
+RULE_TIMEOUT="${LINT_RULE_TIMEOUT:-30}"
+[[ "$RULE_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || RULE_TIMEOUT=30
+# a perl locale warning on stderr would be read as a broken rule
+export PERL_BADLANG=0
 
 # Read the registry only once → temp file "rule_id<TAB>scope<TAB>confidence" (no
 # declare -A because the stock bash 3.2 on macOS has no associative arrays)
@@ -73,9 +70,12 @@ run_rule() { # script
   # the time limit is per batch, so that when scanning many files one slow rule does not lose all its results
   rc=0
   for ((f = 0; f < ${#scoped_files[@]}; f += 50)); do
-    $TIMEOUT_CMD bash "$script" "${scoped_files[@]:f:50}" || rc=1
+    perl "$SCRIPT_DIR/lib/deadline.pl" "$RULE_TIMEOUT" bash "$script" "${scoped_files[@]:f:50}" 2>>"$TMP_DIR/$rule_id.err" || rc=1
   done
-  if [[ $rc -eq 0 ]]; then
+  # a grep or awk that fails inside a pipeline leaves exit 0, so anything on stderr counts as a failure too
+  if [[ -s "$TMP_DIR/$rule_id.err" ]]; then
+    printf '__ERROR__\t%s: %s\n' "$rule_id" "$(head -n 1 "$TMP_DIR/$rule_id.err" | tr '\t' ' ')"
+  elif [[ $rc -eq 0 ]]; then
     printf '__RAN__\t%s\n' "$rule_id"
   else
     printf '__ERROR__\t%s: timed out or failed\n' "$rule_id"

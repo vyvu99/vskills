@@ -63,7 +63,7 @@ Degraded-mode contract:
 - Name the remote **host** only in any message, never the full remote URL — a remote can embed credentials (`https://user:token@host/...`).
 
 Per-skill degraded messages:
-- **vcook** (PR creation; the commit, push and PR themselves are authorized by running /vcook, unless a project or user `CLAUDE.md` forbids them): `⚠️ The GitHub tool (gh) is missing, or the remote is not GitHub. Your commits are pushed. Open the pull request yourself on your host. Suggested title: <title>. The body follows.` then print the body.
+- **vcook** (PR creation; the commit, push and PR themselves are authorized by running /vcook, unless a project or user `CLAUDE.md` forbids them): `⚠️ The GitHub tool (gh) is missing, or the remote is not GitHub. Your commits are pushed. Open the pull request yourself on your host. Suggested title: <title>. The body follows.` then print the body. Local-only instead: `⚠️ This repository has no remote, so nothing was pushed and no pull request was opened. Your commits are on the branch <branch>. Suggested title: <title>. The body follows.`
 - **vdesign / vreview** (PR diff / PR-ref resolution): `⚠️ I can't look up a pull request without the GitHub tool (gh). Give me a branch name instead; branch and diff reviews work without it.`
 
 ## §3 — Primary language + framework
@@ -97,7 +97,7 @@ A subagent spawned by a skill in this pack to produce findings or analysis (not 
 
 When the MAIN agent (not a subagent) accumulates decisions or derived state across multiple phases of a skill — a design brief, a case-by-case verification table, a clustered pattern list — that state must also be checkpointed to a file progressively, as each piece is produced, not held in conversation until a later phase writes it. A later phase that depends on this state must re-read it from the file, not from memory.
 
-This section states the rule only. Each skill names its own specific file path/format at each point, following its own artifact conventions (`.code-review/`, `plans/reports/`, `issues.md`, etc.) — same pattern as §2/§4 being referenced rather than restated.
+This section states the rule only. Each skill names its own specific file path/format at each point, following its own artifact conventions (`.code-review/`, `plans/reports/`, etc.) — same pattern as §2/§4 being referenced rather than restated.
 
 ## §7 — Next steps footer
 

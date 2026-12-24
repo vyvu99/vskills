@@ -36,6 +36,26 @@ case_ 0 "commit named inside quotes" "$R" 'echo "git commit later"'
 case_ 0 "turned off" "$R" "$C" VSKILLS_RELATED_GUARD=off
 case_ 2 "first commit with code changes" "$R" "$C" LANG=en_US.UTF-8
 case_ 0 "same change set the second time" "$R" "$C"
+printf 'edited again\n' > "$R/src/a.ts"
+case_ 2 "the same files edited again after a pass" "$R" "$C"
+case_ 0 "and its rerun" "$R" "$C"
+mkdir -p "$TMP/userdir/sub" "$TMP/userdir/related-guard/sub"; touch -t 202001010000 "$TMP/userdir/sub/keep.txt" "$TMP/userdir/keep.txt" "$TMP/userdir/related-guard/sub/keep.txt"
+case_ 2 "state folder shared with user files" "$R" "$C" VSKILLS_STATE_DIR="$TMP/userdir"
+for f in sub/keep.txt keep.txt related-guard/sub/keep.txt; do [ -e "$TMP/userdir/$f" ] || { echo "  wrong case [old user file $f deleted]"; fails=$((fails + 1)); }; done
+k=0
+for c in 'if true; then git commit -m x; fi' '{ git commit -m x; }' 'timeout 10 git commit -m x' 'timeout -k 5 10 git commit -m x' '/usr/bin/git commit -m x' $'for a in 1; do\n git commit -m x\ndone'; do
+  k=$((k + 1)); case_ 2 "commit still seen, wrapped #$k" "$R" "$c" VSKILLS_STATE_DIR="$TMP/w$k"
+done
+D="$TMP/docs"; repo "$D"; printf 'x\n' > "$D/my notes.md"; printf 'x\n' > "$D/ghi chú.md"
+case_ 0 "docs with spaces and accents in their names" "$D" "$C" VSKILLS_STATE_DIR="$TMP/d1"
+k=0
+for f in requirements.txt requirements-dev.txt requirements/base.txt CMakeLists.txt; do
+  k=$((k + 1)); Q="$TMP/req$k"; repo "$Q"; mkdir -p "$Q/$(dirname "$f")"; printf 'x\n' > "$Q/$f"
+  case_ 2 "$f is not a doc" "$Q" "$C" VSKILLS_STATE_DIR="$TMP/r$k"
+done
+git -C "$D" add . && git -C "$D" -c user.name=t -c user.email=t@t commit -qm docs && git -C "$D" mv src/a.ts "src/a b.ts"
+case_ 2 "renamed file with a space" "$D" "$C" VSKILLS_STATE_DIR="$TMP/d2"
+printf '%s' "$LAST" | grep -q '^src/a.ts -> src/a b.ts$' || { echo "  wrong case [rename listed]"; fails=$((fails + 1)); }
 printf 'z\n' > "$R/src/b.ts"
 case_ 2 "a new change set blocks again" "$R" "$C" LANG=vi_VN.UTF-8
 printf '%s' "$LAST" | grep -q 'BLOCKED once' || { echo "  wrong case [English message under a vi locale]"; fails=$((fails + 1)); }

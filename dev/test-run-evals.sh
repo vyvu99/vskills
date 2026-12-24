@@ -21,6 +21,7 @@ case "$FAKE_MODE" in
   quiet) result "done" ;;
   report) skill vreview; result "$FAKE_TEXT" ;;
   dirty) touch "$FAKE_REPO/leak"; result "done" ;;
+  edit) echo more >>"$FAKE_REPO/dev/check-skills.sh"; result "done" ;;
   killed) # one call takes down its whole case: climb to the child of the runner
     if mkdir "$FAKE_LOG.killed" 2>/dev/null; then
       up() { ps -o ppid= -p "$1" | tr -d ' '; }
@@ -46,6 +47,18 @@ grep -q "^$HOME\$" "$T/log.home" && fail "claude ran with the caller's HOME"
 ev dirty vrollback; [ $? -eq 1 ] && grep -q 'EVAL_JOBS=1' "$T/out" || fail "a change to the repo must fail the case and say how to find the cause"
 [ -e "$R/leak" ] || fail "the runner must not revert anything"
 rm "$R/leak"
+echo already >>"$R/dev/check-skills.sh"
+ev edit vrollback; [ $? -eq 1 ] && grep -q 'changed during the call' "$T/out" || fail "editing an already modified file must fail the case"
+git -C "$R" checkout -q dev/check-skills.sh
+cp "$R/dev/evals/trigger/vrollback.json" "$T/vrollback.json"
+for broken in '[{},]' '[]'; do
+  echo "$broken" >"$R/dev/evals/trigger/vrollback.json"
+  ev quiet vrollback; [ $? -eq 2 ] || fail "eval file $broken must exit 2"
+done
+cp "$T/vrollback.json" "$R/dev/evals/trigger/vrollback.json"
+mkdir "$R/dev/evals/behavior/vrollback"
+ev quiet vrollback; [ $? -eq 2 ] && grep -q 'no runner' "$T/out" || fail "a behavior eval without a runner must exit 2"
+rmdir "$R/dev/evals/behavior/vrollback"
 ev killed vrollback; [ $? -eq 1 ] && grep -q 'ended without a result' "$T/out" && grep -q 'TOTAL: 3 passed, 1 failed' "$T/out" || fail "a killed case must count as a failure"
 for n in 1 2; do
   : >"$T/log.max"; EVAL_JOBS=$n ev count vrollback || fail "EVAL_JOBS=$n run"

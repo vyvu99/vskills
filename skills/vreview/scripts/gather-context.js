@@ -58,6 +58,9 @@ function sinceDate(value) {
   const m = value.trim().match(/^(\d+)\s*([mhdw])$/i);
   if (m) return `${m[1]} ${units[m[2].toLowerCase()]} ago`;
   // git reads a bare date as "that day at the current time of day", which drops commits made earlier that day.
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
+  // Date rolls 2026-02-30 over and rejects month 13; git would silently guess another date for both.
+  if (day && !(Date.parse(day) && new Date(day).toISOString().startsWith(day))) fail(`--since "${value}": no such date`);
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value} 00:00:00`;
   if (/ ago$|^yesterday$|^\d{4}-\d{2}-\d{2}/.test(value)) return value;
   return fail(`--since "${value}": use 30m, 2h, 1d, 1w, "3 hours ago" or YYYY-MM-DD`);
@@ -87,6 +90,9 @@ function fetchRef(remote, ref) {
   return commitOf('FETCH_HEAD');
 }
 
+// Notes and run records that the toolkit's own skills leave in a project: not part of the change under review, and no reason to block a fix.
+const LOCAL_ARTIFACT = /^(?:plans\/|\.vdesign\/|\.code-review-history\.jsonl$)/;
+
 // Snapshots the working tree (including uncommitted and untracked files) as a commit without touching the user's index.
 function snapshot(notes) {
   const head = commitOf('HEAD');
@@ -106,11 +112,15 @@ function snapshot(notes) {
       GIT_INDEX_FILE: index,
       GIT_AUTHOR_NAME: who, GIT_AUTHOR_EMAIL: who, GIT_COMMITTER_NAME: who, GIT_COMMITTER_EMAIL: who,
     };
-    const untracked = git(['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter(Boolean);
+    const untracked = git(['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter((file) => file && !LOCAL_ARTIFACT.test(file));
     // shortcut: more than 300 untracked files is usually a folder someone forgot to ignore; skip them instead of hashing all.
     const tooMany = untracked.length > 300;
     if (tooMany) notes.push(`${untracked.length} untracked files NOT reviewed (over 300); add them to git or .gitignore`);
-    git(['add', tooMany ? '-u' : '-A'], { env });
+    git(['add', '-u'], { env });
+    // Named one by one (on stdin, to fit any number of them) so the skipped files stay out.
+    if (!tooMany && untracked.length) {
+      git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], { env: { ...env, GIT_LITERAL_PATHSPECS: '1' }, input: untracked.join('\0'), stdio: ['pipe', 'pipe', 'pipe'] });
+    }
     const tree = line(['write-tree'], { env });
     if (head && tree === line(['rev-parse', `${head}^{tree}`])) return head;
     if (head) notes.push('includes uncommitted changes from the working tree');
@@ -139,6 +149,9 @@ function prTarget(arg, opts) {
   if (pr.state === 'CLOSED') return { skipped: `PR #${pr.number} is CLOSED (not merged), skipped` };
 
   const slug = (url) => url.replace(/\/pull\/\d+.*$/, '').replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).slice(-2).join('/').toLowerCase();
+  // `gh pr view` lists at most 100 commits; the REST pull object carries the real count.
+  const commitCount = () => (pr.commits.length < 100 ? pr.commits.length
+    : Number(run('gh', ['api', `repos/${slug(pr.url)}/pulls/${pr.number}`, '--jq', '.commits'], { cwd: root })) || fail(`cannot count the commits of PR #${pr.number}; pass --base <branch>`));
   const remote = line(['remote']).split('\n').filter(Boolean)
     .find((name) => slug(line(['remote', 'get-url', name])) === slug(pr.url));
   if (!remote) fail(`PR #${pr.number} belongs to ${slug(pr.url)}, which is not a remote of this repository`);
@@ -152,7 +165,7 @@ function prTarget(arg, opts) {
   } else if (pr.state === 'MERGED' && pr.mergeCommit) {
     const merge = commitOf(pr.mergeCommit.oid) || fetchRef(remote, pr.mergeCommit.oid);
     // merge === head: the base was pushed straight to the PR head, so merge^1 holds only the last commit.
-    base = merge === head ? commitOf(`${head}~${pr.commits.length}`) : mergeBase(`${merge}^1`, head);
+    base = merge === head ? commitOf(`${head}~${commitCount()}`) : mergeBase(`${merge}^1`, head);
   } else {
     base = mergeBase(baseTip, head);
   }
@@ -173,6 +186,8 @@ function refTarget(arg, opts, current, notes) {
   if (local && remote && local !== remote) notes.push(`local ${arg} differs from the remote copy; reviewed the local one`);
   // With no local branch, fetch again: the remote-tracking copy on this machine may be stale.
   if (!local && (remote || !commitOf(arg))) {
+    // "a:b" is a refspec to git fetch and would create branch b on this machine.
+    if (tryLine(['check-ref-format', `refs/heads/${arg}`]) === null) fail(`"${arg}" is not a branch, commit or PR`);
     try {
       tip = fetchRef('origin', `refs/heads/${arg.replace(/^origin\//, '')}`);
     } catch {
@@ -506,7 +521,8 @@ function checkFix(reviewDir) {
   const target = targets.find((t) => t.branch && t.branch === current);
   if (!target) fail(`current branch is ${current || 'detached'}, reviewed: ${targets.map((t) => t.branch || t.label).join(', ')}`);
   const inside = path.relative(root, reviewDir);
-  const dirty = git(['status', '--porcelain', '--', '.', ':(exclude).code-review', ...(inside && !inside.startsWith('..') ? [`:(exclude,literal)${inside}`] : [])]).trim();
+  const dirty = git(['status', '--porcelain', '--', '.', ':(exclude).code-review', ...(inside && !inside.startsWith('..') ? [`:(exclude,literal)${inside}`] : [])])
+    .split('\n').filter((entry) => entry && !(entry.startsWith('?? ') && LOCAL_ARTIFACT.test(entry.slice(3).replace(/^"/, '')))).join('\n').trim();
   if (dirty) fail(`working tree is not clean:\n${dirty}`);
   if (line(['rev-parse', 'HEAD^{tree}']) !== target.tree) fail('HEAD content differs from what was reviewed; review again');
   return `OK: ${current} matches the reviewed content`;

@@ -5,10 +5,12 @@ Read this only when the user typed `--fix`. Fix the reported root causes, nothin
 ## Before touching anything
 
 ```bash
-node "${CLAUDE_SKILL_DIR}/scripts/gather-context.js" check-fix '<report-dir if not .code-review>'
+node "<skill-dir>/scripts/gather-context.js" check-fix '<report-dir if not .code-review>'
 ```
 
-It checks that the current branch is the reviewed one, the working tree is clean and `HEAD` holds exactly the reviewed content. If it fails, show why and stop: never switch branches, stash, commit or discard the user's work to make it pass. The review may have included uncommitted changes; the user commits them, then fix mode can run.
+`<skill-dir>` is the folder of this skill's `SKILL.md`.
+
+It checks that the current branch is the reviewed one, the working tree is clean (untracked files under `plans/` or `.vdesign/` and an untracked `.code-review-history.jsonl` do not count, and are not reviewed either) and `HEAD` holds exactly the reviewed content. If it fails, show why and stop: never switch branches, stash, commit or discard the user's work to make it pass. The review may have included uncommitted changes; the user commits them, then fix mode can run.
 
 No `REPORT.md`: ask which issue to fix.
 
@@ -39,4 +41,4 @@ Use `AskUserQuestion` before a fix that:
 
 1. Run the project's format command if any; commit its changes separately as `chore: apply format and generated output after review fixes`.
 2. Append one line per report item to `.code-review-history.jsonl`: `{date, rule_or_source, file, status}`. Commit it only if the repo already tracks it. A source rejected repeatedly is a candidate to tighten or retire.
-3. Ask before deleting `.code-review/`. Never push.
+3. Ask before deleting `.code-review/`. Never push: end with one line saying which commits are not pushed yet and, when a PR is open, that its description may need updating.

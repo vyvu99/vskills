@@ -1,13 +1,9 @@
 #!/bin/bash
 RULE_ID="ts-component-missing-props-type"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue
   [[ -f "$file" ]] || continue
-  # function Component({ prop1, prop2 }) without type annotation
-  # Catches: function Foo({ ... }) and const Foo = ({ ... }) without : Props
-  grep -nE "^(export (default )?)?function [A-Z][a-zA-Z]*\s*\(\s*\{[^}]*\}\s*\)" "$file" 2>/dev/null \
-    | grep -vE "\}:\s*[A-Za-z]" \
-    | while IFS= read -r hit; do
-        printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-      done
+  # Destructured props with no type, for function and arrow components, also when the props span lines
+  strip blank "$file" | HIT='^(export (default )?)?(function [A-Z][a-zA-Z0-9]*[ \t]*\([ \t]*\{[^{}]*\}[ \t]*,?[ \t]*\)|const [A-Z][a-zA-Z0-9]*[ \t]*=[ \t]*\([ \t]*\{[^{}]*\}[ \t]*,?[ \t]*\)[ \t]*=>)' JOIN=12 near | emit "$RULE_ID" "$file"
 done

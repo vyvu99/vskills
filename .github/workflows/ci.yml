@@ -17,6 +17,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # without Pillow the image self-test only prints SKIP
+      - run: python3 -m pip install pillow
       - run: node dev/check-skills.js
       - run: ./dev/test-check-skills.sh
       - run: ./dev/test-install.sh

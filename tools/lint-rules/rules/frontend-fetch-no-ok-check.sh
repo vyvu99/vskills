@@ -5,16 +5,9 @@
 #   ❌ const res = await fetch(url); const blob = await res.blob();
 #   ✅ const res = await fetch(url); if (!res.ok) throw new Error(...); const blob = await res.blob();
 RULE_ID="frontend-fetch-no-ok-check"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  # Find lines with raw fetch() calls
-  grep -nE "(await fetch\s*\(|=\s*fetch\s*\()" "$file" 2>/dev/null | while IFS= read -r hit; do
-    line_num="${hit%%:*}"
-    # Check same line + next 5 lines for ok/status check
-    context=$(sed -n "${line_num},$((line_num + 5))p" "$file" 2>/dev/null)
-    if ! echo "$context" | grep -qE "\.ok\b|\.status\b|res\.ok|response\.ok|if.*ok"; then
-      printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "$line_num" "${hit#*:}"
-    fi
-  done
+  strip blank "$file" | HIT='await fetch[ \t]*\(|=[ \t]*fetch[ \t]*\(|return[ \t]+fetch[ \t]*\(.*\.then' JOIN=2 DENY='\.ok([^A-Za-z0-9_]|$)|\.status([^A-Za-z0-9_]|$)|if.*ok' DENY_TO=5 near | emit "$RULE_ID" "$file"
 done

@@ -14,9 +14,10 @@ export default {
     await ctx.tool.hook('execute.before', (event) => {
       if (event.tool !== 'shell') return
       try {
-        const run = spawnSync(guard, { input: JSON.stringify({ tool_input: { command: event.input.command } }), encoding: 'utf8', timeout: 5000 })
+        // OpenCode's shell tool calls Claude's run_in_background "background"
+        const run = spawnSync(guard, { input: JSON.stringify({ tool_input: { command: event.input.command, run_in_background: event.input.background === true } }), encoding: 'utf8', timeout: 5000 })
         const text = run.status === 0 && run.stdout ? JSON.parse(run.stdout).hookSpecificOutput?.additionalContext : undefined
-        if (text) advice.set(event.id, text)
+        if (text) advice.set(event.id, text.replaceAll('run_in_background', 'background'))
       } catch {}
     })
     await ctx.tool.hook('execute.after', (event) => {

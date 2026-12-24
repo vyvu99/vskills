@@ -23,14 +23,14 @@ If `$ARGUMENTS` is empty, ask for the migration name or version.
 
 ## Step 1 — Detect the environment
 
-1. Framework: check `package.json` for `drizzle-orm`/`drizzle-kit`, `@prisma/client`/`prisma`, `knex`, `typeorm`, or a custom script under `scripts/migrate*`. Find its config: `drizzle.config.ts`, `prisma/schema.prisma` and `prisma.config.ts`, `knexfile.*`, `ormconfig.json`/`data-source.ts`.
+1. Framework: check `package.json` for `drizzle-orm`/`drizzle-kit`, `@prisma/client`/`prisma`, `knex`, `typeorm`, or a custom script under `scripts/migrate*`. Find its config: `drizzle.config.ts`, `prisma/schema.prisma` and `prisma.config.ts`, `knexfile.*`, `ormconfig.json`/`data-source.ts`. None of these (for example a non-JavaScript project): ask which migration tool and command it uses before going on.
 2. Target database: never read `.env` into the conversation. Run one command that loads it the way the migration command does and prints only host, port and database name, e.g. `node --env-file=.env -e 'const u=new URL(process.env.DATABASE_URL);console.log(u.hostname,u.port,u.pathname)'`. The host must be `localhost`, `127.0.0.1` or a local container; anything else, or a value you cannot read: stop and warn the user. A local port held by `ssh`, a cloud SQL proxy or `kubectl` (`lsof -nP -iTCP:<port> -sTCP:LISTEN`) is a tunnel: stop. This refusal is absolute because a rollback on a shared database is not recoverable by this skill.
 3. Docker: `docker ps` for a container matching the database type. Several matches: ask which. None: the database runs natively or is a SQLite file, so run commands directly without `docker exec`.
 
 ## Step 2 — Find the migration and confirm it was applied
 
 1. Locate the migration file in the project's migrations directory.
-2. Query the tracking table through `docker exec <container> psql -U <user> -d <db> -c "..."` (or `mysql -e`, `sqlite3 <file>`): Drizzle `drizzle.__drizzle_migrations` (the `drizzle` schema, not `public`), Prisma `_prisma_migrations`, Knex `knex_migrations`, TypeORM `migrations`, raw SQL tools usually `schema_migrations`.
+2. Query the tracking table through `docker exec <container> psql -U <user> -d <db> -c "..."` (or `mysql -e`, `sqlite3 <file>`): Drizzle `__drizzle_migrations` (on Postgres in the `drizzle` schema, not `public`), Prisma `_prisma_migrations`, Knex `knex_migrations`, TypeORM `migrations`, raw SQL tools usually `schema_migrations`.
 3. Not in the tracking table: tell the user there is nothing to roll back and stop. Later migrations already applied (they may depend on this one): list them and ask before continuing.
 
 ## Step 3 — Confirm with the user (always, even if they ask to skip it)
@@ -57,7 +57,7 @@ After the confirmation and before any change, back up into that folder (`pg_dump
 - Knex: `knex migrate:down <name>`, not `migrate:rollback`, which reverts the whole last batch. TypeORM: `typeorm migration:revert` only when the target is the last one executed. Both remove their own tracking row, so skip the DELETE.
 - Everything else: read the up file, write the inverse SQL (`DROP TABLE` for `CREATE TABLE`, and so on) and show it. No statements in it: stop, because deleting the row would leave history and schema disagreeing. Do not use `prisma migrate resolve --rolled-back`: it only applies to failed migrations.
 - On Postgres and SQLite put the SQL and the DELETE of the tracking row in one `BEGIN; ... COMMIT;`, so both happen or neither. MySQL DDL is not transactional, so say that and delete the row only after the SQL succeeds.
-- Drizzle: `drizzle."__drizzle_migrations"`, match `name` if the column exists, else `created_at` = the entry's `when` in `meta/_journal.json`. Before v1 only entries newer than the newest row are applied, so a removed older migration does not come back by itself.
+- Drizzle: `__drizzle_migrations` (Postgres: `drizzle."__drizzle_migrations"`), match `name` if the column exists, else `created_at` = the entry's `when` in `meta/_journal.json`. Before v1 only entries newer than the newest row are applied, so a removed older migration does not come back by itself.
 - Prisma: `"_prisma_migrations"`, match `migration_name`. TypeORM and raw SQL: the tracking table's name or version column.
 - Run it through `docker exec` into the Step 1 container, or directly for a native database or SQLite.
 

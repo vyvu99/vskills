@@ -141,10 +141,12 @@ function run(a) {
   if (!a.from) throw new Error('Missing --from (e.g. --from 7d or --from 2026-12-01)');
   const root = a.repo || REPO_ROOT;
   const d = collect(a);
+  const turns = readAllTurns(a, d.win);
+  // A mistyped --project would otherwise report a clean window.
+  if (a.project && !d.cov.files && !d.cov.subagentFiles && !turns.ccFiles) throw new Error(`--project ${a.project} matched no chat file in this window`);
   const now = Date.now();
   const dir = a.out || path.join(process.cwd(), 'plans', 'reports', `retro-${new Date(now).toISOString().slice(0, 10)}`);
   fs.mkdirSync(dir, { recursive: true });
-  const turns = readAllTurns(a, d.win);
   const home = env.RETRO_HOME || os.homedir();
   const rc = react(turns, { model: a.model, cachePath: path.join(home, '.cache', 'vretro', 'classify.json') });
   const idx = buildIndex(root);
@@ -172,7 +174,7 @@ function run(a) {
       `${turns.length} turns, ${judged} judged (the last turn of each session has no reaction yet); ${at.tied} tied to a file of the toolkit`,
       `Reactions: ${rc.rules} by rules, ${rc.cached} cached, ${rc.model} by model (${rc.modelStatus}), ${rc.unclassified} left unclassified`,
       `Tools: ${Object.entries(d.cov.tools).map(([k, v]) => `${k}: ${String(v).split(':')[0]}`).join('; ')}; memory: ${d.cov.memory}`,
-      `Inference: ${cat.length} catalogue entries; ${lk.cached + lk.model} friction turns linked to files by the model (${lk.cached} cached, ${lk.failed} failed); ${ft.stat.cached + ft.stat.model} requests checked for a missed skill (${ft.stat.failed} failed)`,
+      `Inference: ${cat.length} catalogue entries; ${th.stat.cached + th.stat.model} unclaimed complaints sorted into themes (${th.stat.failed} failed); ${lk.cached + lk.model} friction turns linked to files by the model (${lk.cached} cached, ${lk.failed} failed); ${ft.stat.cached + ft.stat.model} requests checked for a missed skill (${ft.stat.failed} failed)`,
       `${turns.subCalls} calls made by subagents were added to the turn that started them (cost, files read, commands)`,
       `Scripts: ${hv.stat.candidates} run in other projects often enough to judge; ${hv.scripts.length} look generic (${hv.stat.cached + hv.stat.model} judged by the model, ${hv.stat.failed} failed)`,
       `False passes: ${fp.stat.asked} turns where a check ran, Claude said it was fine and the user disagreed; ${fp.groups.reduce((n, g) => n + g.aimed, 0)} of them had a check aimed at the very problem and ${fp.groups.reduce((n, g) => n + g.turns - g.aimed, 0)} only ran checks that could not see it (${fp.stat.failed} failed)`,
@@ -231,7 +233,11 @@ function validate(dir, sc) {
     if (!fs.existsSync(abs)) { err.push(`${at}: ${p.file} does not exist`); return; }
     if (p.before && !fs.readFileSync(abs, 'utf8').includes(p.before)) err.push(`${at}: the "before" text is not in ${p.file} as written (check it against the live file)`);
     const general = /^(claude-md\/|skills\/_vskills-shared\/)/.test(filePath);
-    const tied = ev.some(i => rep.has(i) || turns.get(i)?.repo.includes(filePath) || turns.get(i)?.inferred.some(f => f.split('#')[0] === filePath) || signals.has(i));
+    const sameFile = f => f?.split('#')[0] === filePath;
+    const turnTied = i => turns.get(i)?.repo.some(sameFile) || turns.get(i)?.inferred.some(sameFile);
+    // A repeated instruction or script backs a general rule file, the file that already does the job, or a file tied to the turns it came from.
+    const repTied = r => r && (general || sameFile(r.covers) || (r.turnIds || r.ids || []).some(turnTied));
+    const tied = ev.some(i => repTied(rep.get(i)) || turnTied(i) || signals.has(i));
     if (!tied) err.push(`${at}: none of the cited turns is tied to ${p.file}`);
   });
   const named = new Set([...proposals.map(p => String(p.file || '').split('#')[0]), ...nochange.map(c => String(c.artifact).split('#')[0])]);

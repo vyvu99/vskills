@@ -15,7 +15,7 @@ metadata:
 Measure first, opinion second. A script splits every chat into turns (a prompt, what Claude did, the next prompt), ties each turn to the toolkit files that took part, scores the friction per file and cuts a small packet of evidence for the worst ones. You read only those packets, write proposals as data, and a second run of the script refuses any proposal whose evidence or quoted text is not real. Nothing in the toolkit is changed.
 
 ```
-7d all repos
+$ARGUMENTS
 ```
 
 ## Rules
@@ -28,7 +28,7 @@ Measure first, opinion second. A script splits every chat into turns (a prompt, 
 
 ## Steps
 
-1. **Window.** Needs `--from` (`7d`, `36h`, or a date, counted back from now); `--to` defaults to now and a bare date there includes that whole day. If `--from` is missing, ask once. Without `--project` every project is scanned; say so.
+1. **Window.** Needs `--from` (`7d`, `36h`, or a date, counted back from now); `--to` defaults to now and a bare date there includes that whole day. If `--from` is missing, ask once. Without `--project` every project is scanned; say so. A `--project` that matches no chat file in the window is an error.
 2. **Measure.** Run `node <this skill's folder>/scripts/retro.js run --from … [--to …] [--project …] --out plans/reports/retro-<from>-<to>`. It also runs the active session, so its own events are in the numbers. Short replies that rules cannot call go in batches to `claude -p --model haiku` with no tools. `--no-model` sends nothing and leaves those turns unjudged; the brief says how many.
 
    What leaves the machine, per question (each text is cut to the length shown):
@@ -43,7 +43,7 @@ Measure first, opinion second. A script splits every chat into turns (a prompt, 
 3. **Read the brief, then the packets.** Open `retro-brief.md` and the packets it lists, in order, and the file each packet names. Do not open `turns.json` or the dossier; look an id up there by grep. The brief also lists outside-repo hooks, repeated instructions, corrections where no toolkit file took part, and standing instructions: those are where a missing or ignored general rule shows up.
 4. **Separate causes.** For each file decide: the toolkit is wrong (fix it), the toolkit is right and the request changed (no change), or unclear (needs the user). Check the live file; it may already be fixed. A turn counts for every file that took part, so a file that always runs beside a bad one shares its blame: check whether the corrected behavior is really in this file.
 5. **Write three files in the output folder** (the user's language for the text fields):
-   - `proposals.json`: `[{ "id": "P1", "file": "skills/x/SKILL.md", "problem": "...", "before": "exact text now in the file, or empty for an addition", "after": "the new text", "change": "one-line summary", "evidence": ["<turn id>", "R2"], "effort": "small|medium|large", "risk": "low|medium|high", "pattern": true }]`. An outside item uses `"outside": true, "where": "~/.claude/hooks/…"` instead of `file`; a new file uses `"new": true`. Evidence is turn ids from packets and brief; `pattern` needs two or more sessions. For `claude-md/` and `_vskills-shared/` the evidence may be a correction or instruction id from the brief.
+   - `proposals.json`: `[{ "id": "P1", "file": "skills/x/SKILL.md", "problem": "...", "before": "exact text now in the file, or empty for an addition", "after": "the new text", "change": "one-line summary", "evidence": ["<turn id>", "R2"], "effort": "small|medium|large", "risk": "low|medium|high", "pattern": true }]`. An outside item uses `"outside": true, "where": "~/.claude/hooks/…"` instead of `file`; a new file uses `"new": true`. Evidence is turn ids from packets and brief; `pattern` needs two or more sessions. For `claude-md/` and `_vskills-shared/` the evidence may be a correction or instruction id from the brief. A repeated instruction (R id) or script (S id) backs only a `claude-md/` or `_vskills-shared/` file, the file that script's `covers` names, or a file tied to the turns it came from.
    - `nochange.json`: `[{ "artifact": "<file>", "reason": "why the evidence does not call for a change" }]`. Every high-friction file needs a proposal or a line here.
    - `summary.md`: write every number as a placeholder the script fills from the scorecard: `{{rate}}`, `{{turns}}`, `{{judged}}`, `{{tied}}`, `{{file:<path>:<field>}}` (fields `turns judged bad correction interrupt repeat blocks`), `{{X1:blocks}}` for an outside source (`sessions`, `turns`, `bad` too). A number typed by hand is not checked, so do not type one. Content: the verdict and what the user must do; "Big changes" or one line saying there are none; limits; "Needs your decision" with options and a recommendation; repeated manual work that should become a script.
 6. **Finish.** Run `node <skill folder>/scripts/retro.js finish --out <folder> --lang <en|vi>`. On FAIL fix the json files and run again; never edit `scorecard.json` or invent an id. On PASS it writes `retro-report.md` with the numbers filled in by the script.

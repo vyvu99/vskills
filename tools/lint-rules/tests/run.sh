@@ -11,16 +11,33 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$SCRIPT_DIR/.."
 FAIL=0; CHECKED=0; JOBS="${LINT_JOBS:-4}"
-OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
+OUT=$(mktemp -d); trap 'rm -rf "$OUT" "$OUT".err.*' EXIT
 
 fail() { echo "FAIL  $1"; FAIL=1; }
+
+# Commented-out code must never be reported. The listed rules are exempt: they judge the path,
+# or are security rules that still match raw lines.
+check_commented() { # script root file rule
+  local copy hits
+  case "$4" in ts-no-index-ts|be-*|backend-email-header-template-injection|dev-bypass-no-prod-guard) return ;; esac
+  copy=$(mktemp -d); cp -R "$2/." "$copy/"
+  sed 's|^|// |' "$2/$3" > "$copy/$3"
+  hits=$(cd "$copy" && bash "$1" "$3")
+  [ -z "$hits" ] || fail "$4: hit on commented-out $3"
+  if ! grep -qF '*/' "$2/$3"; then
+    { echo '/*'; cat "$2/$3"; echo '*/'; } > "$copy/$3"
+    hits=$(cd "$copy" && bash "$1" "$3")
+    [ -z "$hits" ] || fail "$4: hit on block-commented $3"
+  fi
+  rm -rf "$copy"
+}
 
 check_rule() { # script tests_dir scopes
   local script="$1" tests_dir="$2" scopes="$3" rule dir f hits bad=0 scope root sandbox=""
   rule="$(basename "$script" .sh)"; dir="$tests_dir/$rule"
   scope=$(awk -F'\t' -v id="$rule" '$1 == id { print $2 }' <<< "$scopes")
   [ -d "$dir" ] || { fail "$rule: no fixtures in $dir"; return; }
-  root="$dir"
+  root="$dir"; sandbox_err="$OUT.err.$rule"
     if [ "$rule" = shared-constant-maybe-redefined-candidate ]; then
       # this rule reads packages/shared from the git toplevel, so it needs a throwaway repo
       sandbox=$(mktemp -d); git -C "$sandbox" init -q; mkdir -p "$sandbox/packages/shared/src"
@@ -29,12 +46,14 @@ check_rule() { # script tests_dir scopes
     fi
     while IFS= read -r f; do
       f="${f#./}"
-      hits=$(cd "$root" && bash "$script" "$f") || fail "$rule: exit $? on $f"
+      hits=$(cd "$root" && bash "$script" "$f" 2>"$sandbox_err") || fail "$rule: exit $? on $f"
+      [ -s "$sandbox_err" ] && fail "$rule: stderr on $f: $(head -n 1 "$sandbox_err")"
       hits=$(grep -c . <<< "$hits")
       case "$f" in
         bad*) bad=1
           [ "$hits" -ge 1 ] || fail "$rule: no hit on $f"
-          [ -z "$scope" ] || grep -qE -- "$scope" <<< "$f" || fail "$rule: registry scope $scope drops $f" ;;
+          [ -z "$scope" ] || grep -qE -- "$scope" <<< "$f" || fail "$rule: registry scope $scope drops $f"
+          check_commented "$script" "$root" "$f" "$rule" ;;
         good*) [ "$hits" -eq 0 ] || fail "$rule: $hits hit(s) on $f" ;;
       esac
     done < <(cd "$root" && find . -type f)

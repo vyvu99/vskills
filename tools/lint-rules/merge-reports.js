@@ -48,7 +48,12 @@ rl.on('line', (line) => {
   if (parts[0] === '__ERROR__') return errors.push(parts.slice(1).join(' '));
   if (parts.length < 4) return;
 
-  const [ruleId, file, lineNum, ...matchParts] = parts;
+  // a file name may itself contain tabs: the line number is the first all-digit field after it
+  let at = 2;
+  while (at < parts.length - 2 && !/^\d+$/.test(parts[at])) at++;
+  const ruleId = parts[0];
+  const file = parts.slice(1, at).join('\t');
+  const [lineNum, ...matchParts] = parts.slice(at);
   const match = matchParts.join('\t').trim();
 
   if (!grouped[ruleId]) grouped[ruleId] = [];
@@ -107,6 +112,12 @@ rl.on('close', () => {
   };
   try {
     fs.appendFileSync(HISTORY_FILE, JSON.stringify(historyEntry) + '\n');
+    // appended after every file write, so it has to be capped
+    if (fs.statSync(HISTORY_FILE).size > 512 * 1024) {
+      const tmp = `${HISTORY_FILE}.${process.pid}`;
+      fs.writeFileSync(tmp, fs.readFileSync(HISTORY_FILE, 'utf8').split('\n').slice(-1000).join('\n'));
+      fs.renameSync(tmp, HISTORY_FILE);
+    }
   } catch {
     // history write failure must not block the scan output
   }

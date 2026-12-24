@@ -12,15 +12,9 @@
 ## ✅ onSuccess: () => { setOpen(false) }
 
 RULE_ID="fe-dialog-finally-close"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  grep -nE '^\s*\} finally \{' "$file" 2>/dev/null \
-    | while IFS= read -r hit; do
-        lineno="${hit%%:*}"
-        if sed -n "${lineno},$((lineno+5))p" "$file" 2>/dev/null \
-           | grep -qE 'set(Open|IsOpen|Visible|Show)\(false\)'; then
-          printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "$lineno" "${hit#*:}"
-        fi
-      done
+  strip blank "$file" | HIT='^[ \t]*\}[ \t]*finally[ \t]*\{' NEED='set(Open|IsOpen|Visible|Show)\(false\)' NEED_TO=15 BLOCK=1 near | emit "$RULE_ID" "$file"
 done

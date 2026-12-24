@@ -62,6 +62,8 @@ const cases = [
   ['sentences (max 4)', good.replace(call, 'It is done. '.repeat(5))],
   ['no quick-find table', good.replace(/\|.*\|\n/g, '')],
   ['no step found', '# Guide\n\nNothing here.\n'],
+  ['code block is never closed', good.replace(call, `${call}\n\n\`\`\`\nleft open`)],
+  ['image not found: gone.png', good.replace('# Guide\n', '# Guide\n\n<img src="gone.png"\n  width="100">\n')],
 ];
 for (const [expected, text] of cases) {
   const r = run(text);
@@ -72,5 +74,17 @@ assert.strictEqual(run(good, '--nope', '1').status, 2);
 file('100%.png', png(1440, 900));
 const percent = run(good.replace('ok.png', '100%.png'));
 assert.strictEqual(percent.status, 0, percent.stdout + percent.stderr);
+file('my pic.png', png(1440, 900));
+const still = [
+  good.normalize('NFD'),
+  good.replace('<img src="ok.png" alt="list" width="560">', '<img\n  src="ok.png"\n  width="560">'),
+  good.replace(call, `${call}\n\n~~~\nWhy: inside a block.\n\`\`\`\n~~~`),
+];
+for (const text of still) {
+  const r = run(text);
+  assert.strictEqual(r.status, 0, r.stdout);
+}
+const spaced = run(good.replace(call, `${call}\n\n![x](<my pic.png>)`));
+assert.ok(!spaced.stdout.includes('image not found'), spaced.stdout);
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(`PASS check-guide-test: ${cases.length + 3} cases`);
+console.log(`PASS check-guide-test: ${cases.length + still.length + 4} cases`);

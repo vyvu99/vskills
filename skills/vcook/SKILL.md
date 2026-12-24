@@ -33,14 +33,14 @@ Prefer parallel: split independent work and delegate to subagents when read-only
 
 ## Step 2 - Determine the branch
 
-1. The current branch already matches the task (the user continues on purpose) -> keep it.
-2. Otherwise resolve the default branch (`repo-profile.md` §9). If `git status --porcelain` prints anything, ask the user whether to stash, commit or continue on the current branch. Continue -> stay on it and skip the rest of this item. Otherwise `git checkout <default_branch>`, `git pull`, `git checkout -b <branch-name>`; the name is kebab-case English describing the change, with no tool or agent prefix unless the repo enforces one.
+1. The current branch is not the default branch (`repo-profile.md` §9) and already matches the task (the user continues on purpose) -> keep it.
+2. Otherwise never commit or push on the default branch. Ignore this pack's own files (`plans/`, `.vdesign/`, `.code-review/`, `.code-review-history.jsonl`) in `git status --porcelain`, and never stash or commit them here. If anything else is uncommitted, ask: on the default branch, stash it or carry it onto the new branch; on another branch, stash it, commit it there, or continue on that branch (then skip the rest of this item). Then `git checkout <default_branch>` (skip this and the pull to carry changes made on the default branch), `git pull` when there is a remote, and `git checkout -b <branch-name>`; the name is kebab-case English describing the change, with no tool or agent prefix unless the repo enforces one.
 
 Fix the PR base branch now, before Step 5 adds commits, because merge-base detection gets unreliable afterwards. Step 9 passes it to `gh pr create --base`; `gh`'s own default always targets the default branch, which is wrong for a stacked branch.
 - Branched off `<default_branch>` in this step -> the base is `<default_branch>`.
 - Already on an existing branch and the caller said where it came from ("checked out from Y") -> use Y; whoever built the branch computed it once, which beats re-deriving it.
 - The branch already has an open PR (`gh pr view --json baseRefName,state`) -> use its base.
-- Otherwise, for every local and remote branch `b` except the current one, its remote copy and branches already merged into `origin/<default_branch>` (the default branch itself stays in), keep those passing `git merge-base --is-ancestor b HEAD`; the one with the smallest `git rev-list --count b..HEAD` is the parent. The parent is `<default_branch>` (or its `origin/` mirror) -> base is `<default_branch>`; it is another unmerged branch -> that branch is the base (stacked PR), because using the default branch would put the predecessor's commits in this PR's diff.
+- Otherwise, for every local and remote branch `b` except the current one, its remote copy and branches already merged into `origin/<default_branch>`, or the local one without a remote (the default branch itself stays in), keep those passing `git merge-base --is-ancestor b HEAD`; the one with the smallest `git rev-list --count b..HEAD` is the parent. The parent is `<default_branch>` (or its `origin/` mirror) -> base is `<default_branch>`; it is another unmerged branch -> that branch is the base (stacked PR), because using the default branch would put the predecessor's commits in this PR's diff.
 
 ## Step 3 - Identify the input mode
 
@@ -56,7 +56,9 @@ Fix the PR base branch now, before Step 5 adds commits, because merge-base detec
 For every new or changed function or endpoint with API or backend logic:
 1. List the existing tests touching that code (grep test files, follow imports).
 2. Write tests for the happy path and the edge cases (null, empty, zero, negative, boundary, concurrent).
-3. Once the tests for the whole change are written, run them in one batch and confirm they fail before you implement; a test that passes immediately proves nothing, so rewrite it. Note the failing output in the checklist item (long output goes to `{work_context}/plans/reports/vcook-test-log-<HHMMSS>.md`).
+3. Once the tests for the whole change are written, run them in one batch and confirm they fail before you implement; a test that passes immediately proves nothing, so rewrite it. Note the failing output in the checklist item (long output goes to `{work_context}/plans/reports/vcook-test-log-<HHMMSS>.md`). When the code already exists (a Mode B diff), a pass is expected: say in the report that fail-first was not shown, and never revert or stash the user's changes to show it.
+
+The project has no test framework: do not add one. Write a manual check (command and expected output) for each case instead and run it in Step 8.
 
 Pure UI work (style or layout only, no business logic) may skip test-first; state "pure UI, skipping test-first" in the checklist.
 
@@ -65,9 +67,9 @@ Pure UI work (style or layout only, no business logic) may skip test-first; stat
 - Follow the plan (Mode A) or the description (Mode B).
 - Before writing or changing any script (test, check, build, data), read `../_vskills-shared/script-performance.md` and follow it.
 - When both backend and frontend are affected, implement both; a backend change the UI does not reflect is unfinished.
-- After a UI change, evaluate `../vdesign/scripts/ui-check.js` in the changed page with a browser tool, at 375, 768 and 1280px, in the states the change touches (long data, dialog open); a FAIL is unfinished work.
+- After a UI change, evaluate `../vdesign/scripts/ui-check.js` in the changed page with a browser tool, at 375, 768 and 1280px, in the states the change touches (long data, dialog open). Fix every FAIL in what the change touches and list the ones outside it.
 - After a DB schema change, run the project's migration generate command (`db:generate` or equivalent).
-- Mode A: when a phase's Validate steps pass, set its Status to `done` in `plan.md`'s Phases table; a re-run skips `done` phases.
+- Mode A: when a phase's Validate steps pass, set its Status to `done` in `plan.md`'s Phases table; a re-run does not re-implement `done` phases, but reruns their tests in Step 8 for evidence.
 
 ## Step 6 - Use the generated API client
 
@@ -101,9 +103,9 @@ Resolve the VCS profile first (`repo-profile.md` §2; if the file is absent assu
 - The caller said "commit only, no PR" (for example a pipeline that opens one PR for many tasks) -> commit, then stop: no push, no PR, no issue edit.
 - Follow `.github/pull_request_template.md` exactly when it exists, otherwise Summary / Changes / Test plan. Title in English, concise.
 - Description language: `repo-profile.md` §4. Write it for non-engineers: user and business impact, no code jargon, in plain sentences per `_vskills-shared/plain-writing.md`.
-- Before any push, `git fetch origin <base>` and rebase the branch onto it. Never merge the PR: the user merges it by hand.
-- Full gh mode -> push; an open PR exists -> `gh pr edit` its title and body to match the whole diff, otherwise `gh pr create --base <base from Step 2>`. Degraded -> push; local-only -> nothing to push. In both, print the §2 vcook message and the composed title and body for the user to paste.
-- Linked issue (`--issue`, the plan, or `<plan-dir>/issues.md`): put `Closes #<issue>` at the top of the PR body. From `issues.md` take each sub-issue whose phases are all done, never the epic.
+- Before any push (only with a remote), `git fetch origin <base>`, then rebase onto it if the branch was never pushed, or merge it in if it was, so no force push is needed. New commits from the base -> rerun Step 8. Never merge the PR: the user merges it by hand.
+- Full gh mode -> push; an open PR exists -> `gh pr edit` its title and body to match the whole diff, otherwise `gh pr create --base <base from Step 2>`. Degraded -> push; local-only -> nothing to push. In the last two, print the §2 vcook message and the composed title and body for the user to paste.
+- Linked issue (`--issue` or the plan): put `Closes #<issue>` at the top of the PR body.
 
 ## Next steps
 

@@ -1,6 +1,6 @@
 ---
 name: vplan
-description: "Turns an existing specs file (plans/specs/<feature-slug>.md, made by vspecs) into an implementation plan: compares every spec case with the current code as PASS, FAIL or MISSING, then writes plan.md and phase files grouped by case. Does not write specs and does not change code."
+description: "Turns an existing specs file (plans/specs/<feature-slug>.md, made by vspecs) into an implementation plan: compares every decided spec case with the current code as PASS, FAIL or MISSING, then writes plan.md and phase files grouped by case. Does not write specs and does not change code."
 argument-hint: "[specs-file-path]"
 user-invocable: true
 when_to_use: "Use when a vspecs specs file exists and the user wants a plan, a gap analysis of specs against code, or phases to feed vcook."
@@ -26,14 +26,14 @@ Before choosing how to build, fix or tune something, read `_vskills-shared/solut
 
 ## Step 1 - Read the specs and scout the code
 
-1. Read the whole specs file: Decisions, Edge Cases, Experience Specs, Open Questions. A P0 still open -> stop, list it and suggest `/vspecs`.
+1. Read the whole specs file: Decisions, Edge Cases, Experience Specs, Open Questions. A P0 still open (an Open Question tagged `[P0]`, or an untagged one that would block launch) -> stop, list it and suggest `/vspecs`.
 2. Scout the code for the feature before judging anything: routes, services, schemas, UI components, seed data, existing migrations. Delegate the scouting to parallel subagents (one per independent area, same message) when it spans many areas; a few files you read yourself. A subagent's brief states the feature, the areas to cover, that it is read-only, and the report file it writes, `plans/reports/<agent-type>-<HHMMSS>-<slug>.md`; read that file back.
 3. Read the other files in `plans/specs/` to avoid conflicting with related features.
 4. `[feature-slug]` is the specs file name. If `plans/<feature-slug>/plan.md` exists, ask whether to update it (keeping phase statuses and hand edits) or write a new one.
 
 ## Step 2 - Compare each case with the code
 
-Verify every case (each Decisions row and each Edge Case) by reading the code yourself; a verdict from memory is not valid. Create `plans/<feature-slug>/plan.md` at the start of this step and append each case's row to its Case Summary table as soon as the verdict is known, leaving Handling Phase and Effort blank until Step 4.
+Verify every case (each Decisions row) by reading the code yourself; a verdict from memory is not valid. Create `plans/<feature-slug>/plan.md` at the start of this step and append each case's row to its Case Summary table as soon as the verdict is known, leaving Handling Phase and Effort blank until Step 4.
 
 Per case, keep the specs' ID and name:
 - **Status:** PASS (code already behaves as specified), FAIL (code behaves differently) or MISSING (not implemented).
@@ -43,7 +43,9 @@ Per case, keep the specs' ID and name:
 
 A PASS case needs only a one-line confirmation with file:line.
 
-## Step 3 - Add missing baseline cases
+## Step 3 - Ask about undecided and missing cases
+
+Edge Cases are undecided, so they are not planned on your own: list each with its proposed direction(s) and ask once which to include and which direction. An included one is compared as in Step 2 and keeps its ID.
 
 Think through the usual gaps (empty or null input, concurrency, permissions, limits, network or API errors, intermediate states). Show at most 5, coded `ADD-1`…, each with its status, a specific fix and the note `(added beyond specs)`, and ask once which to include. Only approved ones get a Case Summary row and a phase, because `vcook` builds whatever the plan holds. The cap keeps the plan from growing past what the user approved; more gaps than that go in the handoff message as a suggestion to run `/vspecs`.
 

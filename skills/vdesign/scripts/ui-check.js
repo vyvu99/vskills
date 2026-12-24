@@ -42,7 +42,7 @@
     const narrow = win.innerWidth <= 768;
     const overflow = [], scrollers = [], targets = [], unnamed = [], smallInputs = [], contrast = new Map();
     const flagged = [], sizes = new Map(), radii = new Map(), seen = [];
-    let unmeasured = 0;
+    let unmeasured = 0, shadows = 0;
     const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
     const ancestors = function* (el) {
       for (let p = el.parentElement; p && p !== doc.body && p !== doc.documentElement; p = p.parentElement) yield p;
@@ -50,6 +50,8 @@
 
     for (const el of doc.body.querySelectorAll('*')) {
       if (el.closest('[aria-hidden="true"], [inert]')) continue;
+      // shortcut: shadow roots are counted, not walked (closed ones are invisible to any script); walk them if pages built from web components need measuring. The Next.js dev overlay is not part of the page.
+      if (el.shadowRoot && el.localName !== 'nextjs-portal' && [...el.shadowRoot.querySelectorAll('*')].some((n) => n.getBoundingClientRect().width && n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) shadows++;
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
@@ -204,6 +206,8 @@
       .filter((e) => e.responseStatus >= 400).map((e) => `${e.responseStatus} ${e.name.slice(-80)}`);
     const tokens = (map) => [...map].sort((a, b) => parseFloat(a[0]) - parseFloat(b[0])).map(([k, n]) => `${k}×${n}`).join(' ');
     return {
+      // Nothing visible or a shadow root left unread means a pass would claim more than was checked.
+      incomplete: !seen.length || shadows > 0,
       failed: overflow.length + contrast.size + unnamed.length + failedRequests.length +
         spill.length + clipped.length + touching.length + uneven.length +
         (narrow ? targets.length + smallInputs.length : 0),
@@ -222,6 +226,8 @@
         `  ${sizes.size > 7 ? 'WARN' : 'info'} font sizes (${sizes.size}, limit 7): ${tokens(sizes)}`,
         `  ${radii.size > 4 ? 'WARN' : 'info'} radii (${radii.size}, limit 4): ${tokens(radii)}`,
         unmeasured ? `  NOT MEASURED contrast on ${unmeasured} text element(s) (image, gradient or SVG): check by eye` : '',
+        seen.length ? '' : '  NOT MEASURED: no visible element on the page (blank, or not rendered yet)',
+        shadows ? `  NOT MEASURED inside ${shadows} shadow root(s): check by eye` : '',
       ].filter(Boolean),
     };
   }
@@ -254,7 +260,8 @@
 
   window.vdesignCheck = async (widths = [375, 768, 1280]) => {
     const report = [];
-    let failed = window.__vdErrors.length, missing = 0;
+    let failed = window.__vdErrors.length, missing = widths.length ? 0 : 1;
+    const framed = [];
     for (const width of widths) {
       const live = width === window.innerWidth;
       const result = live ? measure(window) : await inFrame(width);
@@ -264,9 +271,14 @@
         continue;
       }
       failed += result.failed;
+      if (result.incomplete) missing++;
+      if (!live) framed.push(width);
       report.push(`${width}px (${live ? 'live page' : 'reloaded in a frame'})`, ...result.lines);
     }
+    if (!widths.length) report.push('NOT MEASURED: no width was given');
     report.push(list('FAIL console error', window.__vdErrors) || '  console: no error since the first run on this page');
+    // A frame's errors fire before any listener can be attached to its new window.
+    if (framed.length) report.push(`  NOT MEASURED console errors of the reloaded frames (${framed.join(', ')}px): resize the window to that width and reload to check`);
     return [failed ? 'FAIL' : missing ? 'INCOMPLETE' : 'PASS', ...report].join('\n');
   };
   return window.vdesignCheck();

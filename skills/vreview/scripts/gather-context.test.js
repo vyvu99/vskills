@@ -475,6 +475,49 @@ test('--exclude matches whole path segments only', async () => {
   assert.match(context, /src\/test\/b\.js \(user-excluded\)/);
 });
 
+test('untracked notes and run records are not reviewed and do not block check-fix', async () => {
+  for (const file of ['plans/notes.md', '.vdesign/brief.md', '.code-review-history.jsonl']) {
+    const r = repo();
+    r.git('checkout', '-qb', 'feat');
+    r.commit('b.js', 'b\n');
+    r.write(file, 'local\n');
+    r.write('kept [1].js', 'new\n');
+    ok(await r.review());
+    assert.match(r.read('CONTEXT.txt'), /kept \[1\]\.js/, file);
+    assert.ok(!r.read('CONTEXT.txt').includes(file), file);
+    r.git('add', 'kept [1].js');
+    r.git('commit', '-qm', 'kept');
+    ok(await r.review('check-fix'));
+  }
+});
+
+test('--since rejects a date that does not exist', async () => {
+  const r = repo();
+  for (const bad of ['2026-13-45', '2026-02-30', '2026-13-45 10:00']) assert.match((await r.review('--since', bad)).stderr, /no such date/, bad);
+});
+
+test('a name with a colon is refused and creates no branch', async () => {
+  const r = repo();
+  const bare = path.join(r.home, 'bare.git');
+  execFileSync('git', ['clone', '-q', '--bare', r.dir, bare], { env: r.env });
+  r.git('remote', 'add', 'origin', bare);
+  assert.match((await r.review('main:made')).stderr, /not a branch, commit or PR/);
+  assert.strictEqual(r.git('branch', '--list', 'made'), '');
+});
+
+test('a merged PR with over 100 commits, pushed straight to its base, keeps every commit', async () => {
+  const r = withPr('OPEN', null);
+  r.git('checkout', '-qb', 'long', 'main');
+  r.commit('first.js', '1\n');
+  for (let i = 0; i < 100; i++) r.git('commit', '-q', '--allow-empty', '-m', `c${i}`);
+  const head = r.git('rev-parse', 'HEAD');
+  r.git('push', '-qf', 'origin', `${head}:refs/pull/7/head`, `${head}:main`);
+  const json = { number: 7, url: 'https://github.com/o/r/pull/7', title: 'T', body: '', state: 'MERGED', baseRefName: 'main', headRefName: 'long', headRefOid: head, mergeCommit: { oid: head }, commits: Array(100).fill({}) };
+  fs.writeFileSync(path.join(r.home, 'bin/gh'), `#!/bin/sh\nif [ "$1" = api ]; then echo 101; exit; fi\ncat <<'EOF'\n${JSON.stringify(json)}\nEOF\n`, { mode: 0o755 });
+  ok(await r.review('#7'));
+  assert.match(r.read('CONTEXT.txt'), /first\.js/);
+});
+
 test('a mistyped branch keeps the previous report', async () => {
   const r = repo();
   r.write('a.js', 'two\n');

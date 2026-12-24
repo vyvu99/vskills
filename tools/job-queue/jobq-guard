@@ -43,7 +43,7 @@ segments=$(printf '%s\n' "$body" | awk '
 # strip <segment>: drop keywords, wrappers, VAR=x and the directory of the program name.
 strip() {
   local s=$1 prev=
-  local re='^[[:space:]]*(then|do|else|elif|if|while|until|!|\{|time|nohup|env|command|exec|sudo|rtk([[:space:]]+bypass)?|nice([[:space:]]+-n[[:space:]]*[0-9-]+)?|g?timeout([[:space:]]+-[^[:space:]]+)*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|npx|bunx|pnpx|(uv|poetry|pipenv)[[:space:]]+run|(bash|sh|zsh)([[:space:]]+-[a-z]+)?)[[:space:]]+(.*)$'
+  local re='^[[:space:]]*(then|do|else|elif|if|while|until|!|\{|time|nohup|env|command|exec|sudo|rtk([[:space:]]+bypass)?|nice([[:space:]]+-n[[:space:]]*[0-9-]+)?|g?timeout([[:space:]]+(-[ks]|--kill-after|--signal)[[:space:]]+[^[:space:]]+|[[:space:]]+-[ks][^[:space:]]+|[[:space:]]+(--(foreground|preserve-status|verbose|kill-after=[^[:space:]]+|signal=[^[:space:]]+)|-v))*[[:space:]]+[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|npx|bunx|pnpx|(uv|poetry|pipenv)[[:space:]]+run|(bash|sh|zsh)([[:space:]]+-[a-z]+)?)[[:space:]]+(.*)$'
   while [ "$s" != "$prev" ]; do
     prev=$s
     [[ $s =~ $re ]] && s=${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}
@@ -61,6 +61,19 @@ heavy() {
   read -r -a w <<< "$1"
   [ "${#w[@]}" -gt 0 ] || return 1
   case "${w[0]}" in
+    test) return 1 ;; # the shell's own `test -f x`; `pnpm test` is judged below
+    make)
+      local i=1
+      while [ "$i" -lt "${#w[@]}" ]; do
+        case "${w[$i]}" in
+          -n|--dry-run|--just-print) return 1 ;;
+          -C|-f|-I|--directory|--file) i=$((i + 2)) ;;
+          -j) case "${w[$((i + 1))]:-}" in [0-9]*) i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac ;;
+          -*|*=*) i=$((i + 1)) ;;
+          *) break ;;
+        esac
+      done
+      w=(make "${w[@]:$i}") ;;
     pnpm|npm|yarn|bun)
       local i=1
       while [ "$i" -lt "${#w[@]}" ]; do

@@ -4,7 +4,7 @@ Các hook nhắc agent đúng lúc cần. Bộ cài liên kết thư mục này 
 
 | Script | Sự kiện | Việc làm |
 |---|---|---|
-| `related-guard` | PreToolUse, công cụ shell | Trước lần `git commit` đầu tiên của một tập thay đổi, từ chối một lần và hỏi bốn câu về những gì khác mà thay đổi chạm tới. Chạy lại đúng lệnh commit đó thì được qua. |
+| `related-guard` | PreToolUse, công cụ shell | Trước lần `git commit` đầu tiên của một tập thay đổi, từ chối một lần và hỏi bốn câu về những gì khác mà thay đổi chạm tới. Chạy lại đúng lệnh commit đó thì được qua một lần. |
 | `check-related-guard` | (kiểm tra) | Chạy hook trên các repo tạm và in một dòng PASS/FAIL. |
 | `solution-hint` | UserPromptSubmit, chỉ Claude Code | Trỏ agent tới chuẩn chọn giải pháp khi bạn hỏi cách làm hay cách cải thiện. |
 | `check-solution-hint` | (kiểm tra) | Kiểm hook nhắc này. |
@@ -19,7 +19,7 @@ Các hook nhắc agent đúng lúc cần. Bộ cài liên kết thư mục này 
 ## Cài đặt
 
 - `VSKILLS_RELATED_GUARD=off` tắt hook.
-- Việc "đã nhắc" được nhớ theo từng tập thay đổi trong `${XDG_STATE_HOME:-~/.local/state}/vskills/related-guard` và dọn sau một ngày. `VSKILLS_STATE_DIR` đổi chỗ lưu.
+- Việc "đã nhắc" được nhớ theo từng tập thay đổi trong `${XDG_STATE_HOME:-~/.local/state}/vskills/related-guard` và dọn sau một ngày. `VSKILLS_STATE_DIR` đổi thư mục cha của chỗ lưu.
 
 ## Giới hạn
 

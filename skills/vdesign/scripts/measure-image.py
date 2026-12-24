@@ -29,7 +29,10 @@ PALETTE_SIZE = 6
 
 def open_rgb(path):
     """Apply the camera's EXIF rotation, and flatten transparency onto white (plain convert() turns it black)."""
-    img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
+    img = ImageOps.exif_transpose(Image.open(path))
+    if img.mode.startswith("I"):  # 16-bit gray: convert() clips it to white instead of scaling it down
+        img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+    img = img.convert("RGBA")
     return Image.alpha_composite(Image.new("RGBA", img.size, (255, 255, 255, 255)), img).convert("RGB")
 
 
@@ -76,15 +79,16 @@ def measure(path):
     palette = [{"hex": hexa(pal[i * 3 : i * 3 + 3]), "share": round(c / n, 3), "rgb": pal[i * 3 : i * 3 + 3]}
                for c, i in sorted(quant.getcolors(), reverse=True)]
     r, _, b = (s / 255 for s in ImageStat.Stat(img).mean)
-    total = sum(px) or 1
+    total = sum(px)
     return {
         "palette": palette,
         "luminance_mean": round(sum(px) / n / 255, 3),
         "tonal_range": round((srt[int(n * 0.95) - 1] - srt[int(n * 0.05)]) / 255, 3),
         "warmth": round(r - b, 3),
         "saturation": round(ImageStat.Stat(img.convert("HSV").split()[1]).mean[0] / 255, 3),
+        # An all-black image has no light to place, so it reads as centred, not as lit from the top left.
         "light_centroid": [round(sum((i % w) * v for i, v in enumerate(px)) / total / max(w - 1, 1), 3),
-                           round(sum((i // w) * v for i, v in enumerate(px)) / total / max(h - 1, 1), 3)],
+                           round(sum((i // w) * v for i, v in enumerate(px)) / total / max(h - 1, 1), 3)] if total else [0.5, 0.5],
         "dominant_color_share": palette[0]["share"],
         "detail": round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0] / 255, 3),
         "grain": round(ImageStat.Stat(ImageChops.difference(gray, gray.filter(ImageFilter.GaussianBlur(2)))).mean[0] / 255, 3),

@@ -9,7 +9,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { toMs } = require('./collect.js');
-const { jaccard } = require('./react.js');
+const { jaccard, reactionOf } = require('./react.js');
+const { humanText } = require('./collect.js');
+const { repeats } = require('./score.js');
+const { scriptsIn } = require('./turns.js');
 
 const SCRIPT = path.join(__dirname, 'retro.js');
 const WIN = ['--from', '2026-12-01', '--to', '2026-12-31'];
@@ -376,4 +379,82 @@ test('a compaction summary is not a user turn', () => {
   const mine = readJson(out, 'turns.json').filter(t => t.session.startsWith('eeee'));
   assert.strictEqual(mine.length, 2);
   assert.ok(mine.every(t => !t.prompt.startsWith('This session')));
+});
+
+test('only a reply made of agreement words approves; one that starts with them is left to the model', () => {
+  const of = text => reactionOf({ prompt: 'x', next: { text } });
+  for (const t of ['ok', 'Ok, làm đi!', 'theo đề xuất nhé', 'đúng rồi', 'thank you']) assert.strictEqual(of(t), 'approve', t);
+  for (const t of ['ok nhưng nút lưu vẫn bị lệch', 'được không? mình thấy nó bị mất chữ', 'làm sao mà nút biến mất rồi', 'hay là bỏ cột đó đi', 'go back, the header is gone']) assert.strictEqual(of(t), 'ambiguous', t);
+  assert.strictEqual(of(humanText('sai rồi'.normalize('NFD'))), 'correction');
+});
+
+test('repeated instructions stay fast when very many prompts repeat', () => {
+  const prompts = [0, 1, 2].flatMap(s => Array.from({ length: 600 }, (_, i) => ({ id: `${s}:${i}`, session: `s${s}`, text: `a${i} b${i} c${i} d${i} e${i}` })));
+  const start = Date.now();
+  assert.strictEqual(repeats(prompts).length, 15);
+  assert.ok(Date.now() - start < 3000, `${Date.now() - start}ms`);
+});
+
+test('toMs refuses a bare number and a date that does not exist', () => {
+  for (const bad of ['7', '2026-13-45', '2026-02-30', '2026-12-01T99:00', 'yesterday']) assert.throws(() => toMs(bad, Date.now()), /Unrecognised time/, bad);
+  assert.ok(toMs('2026-12-01T10:00:00Z', Date.now()));
+});
+
+test('a quoted or non-ASCII script name is seen, and a quoted path keeps its spaces', () => {
+  assert.deepStrictEqual([...scriptsIn('bash "scripts/check-a.sh"; sh kiểm-tra.sh && node "./my dir/b.js"')].map(([, ref]) => ref), ['scripts/check-a.sh', 'kiểm-tra.sh', './my dir/b.js']);
+});
+
+test('null and undated lines are counted as unreadable, and agent ids do not collide', () => {
+  const { home, dir } = homeFixture([['nnnn0000.jsonl', ['null', user('một yêu cầu', 1)]]]);
+  const deep = path.join(dir, 'aaaa1111', 'subagents', 'workflows', 'w1');
+  fs.mkdirSync(deep, { recursive: true });
+  fs.writeFileSync(path.join(deep, 'agent-a1aaaa.jsonl'), use('d1', 'Read', { file_path: '/x/deep.md' }, 2));
+  fs.writeFileSync(path.join(deep, '..', '..', 'agent-a1bbbb.jsonl'), user('subagent task', 2));
+  fs.writeFileSync(path.join(deep, '..', '..', 'agent-a1cccc.jsonl'), user('other task', 2));
+  fs.writeFileSync(path.join(home, '.claude', 'history.jsonl'), ['null', '{"display":"no time"}'].join('\n'));
+  const out = path.join(home, 'out');
+  const r = run(home, repoFixture(), out);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(readJson(out, 'scorecard.json').coverage[0], /3 unreadable lines/);
+  const ids = readJson(out, 'retro-dossier.json').events.map(e => e.id);
+  assert.strictEqual(new Set(ids.filter(i => i.startsWith('sub-'))).size, 2);
+  assert.match(readJson(out, 'scorecard.json').coverage.join('\n'), /1 calls made by subagents/);
+});
+
+test('--project matches the folder form of a path, and an unknown one is an error', () => {
+  const { home, dir } = homeFixture();
+  fs.renameSync(dir, path.join(path.dirname(dir), '-Users-me-my-app'));
+  const out = path.join(home, 'out');
+  const r = run(home, repoFixture(), out, '--project', 'my_app');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(readJson(out, 'turns.json').length > 0);
+  const none = run(home, repoFixture(), out, '--project', 'nothing-like-it');
+  assert.notStrictEqual(none.status, 0);
+  assert.match(none.stderr + none.stdout, /matched no chat file/);
+});
+
+test('a link to a folder under tools does not end the run', () => {
+  const { home } = homeFixture();
+  const repo = repoFixture();
+  fs.mkdirSync(path.join(repo, 'skills', 'shared'), { recursive: true });
+  fs.symlinkSync(path.join(repo, 'skills', 'shared'), path.join(repo, 'tools', 'linked-dir'));
+  const r = run(home, repo, path.join(home, 'out'));
+  assert.strictEqual(r.status, 0, r.stderr);
+});
+
+test('a repeated instruction backs a general rule file but not an unrelated one', () => {
+  const { home } = homeFixture();
+  const repo = repoFixture();
+  fs.writeFileSync(path.join(repo, 'skills', 'other.md'), '# other\n');
+  const out = path.join(home, 'out');
+  assert.strictEqual(run(home, repo, out).status, 0);
+  const id = readJson(out, 'scorecard.json').repeats[0].id;
+  const finish = file => {
+    fs.writeFileSync(path.join(out, 'proposals.json'), JSON.stringify([{ id: 'P1', file, problem: 'the same instruction is typed again and again', after: 'a rule', change: 'add', evidence: [id], effort: 'small', risk: 'low' }]));
+    fs.writeFileSync(path.join(out, 'nochange.json'), '[]');
+    const r = spawnSync('node', [SCRIPT, 'finish', '--out', out], { encoding: 'utf8' });
+    return r.stdout + r.stderr;
+  };
+  assert.match(finish('skills/other.md'), /none of the cited turns is tied to/);
+  assert.doesNotMatch(finish('claude-md/CLAUDE.md'), /none of the cited turns/);
 });

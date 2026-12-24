@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW } = require('./collect.js');
+const { humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW, inProject } = require('./collect.js');
 
 const REFUSED = /^(?:The user doesn't want to proceed|\[?Request interrupted)/;
 const MAX_LIST = 30;
@@ -13,15 +13,17 @@ const CC_DIR = path.join(HOME, '.commandcode', 'projects');
 const CC_TOOLS = { shell_command: 'Bash', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', activate_skill: 'Skill' };
 const SCRIPT_EXT = /\.(?:sh|bash|zsh|js|mjs|cjs|py|ts|rb)$/;
 // A script named in a command: a path-like word ending in a script extension, taken from every Bash call, not only the first few kept for the packet.
-const SCRIPT_IN_CMD = /(?:^|[\s;&|(=])((?:~\/|\/|\.{1,2}\/)?[\w.@~/-]*[\w-]\.(?:sh|bash|js|mjs|cjs|py|ts|rb))(?=[\s;&|)'"]|$)/g;
+// A quoted word may hold spaces only when it starts like a path, or a quoted command such as "bash a.sh" would be read as one file name.
+const SCRIPT_IN_CMD = /(?:(["'])((?:~\/|\/|\.{1,2}\/)[^"'\n]*?\.(?:sh|bash|js|mjs|cjs|py|ts|rb))\1|(?:^|[\s;&|(="'])((?:~\/|\/|\.{1,2}\/)?[\p{L}\p{M}\p{N}_.@~/-]*[\p{L}\p{M}\p{N}_-]\.(?:sh|bash|js|mjs|cjs|py|ts|rb)))(?=[\s;&|)'"]|$)/gu;
 function scriptsIn(cmd) {
   const out = new Map();
   let m;
   SCRIPT_IN_CMD.lastIndex = 0;
   while ((m = SCRIPT_IN_CMD.exec(cmd))) {
-    const name = path.basename(m[1]);
-    if (/^(?:package|tsconfig|vite\.config|next\.config)/.test(name) || m[1].includes('node_modules')) continue;
-    if (!out.has(name)) out.set(name, m[1]);
+    const ref = m[2] || m[3];
+    const name = path.basename(ref);
+    if (/^(?:package|tsconfig|vite\.config|next\.config)/.test(name) || ref.includes('node_modules')) continue;
+    if (!out.has(name)) out.set(name, ref);
   }
   return out;
 }
@@ -145,6 +147,7 @@ function readSubagents(files, turns, win, seen, stat) {
       if (!line) return;
       let o;
       try { o = JSON.parse(line); } catch { return; }
+      if (!o) return;
       if (o.uuid) { if (seen.has(o.uuid)) { stat.dup++; return; } seen.add(o.uuid); }
       const ts = Date.parse(o.timestamp);
       if (o.type !== 'assistant' || Number.isNaN(ts) || ts < win.from || ts > win.to) return;
@@ -167,7 +170,7 @@ function readAllTurns(a, win) {
   const seen = new Set();
   const stat = { dup: 0 };
   for (const dir of fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR) : []) {
-    if (a.project && !dir.toLowerCase().includes(a.project.toLowerCase())) continue;
+    if (!inProject(dir, a.project)) continue;
     const full = path.join(PROJECTS_DIR, dir);
     if (!fs.statSync(full, NO_THROW)?.isDirectory()) continue;
     for (const f of fs.readdirSync(full)) {
@@ -175,7 +178,8 @@ function readAllTurns(a, win) {
       const st = fs.statSync(fp, NO_THROW);
       if (f.endsWith('.jsonl') && st?.mtimeMs >= win.from) files.push({ fp, dir, size: st.size });
       else if (st?.isDirectory() && fs.existsSync(path.join(fp, 'subagents'))) {
-        for (const n of fs.readdirSync(path.join(fp, 'subagents')).filter(x => x.endsWith('.jsonl'))) {
+        // Recursive like collect.js: workflow agents sit deeper.
+        for (const n of fs.readdirSync(path.join(fp, 'subagents'), { recursive: true }).filter(x => x.endsWith('.jsonl') && path.basename(x) !== 'journal.jsonl')) {
           const sp = path.join(fp, 'subagents', n);
           if (fs.statSync(sp, NO_THROW)?.mtimeMs >= win.from) subs.push({ fp: sp, session: f.slice(0, 8) });
         }
@@ -185,7 +189,7 @@ function readAllTurns(a, win) {
   // Command Code keeps its chats in the same block format; its checkpoint files hold file snapshots, not chat.
   let cc = 0;
   for (const dir of fs.existsSync(CC_DIR) ? fs.readdirSync(CC_DIR) : []) {
-    if (a.project && !dir.toLowerCase().includes(a.project.toLowerCase())) continue;
+    if (!inProject(dir, a.project)) continue;
     const full = path.join(CC_DIR, dir);
     if (!fs.statSync(full, NO_THROW)?.isDirectory()) continue;
     for (const f of fs.readdirSync(full).filter(n => n.endsWith('.jsonl') && !n.endsWith('.checkpoints.jsonl'))) {

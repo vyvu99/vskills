@@ -30,13 +30,13 @@ flowchart LR
 ## Cài đặt
 
 ```bash
-git clone git@github.com:vyvu99/vskills.git && cd vskills
+git clone https://github.com/vyvu99/vskills.git && cd vskills
 ./install.sh
 ```
 
 Bộ cài tự tìm các CLI AI trên máy và thiết lập giúp bạn. File bạn đang có được giữ lại hoặc sao lưu.
 
-- **Cần có:** `bash` và `git`.
+- **Cần có:** `bash` và `git`; Node.js cho `vreview`, `vretro`, `vguide` và `vrollback`.
 - **Có thêm thì tốt:** `jq` (hook), `gh` (skill dùng GitHub), Node.js (lint rule).
 - **Xem trước:** `./install.sh --dry-run` cho biết sẽ thay đổi gì.
 - **Cập nhật:** `git pull` rồi chạy lại `./install.sh`.
@@ -46,7 +46,9 @@ Bộ cài tự tìm các CLI AI trên máy và thiết lập giúp bạn. File b
 | Claude Code, Codex, Command Code, Factory Droid, OpenCode | ✓ | ✓ |
 | Gemini, Copilot, Kiro, Qwen, Goose, Cline, Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | |
 
-Bộ skill được viết và kiểm thử trên Claude Code.
+Bộ skill được viết và kiểm thử trên Claude Code. Hook cho OpenCode cần OpenCode 2 trở lên.
+
+Bộ cài đọc `CLAUDE_CONFIG_DIR`, `CODEX_HOME` và, riêng cho OpenCode, `XDG_CONFIG_HOME`; các CLI khác được cài vào thư mục mặc định. Công cụ luôn nằm ở `~/.claude/scripts`.
 
 ## Các skill
 
@@ -99,6 +101,33 @@ Agent trả lời, chạy lại đúng lệnh commit đó thì được qua.
 - **Tắt:** `VSKILLS_RELATED_GUARD=off`.
 
 Chi tiết: [`tools/guards/README.vi.md`](tools/guards/README.vi.md).
+
+## Các hook
+
+Khi máy có `jq`, bộ cài thêm các hook sau:
+
+| Hook | Việc làm | Thêm vào | Tắt |
+|---|---|---|---|
+| `jobq-guard` | Nhắc agent xếp lệnh nặng vào hàng đợi | Mọi CLI có hook | Xoá mục của nó |
+| `related-guard` | [Nhắc rà khi commit](#nhắc-rà-liên-quan-khi-commit-bật-mặc-định) | Trừ OpenCode | `VSKILLS_RELATED_GUARD=off` |
+| `jobq-stop-guard` | Giữ phiên chạy tiếp khi còn job trong hàng đợi | Trừ OpenCode | Xoá mục của nó |
+| `solution-hint` | Chèn lời nhắc ngắn vào prompt hỏi cách làm | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `vsweep/stop-guard.sh` | Không cho phiên `vsweep` đang chạy dừng sớm | Claude Code | `rm ~/.claude/vsweep-active-*` |
+
+Các mục nằm trong `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.commandcode/settings.json`, `~/.factory/hooks.json` và, với OpenCode, khoá `plugins` trong `~/.config/opencode/opencode.json`. Mục đã xoá sẽ được thêm lại khi bạn chạy bộ cài lần sau.
+
+## Gỡ cài đặt
+
+1. Xoá các mục ở trên khỏi những file đó.
+2. Đứng trong thư mục repo, xoá các link:
+
+```bash
+find ~/.claude ~/.agents ~/.gemini ~/.copilot ~/.config/opencode ~/.kiro ~/.commandcode ~/.cline ~/.junie \
+  -maxdepth 6 -type l -lname "$PWD/*" -delete 2>/dev/null
+rm -f ~/.local/bin/jobq ~/.local/bin/stepper ~/.local/bin/lint-script
+```
+
+3. Khôi phục các file `*.bak.*` bạn muốn lấy lại, rồi xoá thư mục repo.
 
 ## Đóng góp
 

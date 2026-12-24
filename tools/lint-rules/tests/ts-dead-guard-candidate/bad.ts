@@ -1,4 +1,4 @@
-function getName(user: { name?: string } | null) {
-  if (!user) return null;
-  return user.name;
+function save(user: User | undefined, name: string) {
+  if (!user) return;
+  store(name);
 }

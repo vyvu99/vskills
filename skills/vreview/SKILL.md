@@ -26,7 +26,7 @@ Run the script, from anywhere inside the repo, with the user's arguments minus `
 node "${CLAUDE_SKILL_DIR}/scripts/gather-context.js" 'arg1' 'arg2'
 ```
 
-It resolves PRs, branches and `--since`, checks out each reviewed commit into a temporary worktree, deletes the previous run's results, scans changed lines with the lint rules, and writes `.code-review/CONTEXT.txt`. Do not redo any of this by hand.
+It resolves PRs, branches and `--since`, checks out each reviewed commit into a temporary worktree, deletes the previous run's results, scans changed lines with the lint rules, and writes `.code-review/CONTEXT.txt`. Untracked files under `plans/` or `.vdesign/`, and an untracked `.code-review-history.jsonl`, are not reviewed. Do not redo any of this by hand.
 
 - It exits with an error: show the message and stop. If the script file is missing, tell the user to run the vskills `install.sh` again.
 - It prints `EMPTY` or `UNCHANGED`: the report is already written. Show it with its notes and stop.

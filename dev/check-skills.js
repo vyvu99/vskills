@@ -53,6 +53,7 @@ function parseFrontmatter(lines) {
 
   const fmLines = lines.slice(1, closeIdx);
   const fields = new Map();
+  const unquoted = new Map(); // plain values as written, which YAML may misread
 
   let i = 0;
   while (i < fmLines.length) {
@@ -79,13 +80,14 @@ function parseFrontmatter(lines) {
         value = continuation.map((l) => l.trim()).filter((l) => l !== '').join(' ');
       } else {
         value = stripQuotes(rest);
+        if (!/^["']/.test(rest)) unquoted.set(key, rest);
       }
       fields.set(key, value);
     }
     i = j;
   }
 
-  return { fields, bodyStartIndex: closeIdx + 1 };
+  return { fields, unquoted, bodyStartIndex: closeIdx + 1 };
 }
 
 function checkSkill(skillName, skillDir) {
@@ -111,6 +113,22 @@ function checkSkill(skillName, skillDir) {
 
   for (const key of ['name', 'description']) {
     if (!(fm.fields.get(key) || '').trim()) addViolation(skillName, 'frontmatter-required', `missing field "${key}"`);
+  }
+
+  const name = (fm.fields.get('name') || '').trim();
+  if (name && name !== skillName) addViolation(skillName, 'name-mismatch', `name "${name}" differs from the folder name`);
+
+  for (const [key, value] of fm.unquoted) {
+    if (/: | #/.test(value)) addViolation(skillName, 'frontmatter-yaml', `unquoted "${key}" holds ": " or " #", which YAML rejects or cuts off; quote it`);
+  }
+
+  // The intake block is the bare fence above the first section; without $ARGUMENTS what the user typed never reaches the skill.
+  if (fm.fields.has('argument-hint')) {
+    const intro = lines.slice(fm.bodyStartIndex).join('\n').split(/^## /m)[0];
+    const bare = [...intro.matchAll(/^```(.*)\n([\s\S]*?)^```$/gm)].filter(([, lang]) => lang.trim() === '');
+    if (bare.length && !bare.some(([, , block]) => block.includes('$ARGUMENTS'))) {
+      addViolation(skillName, 'arguments-missing', 'argument-hint is set but the argument block holds no $ARGUMENTS');
+    }
   }
 
   const description = fm.fields.get('description');
@@ -143,7 +161,8 @@ function checkReferences(skillName, skillDir) {
   const profile = fs.existsSync(profilePath) ? fs.readFileSync(profilePath, 'utf8') : '';
   const sections = new Set([...profile.matchAll(/^## (§\d+)/gm)].map((m) => m[1]));
   const refsDir = path.join(skillDir, 'references');
-  const files = [path.join(skillDir, 'SKILL.md')];
+  const shared = skillName.startsWith('_');
+  const files = shared ? fs.readdirSync(skillDir).map((f) => path.join(skillDir, f)) : [path.join(skillDir, 'SKILL.md')];
   if (fs.existsSync(refsDir)) files.push(...fs.readdirSync(refsDir).map((f) => path.join(refsDir, f)));
 
   for (const file of files.filter((f) => f.endsWith('.md') && fs.existsSync(f))) {
@@ -151,9 +170,21 @@ function checkReferences(skillName, skillDir) {
     const where = path.relative(skillDir, file);
     // A path prefixed with another skill's name resolves inside that skill.
     for (const [, other, ref] of text.matchAll(/(?:\b(v[a-z]+)\/)?\b((?:_vskills-shared|references)\/[\w-]+\.md)/g)) {
+      // a shared doc's bare "references/x.md" means a file of whichever skill reads it
+      if (shared && !other && !ref.startsWith('_')) continue;
       const base = ref.startsWith('_') ? SKILLS_DIR : other ? path.join(SKILLS_DIR, other) : skillDir;
       if (!fs.existsSync(path.join(base, ref))) {
         addViolation(skillName, 'broken-reference', `${where} points to "${ref}", which does not exist`);
+      }
+    }
+    // Script pointers of this repo's skills; other `x/scripts/...` paths belong to the user's project.
+    for (const [, prefix, script] of text.matchAll(/([^\s`"'()]*?)\bscripts\/([\w-]+(?:\.[\w-]+)*)(?![\w*/-])/g)) {
+      const other = prefix.match(/^(?:\.\.\/)?(v[a-z]+)\/$/);
+      const own = (prefix === '' && !shared && /\.(js|py|sh|ts)$/.test(script)) || /(\$\{CLAUDE_SKILL_DIR\}|>)\/$/.test(prefix);
+      if (!other && !own) continue;
+      const base = other ? path.join(SKILLS_DIR, other[1]) : skillDir;
+      if (!fs.existsSync(path.join(base, 'scripts', script))) {
+        addViolation(skillName, 'broken-reference', `${where} points to "${prefix}scripts/${script}", which does not exist`);
       }
     }
     // Only `repo-profile.md §N` style pointers: a bare §N may mean a section of another file.
@@ -180,14 +211,40 @@ function checkEvals() {
   }
 }
 
+// A JSON file with a syntax error would silently drop its eval cases.
+function checkEvalFiles() {
+  const trigger = path.join(ROOT, 'dev', 'evals', 'trigger');
+  const behavior = path.join(ROOT, 'dev', 'evals', 'behavior');
+  const files = [];
+  if (fs.existsSync(trigger)) files.push(...fs.readdirSync(trigger).filter((f) => f.endsWith('.json')).map((f) => path.join(trigger, f)));
+  if (fs.existsSync(behavior)) files.push(...fs.readdirSync(behavior).map((d) => path.join(behavior, d, 'eval_metadata.json')).filter((f) => fs.existsSync(f)));
+  for (const file of files) {
+    try {
+      JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      addViolation('evals', 'eval-json', `${path.relative(ROOT, file)} is not valid JSON: ${error.message}`);
+    }
+  }
+}
+
 // CONTRIBUTING.md tells contributors what CI runs, so every CI command must be listed there.
 function checkContributing() {
   const ciPath = path.join(ROOT, '.github', 'workflows', 'ci.yml');
   const docPath = path.join(ROOT, 'CONTRIBUTING.md');
   if (!fs.existsSync(ciPath) || !fs.existsSync(docPath)) return;
   const doc = fs.readFileSync(docPath, 'utf8');
-  for (const [, script] of fs.readFileSync(ciPath, 'utf8').matchAll(/^\s*- run: (?:.*\s)?(\S+)$/gm)) {
-    if (!doc.includes(script)) addViolation('CONTRIBUTING', 'ci-undocumented', `missing CI command "${script}"`);
+  const lines = splitLines(fs.readFileSync(ciPath, 'utf8'));
+  const commands = [];
+  for (let i = 0; i < lines.length; i++) {
+    const run = lines[i].match(/^(\s*(?:- )?)run:\s*(.*)$/);
+    if (!run) continue;
+    if (!/^[|>]/.test(run[2])) { commands.push(run[2]); continue; }
+    // block form: every following line indented deeper than the "run" key
+    while (i + 1 < lines.length && (lines[i + 1].trim() === '' || lines[i + 1].search(/\S/) > run[1].length)) commands.push(lines[++i]);
+  }
+  for (const command of commands) {
+    const script = command.trim().split(/\s+/).pop();
+    if (script && !doc.includes(script)) addViolation('CONTRIBUTING', 'ci-undocumented', `missing CI command "${script}"`);
   }
 }
 
@@ -235,8 +292,11 @@ function main() {
     checkSkill(name, path.join(SKILLS_DIR, name));
     checkReferences(name, path.join(SKILLS_DIR, name));
   }
+  const sharedDir = path.join(SKILLS_DIR, '_vskills-shared');
+  if (fs.existsSync(sharedDir)) checkReferences('_vskills-shared', sharedDir);
   checkLintRules();
   checkEvals();
+  checkEvalFiles();
   checkContributing();
 
   const skillsSeen = new Set(violations.map((v) => v.skill));

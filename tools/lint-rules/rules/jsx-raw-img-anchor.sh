@@ -1,18 +1,14 @@
 #!/bin/bash
 RULE_ID="jsx-raw-img-anchor"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 LONE='<a[[:space:]]*$'
 for file in "$@"; do
   [[ "$file" =~ \.tsx$ ]] || continue
   [[ -f "$file" ]] || continue
-  # <img> → use next/image <Image>
-  # <a href> internal link → use next/link <Link>
-  grep -nE "<img(\s|>|/|$)|<a\s+href=|<a\s*$" "$file" 2>/dev/null \
-    | grep -vE "^[0-9]+:\s*(//|\*|\{/\*)" \
-    | while IFS= read -r hit; do
-        # A multi-line formatted tag leaves `<a` alone at the end of a line: only count it when href appears before the closing bracket
-        if [[ "$hit" =~ $LONE ]]; then
-          awk -v s="${hit%%:*}" 'NR > s { if ($0 ~ /^[ \t]*href=/) { f = 1; exit } if ($0 ~ /^[ \t]*\/?>/) exit } END { exit !f }' "$file" || continue
-        fi
-        printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-      done
+  # <img> → next/image <Image>; internal <a href> → next/link <Link>. External, mail, phone and in-page links stay <a>.
+  {
+    strip blank "$file" | grep -nE "<img(\s|>|/|$)"
+    strip keep "$file" | TAG=a LC_ALL=C awk -f "$LIB/tags.awk" \
+      | grep -E "[[:space:]]href=" | grep -vE "[[:space:]]href=\{?[\"'\`](https?:|mailto:|tel:|#|//)"
+  } | emit "$RULE_ID" "$file"
 done

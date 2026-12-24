@@ -26,11 +26,17 @@ function die(msg) { throw new Error(msg); }
 function toMs(v, now, end = 0) {
   const rel = /^(\d+)([dh])$/.exec(v || '');
   if (rel) return now - Number(rel[1]) * (rel[2] === 'd' ? 864e5 : 36e5);
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
-  const t = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + end).getTime() - end : new Date(v).getTime();
-  if (Number.isNaN(t)) die(`Unrecognised time: ${v}`);
+  // Anything else must be ISO: Date accepts "7" as a year 2001 date and rolls 2026-13-45 over, which would scan the whole history.
+  const iso = /^(\d{4})-(\d{2})-(\d{2})([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(v || '');
+  const real = iso && new Date(Date.UTC(iso[1], iso[2] - 1, iso[3])).toISOString().startsWith(v.slice(0, 10));
+  const t = !real ? NaN : iso[4] ? new Date(v).getTime() : new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]) + end).getTime() - end;
+  if (Number.isNaN(t)) die(`Unrecognised time: ${v} (use 7d, 36h or YYYY-MM-DD)`);
   return t;
 }
+
+// Claude Code names a chat folder after the project path with every other character turned into "-", so both sides are compared in that form.
+const slug = s => s.normalize('NFC').toLowerCase().replace(/[^a-z0-9]/g, '-');
+const inProject = (dir, project) => !project || slug(dir).includes(slug(project));
 
 function textOf(content) {
   if (typeof content === 'string') return content;
@@ -44,7 +50,8 @@ function humanText(raw) {
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
     .replace(/<pasted_content[\s\S]*?<\/pasted_content[^>]*>/g, '[pasted text]')
     .replace(/<command-(?:name|message|args|contents)>[\s\S]*?<\/command-(?:name|message|args|contents)>/g, '')
-    .trim();
+    .trim()
+    .normalize('NFC'); // Vietnamese typed as combining marks would otherwise match no rule
 }
 
 function classifyArea(text) {
@@ -62,7 +69,9 @@ function classifyArea(text) {
 
 // sub=true: a subagent file, where every line is a sidechain so none may be dropped; the id is prefixed to avoid clashing with the main session.
 function scanFile(file, project, win, out, cov, sub = false) {
-  const sid = (sub ? 'sub-' : '') + path.basename(file, '.jsonl').slice(0, 8);
+  const name = path.basename(file, '.jsonl');
+  // Agent file names share their first characters ("agent-a1…"), so a cut name would give two agents the same ids.
+  const sid = sub ? `sub-${name}` : name.slice(0, 8);
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   const toolNames = new Map();
   let prompts = 0;
@@ -71,6 +80,7 @@ function scanFile(file, project, win, out, cov, sub = false) {
     cov.lines++;
     let o;
     try { o = JSON.parse(line); } catch { cov.badLines++; return; }
+    if (!o) { cov.badLines++; return; }
     if (o.isSidechain && !sub) { cov.sidechain++; return; }
     const ts = o.timestamp ? Date.parse(o.timestamp) : NaN;
     if (Number.isNaN(ts) || ts < win.from || ts > win.to) return;
@@ -133,11 +143,12 @@ function readCopilot(win, cov) {
     if (!(fs.statSync(fp, NO_THROW)?.mtimeMs >= win.from)) continue;
     let j;
     try { j = JSON.parse(fs.readFileSync(fp, 'utf8')); } catch { cov.badLines++; continue; }
+    if (!j) { cov.badLines++; continue; }
     files++;
     const sid = String(j.sessionId || f).slice(0, 8);
     let n = 0;
     (j.timeline || []).forEach((t, idx) => {
-      const ts = Date.parse(t.timestamp);
+      const ts = Date.parse(t?.timestamp);
       if (Number.isNaN(ts) || ts < win.from || ts > win.to) return;
       const base = { id: `cop-${sid}:${idx + 1}`, ts: t.timestamp, project: 'copilot', session: `cop-${sid}`, tool: 'copilot-cli' };
       if (t.type === 'user') { n++; const text = String(t.text || '').slice(0, 600); events.push({ ...base, kind: 'prompt', n, text }); }
@@ -176,6 +187,7 @@ function readPromptHistory(win, events, cov) {
     if (!line) return;
     let o;
     try { o = JSON.parse(line); } catch { cov.badLines++; return; }
+    if (!Number.isFinite(o?.timestamp)) { cov.badLines++; return; }
     if (o.timestamp < win.from || o.timestamp > win.to || o.timestamp >= firstChat) return;
     const text = humanText(String(o.display || '')).slice(0, 600);
     if (!text) return;
@@ -211,7 +223,7 @@ function collect(a) {
   const events = [];
   cov.tools['claude-code'] = fs.existsSync(PROJECTS_DIR) ? 'read' : 'no data';
   for (const dir of fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR) : []) {
-    if (a.project && !dir.toLowerCase().includes(a.project.toLowerCase())) continue;
+    if (!inProject(dir, a.project)) continue;
     const full = path.join(PROJECTS_DIR, dir);
     if (!fs.statSync(full, NO_THROW)?.isDirectory()) continue;
     for (const f of fs.readdirSync(full).filter(n => n.endsWith('.jsonl'))) {
@@ -249,4 +261,4 @@ function collect(a) {
   return { win, cov, events };
 }
 
-module.exports = { collect, toMs, humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW };
+module.exports = { collect, inProject, toMs, humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW };

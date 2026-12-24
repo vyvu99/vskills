@@ -71,7 +71,7 @@ Each round:
 - **Proposal:** 1-2 concrete directions in plain language
 - **Acceptance:** _(required once the case reaches a Decision, not during the loop; EARS form `WHEN <trigger> THE SYSTEM SHALL <response>`, whichever of ubiquitous / event-driven / state-driven / optional-feature / unwanted-behavior fits)_
 
-`Current` and `[Product name] handles it as` exist only to decide `Gap` and `Proposal` in this round. They go stale as soon as the code or the competitor changes, so they are never copied into the file. A case in Edge Cases carries `Situation`, `Impact`, `Gap`, `Proposal`; once decided it moves to Decisions (`Case`, `Decision`, `Acceptance`) and leaves Edge Cases.
+`Current` and `[Product name] handles it as` exist only to decide `Gap` and `Proposal` in this round. They go stale as soon as the code or the competitor changes, so they are never copied into the file. A case in Edge Cases carries `Priority`, `Situation`, `Impact`, `Gap`, `Proposal`, and every Open Question starts with its priority (`[P0]`, `[P1]` or `[P2]`); once decided it moves to Decisions (`Case`, `Decision`, `Acceptance`) and leaves Edge Cases.
 
 After each round of 5:
 - Wait for the user's decision on each case.
@@ -140,8 +140,8 @@ Fix failures directly; flag those that need a user decision.
 
 ## Open Questions
 
-1. ...
-2. ... _(carried over 2×)_
+1. [P0] ...
+2. [P1] ... _(carried over 2×)_
 ```
 
 The `ID` column reuses the Type-Number scheme of Edge Cases (`UI-1`, `FLOW-3`); `vplan` reads this value as `[Case ID]`. P1/P2 Open Questions gain `_(carried over N×)_` each time they survive a run; at N=3 Step 5 forces a resolution so they do not rot. P0 questions already block finalizing.

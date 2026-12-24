@@ -1,0 +1,1 @@
+const { REGION } = process.env;

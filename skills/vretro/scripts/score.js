@@ -109,10 +109,16 @@ function repeats(prompts) {
     }
   }
   const good = new Map([...seen].filter(([, v]) => v.sessions.size >= MIN_SESSIONS));
+  // Looked up by leading words: comparing every pair takes minutes once many prompts repeat.
+  const byHead = new Map();
+  for (const sh of good.keys()) {
+    const head = sh.split(' ').slice(0, SHINGLE - 1).join(' ');
+    (byHead.get(head) || byHead.set(head, []).get(head)).push(sh);
+  }
   const next = new Map();
   for (const sh of good.keys()) {
-    const w = sh.split(' ');
-    for (const o of good.keys()) if (o !== sh && o.split(' ').slice(0, SHINGLE - 1).join(' ') === w.slice(1).join(' ')) next.set(sh, o);
+    const o = byHead.get(sh.split(' ').slice(1).join(' '))?.findLast(x => x !== sh);
+    if (o) next.set(sh, o);
   }
   const followed = new Set(next.values());
   const out = [];

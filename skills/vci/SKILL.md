@@ -61,4 +61,4 @@ Read each log's last lines. A log that does not end in `exit=0` is a failure, in
 
 After the last fix, rerun the stages that touched fixed files, for the fixed packages and the packages that depend on them (`pnpm --filter "...<pkg>" run <script>`), so the final state is proven rather than assumed. Print one table, one row per package: typecheck, build, lint, test (pass, fail, or skipped with reason), plus files the formatter changed (compare with the record from step 1). If a stage could not run (missing script, tooling error), say so instead of reporting pass.
 
-Print the final result in the terminal following `_vskills-shared/result-format.md` and `_vskills-shared/plain-writing.md`.
+Print the final result in the terminal following `_vskills-shared/result-format.md` and `_vskills-shared/plain-writing.md`. This skill does not commit: when files changed, say in one line which are left to commit (`/vreview --fix` needs a clean tree).

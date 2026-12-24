@@ -7,7 +7,8 @@ set -uo pipefail
 [ "${VSKILLS_RELATED_GUARD:-on}" = off ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 command -v git >/dev/null 2>&1 || exit 0
-STATE=${VSKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vskills/related-guard}
+# always a folder of its own: old files in it are deleted below, and VSKILLS_STATE_DIR may hold other things
+STATE=${VSKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vskills}/related-guard
 
 input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
@@ -45,7 +46,7 @@ body=$(printf '%s\n' "$cmd" | awk '
     if (q == "") { print out; out = "" } else out = out " "
   }
   END { if (out != "") print out }')
-START='(^|[;&|(][[:space:]]*)((time|env|rtk|command|exec|nice|sudo)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*'
+START='(^|[;&|(])[[:space:]]*((then|do|else|elif|if|while|until|!|\{|time|env|rtk|command|exec|nice|sudo|nohup)[[:space:]]+|g?timeout([[:space:]]+-[^[:space:]]+([[:space:]]+[A-Z0-9.]+[smhd]?)?)*[[:space:]]+[0-9.]+[smhd]?[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^ ]*[[:space:]]+)*([^[:space:];&|()]*/)?'
 # `git` may carry global options before the subcommand: -C <dir>, -c k=v, --no-pager, --git-dir=...
 GITOPTS='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 printf '%s\n' "$body" | grep -qE "${START}git${GITOPTS}[[:space:]]+commit([[:space:]]|\$)" || exit 0
@@ -61,17 +62,28 @@ if [ -n "$cdto" ]; then cwd=$(cd "$cwd" 2>/dev/null && cd "$cdto" 2>/dev/null &&
 cdir=$(printf '%s\n' "$cmd" | sed -nE "s/.*git[[:space:]]+(-[^C[:space:]][^[:space:]]*[[:space:]]+)*-C[[:space:]]+(\"[^\"]+\"|'[^']+'|[^[:space:]]+).*/\2/p" | head -1 | sed -E "s/^[\"']//; s/[\"']\$//")
 if [ -n "$cdir" ]; then root=$(git -C "$cwd" -C "$cdir" rev-parse --show-toplevel 2>/dev/null) || exit 0
 else root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0; fi
-status=$(git -C "$root" status --porcelain 2>/dev/null) || exit 0
+# -z, because the plain form wraps names with spaces or non-ASCII letters in quotes and then `.md` no longer ends them
+porcelain() {
+  git -C "$root" status --porcelain -z 2>/dev/null | while IFS= read -r -d '' e; do
+    code=${e:0:2}; p=${e:3}
+    case "$code" in *R*|*C*) IFS= read -r -d '' old; p="$old -> $p" ;; esac
+    printf '%s %s\n' "$code" "$p"
+  done
+}
+status=$(porcelain) || exit 0
 [ -n "$status" ] || exit 0
 changed=$(printf '%s\n' "$status" | grep -vE '^(D.|.D) ' | sed -E 's/^...//; s/.* -> //')
 paths=$(printf '%s\n' "$status" | sed -E 's/^...//; s/.* -> //')
-printf '%s\n' "$paths" | grep -qvE '(\.md|\.txt|\.lock|-lock\.yaml|-lock\.json)$' || exit 0
+# .txt counts as a doc, except the ones that list dependencies or drive the build
+printf '%s\n' "$paths" | grep -qvE '(\.md|\.txt|\.lock|-lock\.yaml|-lock\.json)$' \
+  || printf '%s\n' "$paths" | grep -qE '(^|[/ ])((requirements|constraints)[^/]*\.txt|requirements/[^/]+\.txt|CMakeLists\.txt)$' || exit 0
 
 key=$(printf '%s\n%s' "$root" "$status" | shasum | cut -c1-24)
 marker="$STATE/$key"
-[ -e "$marker" ] && exit 0
+# the pass is used up: a later edit of the same files leaves `status` identical and must be asked about again
+[ -e "$marker" ] && { rm -f "$marker"; exit 0; }
 { mkdir -p "$STATE" && : > "$marker"; } 2>/dev/null || exit 0
-find "$STATE" -type f -mtime +1 -delete 2>/dev/null
+find "$STATE" -maxdepth 1 -type f -mtime +1 -delete 2>/dev/null
 
 gone_all=$(printf '%s\n' "$status" | grep -E '^(D.|.D|R.) ' | sed -E 's/^...//')
 gone=$(printf '%s\n' "$gone_all" | head -8 | sed '/^$/d')
@@ -84,7 +96,7 @@ siblings=$(printf '%s\n' "$changed" | while IFS= read -r p; do
   { [ "$d" != . ] && [ "$e" != "$p" ]; } || continue
   echo "$d|$e"
 done | sort -u | while IFS='|' read -r d e; do
-  n=$(git -C "$root" ls-tree --name-only HEAD "$d/" 2>/dev/null | grep -E "\.$e\$" | grep -vxFf <(printf '%s\n' "$paths") | wc -l | tr -d ' ')
+  n=$(git -C "$root" -c core.quotePath=false ls-tree --name-only HEAD "$d/" 2>/dev/null | grep -E "\.$e\$" | grep -vxFf <(printf '%s\n' "$paths") | wc -l | tr -d ' ')
   [ "$n" -gt 0 ] && echo "- $d: $n more .$e"
 done | head -8)
 

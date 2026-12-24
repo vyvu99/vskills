@@ -22,7 +22,7 @@ A queue for heavy commands (test, typecheck, build, e2e, image processing...) so
 - `~/.local/bin` must be in `PATH`.
 - The installer also adds the hooks (needs `jq`):
   - Claude, Codex, Command Code, Factory Droid: `jobq-guard` (PreToolUse) and `jobq-stop-guard` (Stop).
-  - OpenCode: `opencode-plugin/`, which runs `jobq-guard` and adds its reminder to the command's result.
+  - OpenCode: `opencode-plugin/`, which runs `jobq-guard` and adds its reminder to the command's result (`run_in_background` reads `background` there).
 
 To attach the Claude hook by hand, add to `hooks.PreToolUse` in `~/.claude/settings.json`:
 
@@ -49,7 +49,7 @@ jobq stats                                # heaviest commands (run count, peak C
 jobq clean                                # clean up slots of dead processes, trim history to 2000 lines
 ```
 
-Exit codes: the command's own, except `124` (only with a limit you set: timed out, the whole process tree was stopped), `125` (refused because previous runs of this command used too much RAM, see Common problems) and `130` (interrupted with Ctrl-C).
+Exit codes: the command's own, except `124` (only with a limit you set: timed out, the whole process tree was stopped) and `130` (interrupted with Ctrl-C).
 
 ## How it works
 
@@ -89,14 +89,15 @@ flowchart LR
   - Only when 2 or more are running.
   - It resumes when things calm down, or after 30 seconds.
   - Pausing stops RAM growth but does not give RAM back.
-- A nested `jobq` call runs at once, inside the slot already held.
+- A nested `jobq` call runs at once, inside the slot already held; its `-t` is ignored with a warning.
+- When you run `jobq` in a terminal, the command gets no keyboard input: a question such as `y/n` reads end-of-input.
 
 **Worker threads**
 
 - `JOBQ_WORKERS` is 90% of the cores divided by the number of running commands.
 - It drops when the machine is hot, on battery (85%), or when commands run unusually slowly (down to 70%).
 
-`jobq profile` prints the figures for your machine. On Linux the paging check and swap brake are off.
+`jobq profile` prints the figures for your machine. On Linux the swap brake is off. In a container, the cgroup CPU and memory limits replace the host's figures when they are smaller.
 
 ## Configuration
 
@@ -133,6 +134,8 @@ flowchart LR
 
 - Applies to `vitest run`, `jest`, `playwright` (also behind `npx` or `pnpm exec`) with no shard, filter or file argument.
 - Splits into half as many shards as cores (2 to 6).
+- Not split with `--coverage`, `--reporter`, `--outputFile`, `--list`, `--version` or `--help`.
+- Run again whole when the output shows batches cannot judge it: fewer test files than shards, or coverage switched on in the config.
 - Output is grouped per shard; the exit code is the largest one.
 - Put `JOBQ_WHOLE=1` before the command to run it whole.
 
@@ -161,13 +164,12 @@ cp template.sh check-foo.sh && lint-script check-foo.sh
 - `#!/usr/bin/env bash`, `Usage:` on line 2, `set -euo pipefail`.
 - `--help` and `--scope`.
 - A `trap` that removes temp files, and a final `echo "PASS: ..."`.
-- `exec jobq run -- "$0"`, so it queues even when called directly.
+- `exec jobq run -- bash "$0"`, so it queues even when called directly.
 
 `lint-script` also rejects:
 
 - Self-parallelism (`&`, `xargs -P`).
 - More than 2 workers.
-- Heavy commands that skip `jobq`.
 - Over 120 lines.
 
 A heavy script (over 120 lines, running over 2 minutes, or with multiple phases) is split into a folder of `NN-name.sh` files and run with `stepper`:
@@ -182,11 +184,12 @@ A failing step stops there; after fixing, rerun the same command to resume from 
 
 ## Common problems
 
+- **"cannot write the state folder":** `~/.cache/jobq` is read-only (some sandboxes) or the disk is full. Point `JOBQ_DIR` at a writable folder.
 - **Exit `124`:** the command passed the limit you set with `-t` or `JOBQ_TIMEOUT`.
   - `jobq` prints "TIMED OUT" and the last output lines, so you see how far it got.
-- **Exit `125`:** a recent run of this exact command used over a quarter of the machine's RAM.
-  - Split it (`jobq split N -- <file...>` or `--shard=i/N`) and run each batch.
-  - To run it whole anyway, put `JOBQ_WHOLE=1` before the command.
+- **"so it runs alone":** a recent run of this exact command used over a quarter of the machine's RAM, so nothing else runs beside it.
+  - Split it (`jobq split N -- <file...>` or `--shard=i/N`) to let others run at the same time.
+  - `JOBQ_WHOLE=1` before the command gives it the normal weight again.
 - **Only one command runs:** RAM is short, swap is growing, or the last one is still starting.
   - `jobq status` shows free RAM and how many more commands fit.
 - **A child command spawns many workers on its own:** `jobq` cannot limit that. Pass `--concurrency`, `--maxWorkers` or `--workers` with `$(jobq workers)`.

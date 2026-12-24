@@ -22,7 +22,7 @@ Hàng đợi cho các lệnh nặng (test, typecheck, build, e2e, xử lý ảnh
 - Cần `~/.local/bin` có trong `PATH`.
 - Bộ cài cũng thêm hook (cần `jq`):
   - Claude, Codex, Command Code, Factory Droid: `jobq-guard` (PreToolUse) và `jobq-stop-guard` (Stop).
-  - OpenCode: `opencode-plugin/`, chạy `jobq-guard` rồi thêm lời nhắc vào kết quả của lệnh.
+  - OpenCode: `opencode-plugin/`, chạy `jobq-guard` rồi thêm lời nhắc vào kết quả của lệnh (ở đó `run_in_background` được đổi thành `background`).
 
 Muốn gắn hook Claude bằng tay, thêm vào mảng `hooks.PreToolUse` trong `~/.claude/settings.json`:
 
@@ -49,7 +49,7 @@ jobq stats                                # lệnh nặng nhất (số lần, CP
 jobq clean                                # dọn chỗ của tiến trình đã chết, cắt lịch sử còn 2000 dòng
 ```
 
-Mã thoát: của chính lệnh, trừ `124` (chỉ khi bạn tự đặt giới hạn: quá hạn, đã dừng cả cây tiến trình), `125` (từ chối vì lần trước lệnh này dùng quá nhiều RAM, xem mục Lỗi hay gặp) và `130` (bị ngắt bằng Ctrl-C).
+Mã thoát: của chính lệnh, trừ `124` (chỉ khi bạn tự đặt giới hạn: quá hạn, đã dừng cả cây tiến trình) và `130` (bị ngắt bằng Ctrl-C).
 
 ## Cách hoạt động
 
@@ -89,14 +89,15 @@ flowchart LR
   - Chỉ khi có từ 2 lệnh đang chạy.
   - Máy êm lại hoặc sau 30 giây thì lệnh chạy tiếp.
   - Tạm dừng giữ cho RAM không tăng thêm, nhưng không trả lại RAM đã dùng.
-- Lệnh con gọi `jobq` lần nữa thì chạy ngay, dùng luôn chỗ đang giữ.
+- Lệnh con gọi `jobq` lần nữa thì chạy ngay, dùng luôn chỗ đang giữ; `-t` của nó bị bỏ qua và có cảnh báo.
+- Khi bạn chạy `jobq` trong terminal, lệnh không nhận được bàn phím: câu hỏi kiểu `y/n` đọc thấy hết đầu vào.
 
 **Số luồng**
 
 - `JOBQ_WORKERS` bằng 90% số nhân chia cho số lệnh đang chạy.
 - Số này giảm khi máy nóng, khi chạy pin (còn 85%), hoặc khi lệnh chạy chậm bất thường (thấp nhất 70%).
 
-`jobq profile` in ra các con số của máy bạn. Trên Linux không có kiểm tra đẩy RAM ra đĩa và phanh theo swap.
+`jobq profile` in ra các con số của máy bạn. Trên Linux không có phanh theo swap. Trong container, giới hạn CPU và RAM của cgroup được dùng thay số của máy chủ khi nhỏ hơn.
 
 ## Cấu hình
 
@@ -133,6 +134,8 @@ flowchart LR
 
 - Áp dụng cho `vitest run`, `jest`, `playwright` (kể cả sau `npx` hoặc `pnpm exec`) khi không chia lô, lọc hay chọn tệp.
 - Số lô bằng một nửa số nhân (từ 2 đến 6).
+- Không chia khi có `--coverage`, `--reporter`, `--outputFile`, `--list`, `--version` hoặc `--help`.
+- Chạy lại cả cục khi output cho thấy chia lô không đánh giá được: số tệp test ít hơn số lô, hoặc coverage được bật trong tệp cấu hình.
 - Output gộp theo lô, mã thoát là mã lớn nhất.
 - Muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
 
@@ -161,13 +164,12 @@ cp template.sh check-foo.sh && lint-script check-foo.sh
 - `#!/usr/bin/env bash`, dòng 2 có `Usage:`, `set -euo pipefail`.
 - `--help` và `--scope`.
 - `trap` dọn tệp tạm, và dòng cuối `echo "PASS: ..."`.
-- `exec jobq run -- "$0"`, nên gọi thẳng vẫn vào hàng đợi.
+- `exec jobq run -- bash "$0"`, nên gọi thẳng vẫn vào hàng đợi.
 
 `lint-script` còn chặn:
 
 - Tự chạy song song (`&`, `xargs -P`).
 - Quá 2 worker.
-- Lệnh nặng không qua `jobq`.
 - Script dài hơn 120 dòng.
 
 Script nặng (quá 120 dòng, chạy quá 2 phút, hoặc nhiều pha) tách thành thư mục `NN-tên.sh` rồi chạy bằng `stepper`:
@@ -182,11 +184,12 @@ Bước nào lỗi thì dừng tại đó; sửa xong chạy lại cùng lệnh 
 
 ## Lỗi hay gặp
 
+- **"cannot write the state folder":** `~/.cache/jobq` chỉ đọc (một số sandbox) hoặc đĩa đầy. Trỏ `JOBQ_DIR` sang thư mục ghi được.
 - **Exit `124`:** lệnh chạy quá giới hạn bạn đặt bằng `-t` hoặc `JOBQ_TIMEOUT`.
   - `jobq` in "TIMED OUT" kèm mấy dòng output cuối, để biết lệnh chạy tới đâu.
-- **Exit `125`:** một lần chạy gần đây của đúng lệnh này dùng quá một phần tư RAM máy.
-  - Chia lô (`jobq split N -- <file...>` hoặc `--shard=i/N`) rồi chạy từng lô.
-  - Vẫn muốn chạy cả cục thì thêm `JOBQ_WHOLE=1` trước lệnh.
+- **"so it runs alone":** một lần chạy gần đây của đúng lệnh này dùng quá một phần tư RAM máy, nên nó chạy một mình.
+  - Chia lô (`jobq split N -- <file...>` hoặc `--shard=i/N`) thì lệnh khác chạy song song được.
+  - Thêm `JOBQ_WHOLE=1` trước lệnh để tính trọng số bình thường.
 - **Chỉ một lệnh chạy:** thiếu RAM, swap đang tăng, hoặc lệnh vừa vào còn đang khởi động.
   - `jobq status` cho biết RAM trống và còn nhận thêm được mấy lệnh.
 - **Lệnh con tự sinh nhiều worker:** `jobq` không giới hạn được. Truyền `--concurrency`, `--maxWorkers` hoặc `--workers` bằng `$(jobq workers)`.

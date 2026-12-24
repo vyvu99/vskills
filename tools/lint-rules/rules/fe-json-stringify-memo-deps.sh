@@ -15,17 +15,9 @@
 ## ✅ useMemo(() => ..., [ids.join(',')])
 
 RULE_ID="fe-json-stringify-memo-deps"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  grep -nE '(useMemo|useCallback|useEffect)\s*\(' "$file" 2>/dev/null | while IFS= read -r hit; do
-    lineno="${hit%%:*}"
-    # Check if JSON.stringify appears near this hook (within 10 lines)
-    start=$lineno
-    end=$((lineno + 10))
-    context=$(sed -n "${start},${end}p" "$file" 2>/dev/null)
-    if echo "$context" | grep -qE 'JSON\.stringify'; then
-      printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "$lineno" "${hit#*:}"
-    fi
-  done
+  strip blank "$file" | HIT='(useMemo|useCallback|useEffect)[ \t]*\(' NEED='JSON\.stringify' NEED_TO=10 near | emit "$RULE_ID" "$file"
 done

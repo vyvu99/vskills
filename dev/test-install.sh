@@ -6,11 +6,14 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REPO="$TMP/it's a repo"
 export HOME="$TMP/it's home"
+# these would send the installer outside the throwaway HOME
+unset CLAUDE_CONFIG_DIR CODEX_HOME XDG_CONFIG_HOME XDG_STATE_HOME
 mkdir -p "$REPO" "$HOME"
 cp -R "$ROOT/install.sh" "$ROOT/skills" "$ROOT/claude-md" "$ROOT/tools" "$REPO/"
 fail() { echo "FAIL test-install: $*" >&2; exit 1; }
 # A bare PATH plus stub commands, so only the CLIs this test names count as found, never ones on the machine running it.
 mkdir -p "$TMP/bin"; for c in gemini copilot opencode kiro-cli cmd codex droid; do : >"$TMP/bin/$c"; chmod +x "$TMP/bin/$c"; done
+printf '#!/bin/sh\necho "opencode v${OPENCODE_STUB_VERSION:-2.0.0}"\n' >"$TMP/bin/opencode"
 PATH_TEST="$TMP/bin:/usr/bin:/bin"
 install() { PATH="$PATH_TEST" bash "$REPO/install.sh" "$@" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "install.sh $*"; }; }
 
@@ -18,6 +21,7 @@ install() { PATH="$PATH_TEST" bash "$REPO/install.sh" "$@" >"$TMP/log" 2>&1 || {
 PATH_TEST=/usr/bin:/bin
 install --dry-run
 [[ -z "$(ls -A "$HOME")" ]] || fail "dry run wrote into HOME"
+grep -qE '^\[install\] (linked|backed up|removed|created)' "$TMP/log" && fail "dry run reports changes it did not make"
 mkdir -p "$HOME/.gemini" "$HOME/.commandcode" "$HOME/.codex"
 install
 [[ ! -e "$HOME/.gemini/skills" && ! -e "$HOME/.codex/hooks.json" ]] || fail "installed for a CLI whose command is not there"
@@ -70,8 +74,47 @@ for dir in .claude .gemini; do
   [[ -z "$(find "$HOME/$dir/skills/vcook" -name '*.bak.*')" ]] || fail "old Vietnamese link backed up instead of replaced"
 done
 
+# Your skills or scripts folder linked into the repo: source and destination are the same files.
+export HOME="$TMP/h1"; mkdir -p "$HOME/.claude"
+ln -s "$REPO/skills" "$HOME/.claude/skills"; ln -s "$REPO/tools" "$HOME/.claude/scripts"
+install; install
+[[ -f "$REPO/skills/vcook/SKILL.md" && ! -L "$REPO/skills/vcook/SKILL.md" && -d "$REPO/tools/guards" && ! -L "$REPO/tools/guards" ]] || fail "installing through a link into the repo destroyed it"
+[[ -z "$(find "$REPO" -name '*.bak.*')" ]] || fail "repo files were backed up as yours"
+
+# A tools folder of your own with the same name stays in place.
+export HOME="$TMP/h2"; mkdir -p "$HOME/.claude/scripts/guards"; echo mine >"$HOME/.claude/scripts/guards/my-hook"
+install; install
+[[ ! -L "$HOME/.claude/scripts/guards" && "$(cat "$HOME/.claude/scripts/guards/my-hook")" == mine && -x "$HOME/.claude/scripts/guards/related-guard" ]] || fail "your scripts folder was moved away"
+
+# Relocated config folders.
+export HOME="$TMP/h3"; mkdir -p "$HOME"
+CLAUDE_CONFIG_DIR="$HOME/cc" CODEX_HOME="$HOME/cx" XDG_CONFIG_HOME="$HOME/xdg" install
+[[ -f "$HOME/cc/skills/vcook/SKILL.md" && -f "$HOME/cc/CLAUDE.md" && ! -e "$HOME/.claude/skills" && -f "$HOME/cx/AGENTS.md" && -f "$HOME/xdg/opencode/skills/vcook/SKILL.md" ]] || fail "relocated config folders ignored"
+if PATH="$PATH_TEST" command -v jq >/dev/null; then
+  [[ -f "$HOME/cc/settings.json" && -f "$HOME/cx/hooks.json" && -f "$HOME/xdg/opencode/opencode.json" ]] || fail "hooks not written to the relocated folders"
+fi
+
+# A moved repo: its old links are repointed, not backed up, and removed skills still get cleaned.
+export HOME="$TMP/h6"; mkdir -p "$HOME"
+cp -R "$REPO" "$TMP/first"; SECOND="$TMP/second"
+PATH="$PATH_TEST" bash "$TMP/first/install.sh" >"$TMP/log" 2>&1
+mv "$TMP/first" "$SECOND"; gone="$(cd "$SECOND/skills" && ls -d v* | head -n 1)"; rm -rf "$SECOND/skills/$gone"
+PATH="$PATH_TEST" bash "$SECOND/install.sh" >"$TMP/log" 2>&1 || fail "install from the moved repo"
+[[ -z "$(find "$HOME" -name '*.bak.*' -type l)" && ! -e "$HOME/.claude/skills/$gone" && ! -L "$HOME/.claude/skills/$gone/SKILL.md" && -x "$HOME/.local/bin/jobq" ]] || fail "moved repo left dead links"
+[[ -z "$(find "$HOME/.claude" "$HOME/.agents" -type l ! -exec test -e {} \; -print)" ]] || fail "moved repo left dead links"
+
+# A common command name alone is not the AI CLI.
+export HOME="$TMP/h7"; mkdir -p "$HOME"
+: >"$TMP/bin/goose"; chmod +x "$TMP/bin/goose"; install
+grep -q 'Done for:.*goose' "$TMP/log" && fail "goose detected without its config folder"
+rm "$TMP/bin/goose"
+
 # Hooks: merged into each documented hook config, once, with the shell tool's own matcher name.
-if command -v jq >/dev/null; then
+HOOKS=""
+if ! PATH="$PATH_TEST" command -v jq >/dev/null; then
+  [[ -z "${CI:-}" ]] || fail "jq not found, the hook checks cannot run"
+  echo "SKIP hook checks: jq not found"; HOOKS=" (hook checks skipped)"
+else
   export HOME="$TMP/h4"; mkdir -p "$HOME/.codex" "$HOME/.factory" "$HOME/.commandcode" "$HOME/.config/opencode"
   echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]}]}}' >"$HOME/.codex/hooks.json"
   echo '{not json' >"$HOME/.factory/hooks.json"
@@ -96,8 +139,20 @@ if command -v jq >/dev/null; then
   jq -e '[.hooks.PreToolUse[].hooks[].command] | length == 3' "$HOME/.codex/hooks.json" >/dev/null || fail "codex hooks duplicated"
   jq -e '.plugins | length == 2' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "opencode plugin duplicated"
 fi
+if PATH="$PATH_TEST" command -v jq >/dev/null; then
+  # A read-only hook file is reported and the other CLIs still get their hooks. OpenCode 1 gets no plugin.
+  export HOME="$TMP/h8"; mkdir -p "$HOME/.codex" "$HOME/.claude" "$HOME/.config/opencode"
+  echo '{}' >"$HOME/.claude/settings.json"; chmod a-w "$HOME/.claude/settings.json"
+  plugin="$HOME/.claude/scripts/job-queue/opencode-plugin"
+  jq -n --arg p "$plugin" '{plugins: [$p], model: "mine"}' >"$HOME/.config/opencode/opencode.json"
+  OPENCODE_STUB_VERSION=1.4.0 install
+  [[ -f "$HOME/.codex/hooks.json" ]] || fail "a read-only hook file stopped the install"
+  [[ -w "$HOME/.claude/settings.json" ]] || grep -q 'read-only' "$TMP/log" || fail "read-only hook file not reported"
+  jq -e '.model == "mine" and (has("plugins") | not)' "$HOME/.config/opencode/opencode.json" >/dev/null || fail "OpenCode 1 config still holds the plugins key"
+fi
+
 # A CLAUDE.md link whose target is not there yet (dotfiles not checked out) must not stop the install.
 export HOME="$TMP/h5"; mkdir -p "$HOME/.claude"; ln -s "$TMP/absent/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
 install
 [[ -L "$HOME/.claude/CLAUDE.md" && ! -e "$TMP/absent" ]] && grep -q 'broken link' "$TMP/log" && grep -q '] Done for' "$TMP/log" || fail "broken CLAUDE.md link mishandled"
-echo "PASS test-install"
+echo "PASS test-install$HOOKS"

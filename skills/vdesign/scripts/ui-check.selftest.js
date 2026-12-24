@@ -54,14 +54,30 @@ addEventListener('load', async () => {
 </script>`;
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-check-'));
-try {
-  const file = path.join(dir, 'fixture.html');
-  fs.writeFileSync(file, fixture);
-  const dom = execFileSync(chrome, ['--headless', '--disable-gpu', '--allow-file-access-from-files', '--window-size=1280,800',
+const render = (name, html) => {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, html);
+  return execFileSync(chrome, ['--headless', '--disable-gpu', '--allow-file-access-from-files', '--window-size=1280,800',
     `--user-data-dir=${path.join(dir, 'profile')}`, '--virtual-time-budget=30000', '--dump-dom', `file://${file}`],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000 });
+};
+// The verdict of a page holding only `body`.
+const verdict = (name, body, then = '') => (render(name, `<!doctype html><body>${body}<script>
+addEventListener('load', async () => {
+  if (top !== self) return;
+  let out = await eval(${source});
+  ${then}
+  document.body.append(Object.assign(document.createElement('pre'), { textContent: '@@' + out + '@@' }));
+});
+</script>`).match(/<pre>@@([\s\S]*)@@<\/pre>/) || [])[1];
+try {
+  assert.match(verdict('blank.html', ''), /^INCOMPLETE[\s\S]*no visible element/);
+  assert.match(verdict('shadow.html', `<div id="h">host</div><script>document.getElementById('h').attachShadow({ mode: 'open' }).innerHTML = '<button style="width:5px;height:5px"></button>'</script>`), /^INCOMPLETE[\s\S]*inside 1 shadow root/);
+  assert.match(verdict('no-width.html', '<p>text</p>', 'out = await vdesignCheck([]);'), /^INCOMPLETE[\s\S]*no width was given/);
+  const dom = render('fixture.html', fixture);
   const out = (dom.match(/<pre>@@([\s\S]*)@@<\/pre>/) || [])[1];
   assert(out, 'the check produced no report');
+  assert(/NOT MEASURED console errors of the reloaded frames \(375, 768px\)/.test(out));
   const [narrow, mid, wide] = out.split(/^(?=\d+px)/m).slice(1);
   try {
     assert(out.startsWith('FAIL'));
@@ -78,7 +94,7 @@ try {
     assert(/FAIL control without a name \(1\): button#tiny/.test(wide));
     assert(/font sizes \(\d, limit 7\)/.test(wide));
     assert(/FAIL console error \(1\): boom after install/.test(out));
-    assert(!/NOT MEASURED/.test(out), 'all three widths must be measured');
+    assert(!/px NOT MEASURED:/.test(out), 'all three widths must be measured');
   } catch (error) {
     process.stdout.write(out + '\n');
     throw error;

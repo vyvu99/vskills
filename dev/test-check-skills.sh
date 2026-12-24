@@ -28,4 +28,25 @@ mkdir -p "$T/.github/workflows"; printf '      - run: node ./x-test.js\n' >"$T/.
 run && fail "a CI command missing from CONTRIBUTING.md must fail"
 echo './x-test.js' >"$T/CONTRIBUTING.md"
 run || fail "a documented CI command must pass"
+rm -rf "$T/.github" "$T/CONTRIBUTING.md"
+# breakages the checker used to pass
+skill() { mkdir -p "$T/skills/good"; printf -- '---\nname: %s\ndescription: %s\n---\n%s\n' "$1" "$2" "${3:-}" >"$T/skills/good/SKILL.md"; }
+expect() { run && fail "$1 must fail"; grep -q "$1" "$T/out" || fail "$1 not reported"; }
+skill other 'Does a thing.'; expect name-mismatch
+skill good 'Does a thing: badly.'; expect frontmatter-yaml
+skill good 'Does a thing #1.'; expect frontmatter-yaml
+skill good '"Does a thing: #1."'; run || fail "a quoted description may hold : and #"
+skill good 'Does a thing.' 'Run `scripts/nope.js`.'; expect broken-reference
+skill good 'Does a thing.' 'Run `<this folder>/scripts/nope`.'; expect broken-reference
+skill good 'Does a thing.' 'Run your `tools/scripts/nope.js` or `scripts/migrate*`.'; run || fail "project paths are not skill pointers"
+intake() { printf -- '---\nname: good\ndescription: Does a thing.\nargument-hint: "[x]"\n---\n```\n%s\n```\n' "$1" >"$T/skills/good/SKILL.md"; }
+intake '7d all repos'; expect arguments-missing
+intake '$ARGUMENTS'; run || fail "an intake block with \$ARGUMENTS must pass"
+mkdir "$T/skills/_vskills-shared"; echo 'See _vskills-shared/gone.md' >"$T/skills/_vskills-shared/a.md"; expect broken-reference
+rm -rf "$T/skills/_vskills-shared"
+mkdir -p "$T/dev/evals/trigger"; echo '[{},]' >"$T/dev/evals/trigger/good.json"; expect eval-json
+rm -rf "$T/dev"
+mkdir -p "$T/.github/workflows"; : >"$T/CONTRIBUTING.md"
+printf '      - run: |\n          ./a-test.sh\n' >"$T/.github/workflows/ci.yml"; expect ci-undocumented
+printf '      - name: x\n        run: ./b-test.sh\n' >"$T/.github/workflows/ci.yml"; expect ci-undocumented
 echo "PASS test-check-skills"

@@ -37,7 +37,8 @@ node dev/check-skills.js             # frontmatter, description length, shared-f
 node --test skills/vreview/scripts/gather-context.test.js
 node --test skills/vretro/scripts/retro.test.js
 node skills/vdesign/scripts/ui-check.selftest.js
-python3 skills/vdesign/scripts/measure-image.selftest.py   # skips without Pillow
+python3 -m pip install pillow                              # or the next one only prints SKIP
+python3 skills/vdesign/scripts/measure-image.selftest.py
 node skills/vguide/scripts/check-guide-test
 ./skills/vsweep/check-stop-guard
 ```

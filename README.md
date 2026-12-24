@@ -30,13 +30,13 @@ flowchart LR
 ## Install
 
 ```bash
-git clone git@github.com:vyvu99/vskills.git && cd vskills
+git clone https://github.com/vyvu99/vskills.git && cd vskills
 ./install.sh
 ```
 
 The installer finds your AI CLIs and sets them up. Your existing files are kept or backed up.
 
-- **Needs:** `bash` and `git`.
+- **Needs:** `bash` and `git`; Node.js for `vreview`, `vretro`, `vguide` and `vrollback`.
 - **Optional:** `jq` (hooks), `gh` (GitHub skills), Node.js (lint rules).
 - **Preview:** `./install.sh --dry-run` shows the changes first.
 - **Update:** `git pull`, then run `./install.sh` again.
@@ -46,7 +46,9 @@ The installer finds your AI CLIs and sets them up. Your existing files are kept 
 | Claude Code, Codex, Command Code, Factory Droid, OpenCode | ✓ | ✓ |
 | Gemini, Copilot, Kiro, Qwen, Goose, Cline, Cursor, Windsurf, Warp, Roo, Amp, Kilo, Crush, Zed, Devin, Pi, Junie | ✓ | |
 
-Built and tested on Claude Code.
+Built and tested on Claude Code. OpenCode hooks need OpenCode 2 or newer.
+
+The installer honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and, for OpenCode, `XDG_CONFIG_HOME`; other CLIs are set up in their default folders. Tools always go to `~/.claude/scripts`.
 
 ## Skills
 
@@ -99,6 +101,33 @@ The agent answers, runs the same commit again, and it passes.
 - **Off:** `VSKILLS_RELATED_GUARD=off`.
 
 Details: [`tools/guards/README.md`](tools/guards/README.md).
+
+## Hooks
+
+The installer adds these whenever `jq` is present:
+
+| Hook | What it does | Added to | Off |
+|---|---|---|---|
+| `jobq-guard` | Reminds the agent to queue heavy commands | All CLIs with hooks | Remove its entry |
+| `related-guard` | [Commit reminder](#commit-reminder-on-by-default) | All but OpenCode | `VSKILLS_RELATED_GUARD=off` |
+| `jobq-stop-guard` | Keeps the session going while a queued job runs | All but OpenCode | Remove its entry |
+| `solution-hint` | Adds a short reminder to prompts that ask how to do something | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `vsweep/stop-guard.sh` | Stops a running `vsweep` from ending early | Claude Code | `rm ~/.claude/vsweep-active-*` |
+
+Entries live in `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.commandcode/settings.json`, `~/.factory/hooks.json` and, for OpenCode, `plugins` in `~/.config/opencode/opencode.json`. A removed entry comes back the next time you run the installer.
+
+## Uninstall
+
+1. Delete the entries above from those files.
+2. From the repo folder, remove the links:
+
+```bash
+find ~/.claude ~/.agents ~/.gemini ~/.copilot ~/.config/opencode ~/.kiro ~/.commandcode ~/.cline ~/.junie \
+  -maxdepth 6 -type l -lname "$PWD/*" -delete 2>/dev/null
+rm -f ~/.local/bin/jobq ~/.local/bin/stepper ~/.local/bin/lint-script
+```
+
+3. Restore any `*.bak.*` files you want back, then delete the repo folder.
 
 ## Contributing
 

@@ -12,12 +12,11 @@
 ## ✅ import { queryKeys } from '@/lib/query-client'
 
 RULE_ID="fe-duplicate-query-key-factory"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 for file in "$@"; do
   [[ "$file" =~ \.(ts|tsx)$ ]] || continue
   [[ -f "$file" ]] || continue
-  [[ "$file" =~ query-client ]] && continue
-  grep -nE 'const [A-Z_]+KEYS\s*=\s*\{' "$file" 2>/dev/null \
-    | while IFS= read -r hit; do
-        printf '%s\t%s\t%s\t%s\n' "$RULE_ID" "$file" "${hit%%:*}" "${hit#*:}"
-      done
+  [[ "$file" =~ query-client|query-keys|queryKeys ]] && continue
+  strip blank "$file" | grep -nE 'const [A-Z_]+KEYS\s*=\s*\{' \
+    | grep -vE '(API|SECRET|STORAGE|PRIVATE|PUBLIC|ACCESS)_?KEYS' | emit "$RULE_ID" "$file"
 done

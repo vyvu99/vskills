@@ -56,7 +56,7 @@ If it is unclear which area is highest value, run one cheap subagent just to com
 
 ## Phase 2 — Dispatch
 
-Default to parallel: dispatch every independent item with no shared live resource at once, up to 3 in flight (more makes triage the bottleneck and raises load); fall back to one in flight only when items depend on each other or share a live resource. A fresh agent knows nothing of this conversation, so every brief contains:
+Default to parallel: dispatch every independent item with no shared live resource at once. Start with 3 in flight, add one while no report waits unread and drop one when reports pile up or the machine slows; fall back to one in flight only when items depend on each other or share a live resource. A fresh agent knows nothing of this conversation, so every brief contains:
 - The objective and the single area.
 - Write access: `read-only` (the default) or `may edit: <files>`, with no file in two briefs at once.
 - Credentials or reference material it needs, and a short "already confirmed, do not rediscover" list from earlier iterations.
@@ -95,8 +95,17 @@ When every item is done and the deadline is ahead, run the whole request again f
 - Leave the "already confirmed" list out of these briefs: the point is to reach conclusions without it.
 - Compare with earlier passes yourself: keep only what is new or contradicts them, and record the pass number in the state file.
 - The standing rules still apply. A later pass never redoes a change already made and never reopens the user's decisions.
-- Two passes in a row with nothing new: say so in one line and continue with a lens the earlier passes did not use. Stop early only when the user says so.
+- A pass with nothing new is never repeated as it was, and never ends the run: widen as below. Stop early only when the user says so.
 - Stop guard: `stop-guard.sh` next to this file is an opt-in Stop hook. While this session is armed and the deadline is ahead, it nudges once per stop, stays quiet while an agent is running, and never blocks another session. Install it with the hook entry in the comment at the top of the script. Disarm with `rm -f ~/.claude/vsweep-active-$CLAUDE_CODE_SESSION_ID`.
+
+### Widen instead of giving up
+
+Before every new pass, and whenever an item is stuck, build the next round from what the run has learned. Note each move in the state file with what it yielded; follow the ones that yield, retire the dry ones.
+- **Spread:** turn each confirmed finding into its class and search every sibling place for it, one agent per class.
+- **Infer:** from the user's words, who uses the result and what they complained about, list what they would expect but did not say, and check it.
+- **Change the angle:** another user role, a failure or bad-input case, two things happening at once, doing the thing for real where earlier passes only read it, attacking the run's own conclusions.
+- **Research:** official docs, known issues, how others solve the same problem. Feed what you learn into new lenses.
+- **Stuck:** try a different route (reproduce it smaller, read the source, search the exact error) before logging it as pending, and keep the other items moving meanwhile. The standing rules still bind: an "ask first" gate is logged, never worked around.
 
 ## Phase 5 — Final verification
 

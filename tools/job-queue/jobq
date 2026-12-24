@@ -11,6 +11,8 @@
 #   jobq watch [-n SECS]   # live terminal view: running/waiting commands + last 8, press q to quit
 #   jobq status | stats | clean
 set -u
+# sysctl, ioreg and taskpolicy live in sbin, which hook and launchd environments often leave out of PATH
+PATH="$PATH:/usr/sbin:/sbin"
 
 Q_DIR="${JOBQ_DIR:-$HOME/.cache/jobq}"
 TIMEOUT="${JOBQ_TIMEOUT:-}"              # empty = no time limit; kill only when the caller sets -t or this variable
@@ -19,9 +21,23 @@ HIST="$Q_DIR/history.tsv"
 # No manual config: limits are derived from the machine's core count and RAM, then tightened by live measurements (CPU, RAM, swap, memory pressure).
 # The JOBQ_* variables in this block are only test overrides and are normally not needed. CPU is in "centi-cores" (100 = 1 core).
 cc() { awk -v v="$1" 'BEGIN{printf "%d", v*100}'; }
-NCPU=${JOBQ_NCPU:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
-if [ -n "${JOBQ_TOTAL_MB:-}" ]; then TOTAL_MB=$JOBQ_TOTAL_MB
-elif [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
+# A limited Linux container still reports the host's cores and RAM, so the cgroup (v2, else v1) limits win when smaller
+CG=${JOBQ_CGROUP:-/sys/fs/cgroup} # test override
+cg() { local f; for f in "$@"; do [ -r "$CG/$f" ] && { cat "$CG/$f"; return; }; done; }
+CG_MB=""
+v=$(cg memory.max memory/memory.limit_in_bytes); case "$v" in ''|*[!0-9]*) ;; *) CG_MB=$(( v / 1048576 )) ;; esac
+if [ -n "${JOBQ_NCPU:-}" ]; then NCPU=$JOBQ_NCPU
+else
+  NCPU=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+  read -r q per <<< "$(cg cpu.max)"
+  [ -n "$q" ] || { q=$(cg cpu/cpu.cfs_quota_us); per=$(cg cpu/cpu.cfs_period_us); }
+  case "$q:$per" in *[!0-9:]*|:*|*:) ;; *) v=$(( (q + per - 1) / per )); [ "$v" -ge 1 ] && [ "$v" -lt "$NCPU" ] && NCPU=$v ;; esac # "max" and -1 mean unlimited
+fi
+if [ -n "${JOBQ_TOTAL_MB:-}" ]; then TOTAL_MB=$JOBQ_TOTAL_MB; CG_MB=""
+else
+  if [ -r /proc/meminfo ]; then TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); else TOTAL_MB=$(( $(sysctl -n hw.memsize) / 1048576 )); fi
+  if [ -n "$CG_MB" ] && [ "$CG_MB" -lt "$TOTAL_MB" ]; then TOTAL_MB=$CG_MB; else CG_MB=""; fi
+fi
 MAX_JOBS=$(( NCPU * 3 ))                                # very generous slot cap: the real limit is the live machine measurement, not a fixed number
 B_JOBS=${JOBQ_SLOTS:-$MAX_JOBS}
 B_MEM=${JOBQ_BUDGET_MEM:-$(( TOTAL_MB * 3 / 2 ))}       # RAM estimates usually exceed real use, so allow booking up to 150% of total RAM; real RAM is watched by the live measurements below
@@ -53,30 +69,54 @@ tree_pids() { # all descendants of $1 (excluding $1); a group kill cannot reach 
 now() { date +%s; }
 stop_tree() { # TERM the whole tree, wait up to 5s, then KILL survivors; the list is taken before killing because once a parent dies its children can no longer be traced
   local kids i; kids=$(tree_pids "$1"); kill -TERM -- "-$1" $kids 2>/dev/null
+  kill -CONT -- "-$1" $kids 2>/dev/null # a paused (stopped) process cannot run its TERM handler until it continues
   for ((i = 0; i < 20; i++)); do kill -0 -- "-$1" $kids 2>/dev/null || return 0; sleep 0.25; done
   kill -KILL -- "-$1" $kids 2>/dev/null
 }
 
 free_mb() {
   [ -n "${JOBQ_FAKE_FREE_MB:-}" ] && { echo "$JOBQ_FAKE_FREE_MB"; return; } # used by tests
-  if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; return; fi
+  local host="" used cache
+  [ -r /proc/meminfo ] && host=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+  if [ -n "$CG_MB" ]; then # what is left under the container limit; file cache is reclaimable, so it does not count as used
+    used=$(cg memory.current memory/memory.usage_in_bytes); cache=$(cg memory.stat memory/memory.stat | awk '$1=="inactive_file"||$1=="total_inactive_file"{v=$2} END{print v+0}')
+    used=$(( CG_MB - (${used:-0} - cache) / 1048576 ))
+    if [ -z "$host" ] || [ "$used" -lt "$host" ]; then echo "$used"; return; fi
+  fi
+  [ -n "$host" ] && { echo "$host"; return; }
   local fp; fp=$(machine_field 6)
   # macOS reports its own free-memory percentage, which counts file cache and compressible pages as reclaimable; the vm_stat sum below ignores most of the cache and makes a calm 16GB machine look nearly full
   [ "${fp:-0}" -gt 0 ] && { echo $(( TOTAL_MB * fp / 100 )); return; }
   vm_stat | awk '/page size of/{ps=$8} /Pages (free|speculative)/{gsub(/\./,"",$3); n+=$3} /Pages inactive/{gsub(/\./,"",$3); n+=$3/2} END{print int(n*ps/1048576)}'
 }
 
+reused() { # $1 pid $2 epoch at which its record was written: true when the process now holding that PID started later, so it only inherited a dead owner's number (after kill -9 or a reboot)
+  local e x d=0 s=0 t
+  t=$(now) # read before ps: on a starved machine the gap between the two calls must not count against the owner
+  e=$(ps -p "$1" -o etime= 2>/dev/null) || return 1
+  e=${e// /}; case "$e" in *-*) d=${e%%-*}; e=${e#*-} ;; esac
+  case "$e" in ''|*[!0-9:]*) return 1 ;; esac # no usable answer from ps: assume the owner is still there
+  for x in ${e//:/ }; do s=$(( s * 60 + 10#$x )); done
+  [ $(( s + 10#$d * 86400 + 5 )) -lt $(( t - 10#$2 )) ]
+}
+owned() { # $1 pid $2 record epoch $3 "full" = also check that the PID was not handed to another program
+  alive "$1" && { [ -z "${3:-}" ] || [ -z "$2" ] || ! reused "$1" "$2"; }
+}
+
 reap() { # remove slots/tickets of dead processes
-  local f p
+  local f p t full=""
+  # the PID identity check forks ps per record, so a waiting command repeats it only every 10s
+  if [ -z "${checked_at:-}" ] || [ $(( SECONDS - checked_at )) -ge 10 ]; then full=1; checked_at=$SECONDS; fi
   for f in "$Q_DIR"/slots/*; do
     [ -L "$f" ] || continue
-    p=$(readlink "$f"); alive "$p" && continue
+    p=$(readlink "$f"); t=""; read -r _ _ t 2>/dev/null < "$f.w" || true
+    owned "$p" "$t" "$full" && continue
     # delete under the admit lock and re-read: another cleanup may have removed it and a new command taken this very slot
-    lock; p=$(readlink "$f"); [ -z "$p" ] || alive "$p" || rm -f "$f" "$f.w"; unlock
+    lock; if [ "$(readlink "$f")" = "$p" ]; then rm -f "$f" "$f.w"; fi; unlock
   done
   for f in "$Q_DIR"/queue/*; do
     [ -e "$f" ] || continue
-    p=${f##*-}; alive "$p" || rm -f "$f"
+    p=${f##*-}; t=${f##*/}; owned "$p" "${t%%-*}" "$full" || rm -f "$f"
   done
   for f in "$Q_DIR"/sample.* "$Q_DIR"/frozen.*; do
     [ -e "$f" ] || continue
@@ -87,7 +127,7 @@ reap() { # remove slots/tickets of dead processes
     [ -e "$f" ] || continue
     IFS=$'\t' read -r id st en rc secs cwd cmd < "$f"
     # re-read after seeing the pid is dead: the command may have just written its real result and exited
-    if [ "$en" = "-" ] && ! alive "${id##*-}" && IFS=$'\t' read -r id st en rc secs cwd cmd < "$f" && [ "$en" = "-" ]; then meta_write "$id" "$st" "$(now)" 137 "$(( $(now) - st ))" "$cwd" "$cmd"; seal_log "$id"; fi
+    if [ "$en" = "-" ] && ! owned "${id##*-}" "$st" "$full" && IFS=$'\t' read -r id st en rc secs cwd cmd < "$f" && [ "$en" = "-" ]; then meta_write "$id" "$st" "$(now)" 137 "$(( $(now) - st ))" "$cwd" "$cmd"; seal_log "$id"; fi
   done
   for f in "$Q_DIR"/runs/*.fifo; do
     [ -e "$f" ] || continue
@@ -137,9 +177,9 @@ oversize() { # $1 key: prints "avg_seconds max_RAM runs" for up to the last 3 ru
 
 newest_running() { # id of the most recently admitted running command
   local f id en
-  for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
+  while IFS= read -r f; do
     IFS=$'\t' read -r id _ en _ < "$f"; [ "$en" = "-" ] && { echo "$id"; return; }
-  done
+  done < <(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null)
 }
 freeze_step() { # $1 pgid; fz/fz_t/cool are held by sample(). With RAM critical and 2 or more commands running, freeze only the newest so older ones finish first; release when no longer critical or after FREEZE_MAX seconds
   local t; t=$(now)
@@ -260,15 +300,35 @@ gate_ok() { # $2 = RAM (MB) weight of the incoming command. Only RAM gates admis
   [ $(( $(free_mb) - rm )) -ge $(( mfree + m * $(ram_factor) / 100 )) ]
 }
 
+die() { echo "jobq: $1" >&2; exit 1; }
+unwritable() { die "cannot write the state folder $Q_DIR (read-only, sandboxed or disk full); point JOBQ_DIR at a writable folder"; }
 lock() { # short lock around "check budget + take slot" so two commands cannot both get in
-  local n=0 p
+  local n=0 miss=0 p="" last=""
   until mkdir "$Q_DIR/admit.lock" 2>/dev/null; do
+    # no lock folder after a failed mkdir, again and again, means it can never be created
+    if [ -d "$Q_DIR/admit.lock" ]; then miss=0; else miss=$((miss+1)); [ "$miss" -le 50 ] || unwritable; fi
     p=$(cat "$Q_DIR/admit.lock/pid" 2>/dev/null)
-    { [ -n "$p" ] && ! alive "$p"; } && rm -rf "$Q_DIR/admit.lock"
-    n=$((n+1)); [ "$n" -gt 100 ] && rm -rf "$Q_DIR/admit.lock" # stuck for 10s: treat as an orphaned lock
+    [ "$p" = "$last" ] || { last=$p; n=0; } # "stuck" means one and the same owner for the whole 10s
+    n=$((n+1))
+    if { [ -n "$p" ] && ! alive "$p"; } || [ "$n" -gt 100 ]; then break_lock "$n"; fi
     sleep 0.1
   done
-  echo $$ > "$Q_DIR/admit.lock/pid"
+  echo $$ > "$Q_DIR/admit.lock/pid"; now > "$Q_DIR/admit.lock/at"
+}
+break_lock() { # $1 = rounds waited on this owner. One breaker at a time, and it reads the owner again: the lock seen dead may already belong to someone new
+  local p
+  if ! mkdir "$Q_DIR/admit.break" 2>/dev/null; then
+    [ "$1" -le 100 ] || rmdir "$Q_DIR/admit.break" 2>/dev/null # left behind by a killed breaker
+    return 0
+  fi
+  p=$(cat "$Q_DIR/admit.lock/pid" 2>/dev/null)
+  if [ -n "$p" ] && alive "$p"; then
+    # a slow owner keeps its lock; only a PID that now belongs to a younger process is orphaned
+    [ "$1" -le 100 ] || ! reused "$p" "$(cat "$Q_DIR/admit.lock/at" 2>/dev/null || now)" || rm -rf "$Q_DIR/admit.lock"
+  elif [ -n "$p" ] || [ "$1" -gt 100 ]; then rm -rf "$Q_DIR/admit.lock"
+  fi
+  rmdir "$Q_DIR/admit.break" 2>/dev/null
+  return 0
 }
 unlock() { rm -rf "$Q_DIR/admit.lock"; }
 
@@ -427,15 +487,16 @@ cmd_workers() { # [-s PID] [N]: prints how many worker threads one command may u
   cores=$(( ((mcpu - cpu) * NCPU + own_c - rc) / 100 )); ram=$(( ($(free_mb) + own_m - mfree - rm) / (TOTAL_MB / NCPU) ))
   w=$cores; [ "$ram" -lt "$w" ] && w=$ram; w=$(( w / n )); [ "$w" -gt "$NCPU" ] && w=$NCPU; [ "$w" -lt 1 ] && w=1; echo "$w"
 }
+need_value() { [ "$1" -ge 2 ] || { echo "jobq: $2 needs a value" >&2; exit 2; }; } # "shift 2" with one argument left does not shift, so the option loop would spin forever
 cmd_each() { # jobq each [-n MAX] -- cmd... ::: item...  runs "cmd item" per item inside the calling command's slot with a pool that resizes itself: every 5s it asks cmd_workers (counting its own usage) and stops starting items when over target, adds one more per check when under. Call it from a script already running under jobq run
   local max=$NCPU a seen=0 cmd=() items=() l target=${JOBQ_WORKERS:-1} last=0 t w tmp running
-  while [ $# -gt 0 ]; do case "$1" in -n) max=${2:-}; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+  while [ $# -gt 0 ]; do case "$1" in -n) need_value $# -n; max=$2; shift 2 ;; --) shift; break ;; *) break ;; esac; done
   for a in "$@"; do if [ "$seen" = 1 ]; then items+=("$a"); elif [ "$a" = ":::" ]; then seen=1; else cmd+=("$a"); fi; done
   [ ${#cmd[@]} -gt 0 ] || { echo "jobq: use 'jobq each [-n MAX] -- command... ::: item...'" >&2; return 2; }
   if [ ${#items[@]} -eq 0 ] && [ ! -t 0 ]; then while IFS= read -r l; do [ -n "$l" ] && items+=("$l"); done; fi
   case "$max" in ''|*[!0-9]*|0) echo "jobq: -n needs a positive integer" >&2; return 2 ;; esac
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
-  for a in "${items[@]}"; do
+  for a in ${items[@]+"${items[@]}"}; do
     while :; do
       t=$(now)
       if [ $(( t - last )) -ge 5 ]; then # shrink at once (just stop starting items), grow one step per check so a slow-starting worker is seen before adding more
@@ -458,7 +519,7 @@ cmd_slots() { # running commands plus the ones that fit now; scripts use it to d
 }
 cmd_map() { # jobq map [-n BATCHES] [-t SEC] -- cmd... ::: item...  (items may also come from stdin, one per line). Do not wrap map in jobq run: a nested run executes directly and nothing would run in parallel
   local n="" t="" a l cmd=() items=() seen=0
-  while [ $# -gt 0 ]; do case "$1" in -n) n=${2:-}; shift 2 ;; -t) t=${2:-}; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+  while [ $# -gt 0 ]; do case "$1" in -n) need_value $# -n; n=$2; shift 2 ;; -t) need_value $# -t; t=$2; shift 2 ;; --) shift; break ;; *) break ;; esac; done
   for a in "$@"; do if [ "$seen" = 1 ]; then items+=("$a"); elif [ "$a" = ":::" ]; then seen=1; else cmd+=("$a"); fi; done
   [ ${#cmd[@]} -gt 0 ] || { echo "jobq: use 'jobq map [-n N] [-t SEC] -- command... ::: item...'" >&2; return 2; }
   if [ ${#items[@]} -eq 0 ] && [ ! -t 0 ]; then while IFS= read -r l; do [ -n "$l" ] && items+=("$l"); done; fi
@@ -519,11 +580,11 @@ seal_log() { # trim over-long output (keep the tail)
 }
 prune_runs() { # keep only the KEEP_RUNS most recent commands
   local f n=0 en
-  for f in $(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null); do
+  while IFS= read -r f; do
     n=$((n + 1)); [ "$n" -gt "$KEEP_RUNS" ] || continue
     en=""; IFS=$'\t' read -r _ _ en _ 2>/dev/null < "$f"
     [ "$en" = "-" ] || rm -f "${f%.meta}.meta" "${f%.meta}.log" # keep commands still running: status and the stop hook read them
-  done
+  done < <(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null)
   return 0
 }
 finish_run() { # $1 = exit code; runs exactly once per command
@@ -536,7 +597,7 @@ cmd_logs() { # jobq logs [N|id]: lists with no argument, otherwise prints output
   local sel=${1:-} f i=0 id st en rc secs cwd cmd files
   files=$(ls -r "$Q_DIR"/runs/*.meta 2>/dev/null)
   [ -n "$files" ] || { echo "no command history yet"; return 0; }
-  for f in $files; do
+  while IFS= read -r f; do
     i=$((i + 1)); IFS=$'\t' read -r id st en rc secs cwd cmd < "$f"
     if [ -z "$sel" ]; then
       printf '%3d  %s  %-5s %7s  %s\n' "$i" "$(fmt_time "$st")" "$([ "$rc" = "-" ] && echo "run" || echo "$rc")" "$([ "$secs" = "-" ] && echo "-" || echo "${secs}s")" "$cmd" | cut -c1-170
@@ -544,7 +605,7 @@ cmd_logs() { # jobq logs [N|id]: lists with no argument, otherwise prints output
       echo "== $cmd"; echo "== folder: $cwd | at $(fmt_time "$st") | exit: $([ "$rc" = "-" ] && echo "running" || echo "$rc") | $([ "$secs" = "-" ] && echo "-" || echo "${secs}s")"
       cat "$Q_DIR/runs/$id.log" 2>/dev/null; return 0
     fi
-  done
+  done <<< "$files"
   [ -z "$sel" ] || { echo "jobq: no command '$sel' (see 'jobq logs' for the list)" >&2; return 1; }
 }
 
@@ -555,6 +616,8 @@ shard_count() { # $@ = command: prints the batch count if it is a whole vitest/j
     if [ -z "$r" ]; then case "${w##*/}" in vitest|jest|playwright) r=1 ;; esac; continue; fi
     case "$w" in
       --shard*|--filter*|--grep*|--project*|--changed*|--onlyChanged|--testNamePattern*|-t|-g|-F|--watch*|--ui|--browser*|watch|ui|--) return 1 ;;
+      # batches would overwrite each other's report files or judge coverage on a part; the rest only prints something
+      --coverage*|--outputFile*|--reporter*|--merge*|--list*|--version|-v|--help|-h) return 1 ;;
       -*|run|test|[0-9]*) ;;
       *) return 1 ;;
     esac
@@ -574,14 +637,21 @@ autoshard() { # $1 = batch count, the rest is the command: push EACH batch as it
     c=0; wait "${pids[$((i-1))]}" || c=$?
     echo "== batch $i/$n (exit $c) =="; cat "$d/$i.log"; [ "$c" -gt "$rc" ] && rc=$c
   done
+  # Some runs are only correct whole: fewer test files than batches, or coverage switched on in the config file. Only the output tells.
+  if { [ "$rc" -ne 0 ] && grep -qE 'must be a smaller than count of test files|No tests found' "$d"/*.log; } || grep -qE 'Coverage report from|% Stmts|coverage threshold' "$d"/*.log; then
+    echo "jobq: this run cannot be judged in batches, running it whole (JOBQ_WHOLE=1 before the command skips the batches)" >&2
+    # in the background like the batches, so the INT/TERM trap can stop it
+    rc=0; JOBQ_WHOLE=1 "$0" run ${TIMEOUT:+-t "$TIMEOUT"} ${COST:+--cost "$COST"} -- "$@" & pids=($!); wait "$!" || rc=$?
+  fi
   return "$rc"
 }
 
 cmd_run() {
   COST=""
+  local t_flag=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --cost) COST=$2; shift 2 ;; -t) TIMEOUT=${2:-x}; shift 2 ;;
+      --cost) need_value $# --cost; COST=$2; shift 2 ;; -t) need_value $# -t; TIMEOUT=${2:-x}; t_flag=1; shift 2 ;;
       --) shift; break ;; *) break ;;
     esac
   done
@@ -589,26 +659,29 @@ cmd_run() {
   case "$TIMEOUT" in *[!0-9]*) echo "jobq: -t must be a number of seconds" >&2; exit 2 ;; esac
   [ $# -gt 0 ] || { echo "jobq: missing command after --" >&2; exit 2; }
   # A child command calling jobq again: it already holds a slot, queuing again would deadlock.
-  [ -n "${JOBQ_ACTIVE:-}" ] && exec "$@"
+  if [ -n "${JOBQ_ACTIVE:-}" ]; then
+    [ -z "$t_flag" ] || echo "jobq: -t is ignored inside a running jobq command; set it on the outer run" >&2
+    exec "$@"
+  fi
   if [ -z "${JOBQ_WHOLE:-}" ] && n=$(shard_count "$@"); then autoshard "$n" "$@"; exit $?; fi
 
-  mkdir -p "$Q_DIR/slots" "$Q_DIR/queue"
+  mkdir -p "$Q_DIR/slots" "$Q_DIR/queue" || unwritable
   # deliberately global: the EXIT trap runs after the function has returned
   ticket="$Q_DIR/queue/$(printf '%012d' "$(now)")-$$"; got=""; pid=""; wd=""; sp=""; samples=""; runid=""; fifo=""; teepid=""; run_start=0; run_cwd=""; run_cmd=""; local i
   flag=$(mktemp "${TMPDIR:-/tmp}/jobq.XXXXXX"); rm -f "$flag"
   key=$(printf '%s\n%s' "$PWD" "$*" | cksum | cut -d' ' -f1)
-  # Force splitting before running: refuse a command identical to one that just used more than a quarter of the machine's RAM; if the whole run is really needed add JOBQ_WHOLE=1
-  if [ -z "${JOBQ_WHOLE:-}" ]; then
-    local o_mem o_n; read -r _ o_mem o_n <<< "$(oversize "$key")"
-    if [ "${o_n:-0}" -gt 0 ] && [ $(( o_mem * 4 )) -ge "$TOTAL_MB" ]; then
-      echo "jobq: REFUSED, previous runs of this command reached peak RAM ${o_mem}MB (machine ${TOTAL_MB}MB). SPLIT IT first: jobq split N -- <file...> or the tool's --shard=i/N, then push each batch into jobq. To run it whole anyway, put JOBQ_WHOLE=1 before the command." >&2
-      exit 125
-    fi
-  fi
   read -r W_CPU W_MEM <<< "$(estimate "$key")"
   case "$COST" in *cpu=*) W_CPU=$(cc "$(echo "$COST" | sed -E 's/.*cpu=([0-9.]+).*/\1/')") ;; esac
   case "$COST" in *mem=*) W_MEM=$(echo "$COST" | sed -E 's/.*mem=([0-9]+).*/\1/') ;; esac
-  echo "$W_CPU $W_MEM" > "$ticket" # other commands read the head command's weight to decide on backfill
+  # a command that just used over a quarter of the machine's RAM books the whole budget, so it runs alone; refusing it left builds that cannot be split with no way to run
+  if [ -z "${JOBQ_WHOLE:-}" ]; then
+    local o_mem o_n; read -r _ o_mem o_n <<< "$(oversize "$key")"
+    if [ "${o_n:-0}" -gt 0 ] && [ $(( o_mem * 4 )) -ge "$TOTAL_MB" ]; then
+      W_MEM=$B_MEM
+      echo "jobq: this command reached ${o_mem}MB of RAM before (machine ${TOTAL_MB}MB), so it runs alone; splitting it (--shard=i/N, jobq split) lets others run beside it" >&2
+    fi
+  fi
+  { [ -w "$Q_DIR/slots" ] && echo "$W_CPU $W_MEM" > "$ticket"; } || unwritable # other commands read the head command's weight to decide on backfill
 
   release() {
     [ -n "$sp" ] && kill -- "-$sp" 2>/dev/null
@@ -626,6 +699,8 @@ cmd_run() {
   local first hw_c hw_m age ok la wk=2 wlog=0
   while :; do
     reap
+    # a ticket removed by mistake would leave this command waiting forever
+    [ -e "$ticket" ] || echo "$W_CPU $W_MEM" > "$ticket"
     first=$(ls "$Q_DIR/queue" | sort | head -1)
     machine >/dev/null # measure outside the lock: one sample takes over a second on a choked machine, holding the lock past 10s lets another command steal it and admit twice
     lock
@@ -667,7 +742,9 @@ cmd_run() {
   command -v taskpolicy >/dev/null && pre=(taskpolicy -b nice -n 10) # macOS: lower CPU + IO priority
 
   set -m # each command gets its own process group so the whole tree can be killed on timeout/interrupt
-  "${pre[@]}" "$@" > "$fifo" 2>&1 & pid=$!
+  # the command runs in a background process group, where reading the terminal stops it for good: give it end-of-input instead
+  if [ -t 0 ]; then "${pre[@]}" "$@" < /dev/null > "$fifo" 2>&1 & else "${pre[@]}" "$@" > "$fifo" 2>&1 & fi
+  pid=$!
   samples="$Q_DIR/sample.$$"; : > "$samples"; sample "$pid" "$samples" & sp=$!; disown "$sp"
   started=$(now)
   # The watchdog is a separate process so it survives jobq being kill -9'd: it stops the child when jobq dies or when the caller's limit is exceeded.

@@ -4,7 +4,7 @@ set -uo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 L="$T/it's here/lint-rules" # a quote in the install path must not break the scope lookup
-mkdir -p "$L" && cp -R "$SRC/measure-noise.sh" "$SRC/run.sh" "$SRC/merge-reports.js" "$SRC/rules" "$SRC/config" "$L/"
+mkdir -p "$L" && cp -R "$SRC/measure-noise.sh" "$SRC/run.sh" "$SRC/merge-reports.js" "$SRC/rules" "$SRC/lib" "$SRC/config" "$L/"
 fail() { echo "FAIL  run.sh: $1"; exit 1; }
 git init -q "$T/repo" && cd "$T/repo" || fail "git init"
 export SCRIPT_SCAN_OUTPUT="$T/scan.json" LINT_MIN_CONFIDENCE=""

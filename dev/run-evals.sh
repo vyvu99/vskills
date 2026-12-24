@@ -8,8 +8,8 @@
 #   temporary HOME, so it cannot see or touch your ~/.claude, memory or dotfiles, and gets a COPY of this repo's
 #   skills (never symlinks, so editing a skill in the fixture cannot reach the repo). WebFetch/WebSearch are off
 #   and no MCP server is loaded. bypassPermissions still allows absolute paths, so only run the fixed,
-#   hand-written prompts in dev/evals/**/*.json. A call after which this repo differs is reported as FAIL; nothing
-#   is reverted, so your uncommitted work is never touched.
+#   hand-written prompts in dev/evals/**/*.json. A call after which this repo differs is reported as FAIL (files git
+#   ignores are not compared); nothing is reverted, so your uncommitted work is never touched.
 #
 # AUTH: a temporary HOME has no stored login. Export ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN
 #   (from `claude setup-token`), or CLAUDE_CODE_USE_BEDROCK / CLAUDE_CODE_USE_VERTEX.
@@ -37,6 +37,18 @@ for a in ${SELECTED[@]+"${SELECTED[@]}"}; do
   [ -f "$EVALS_DIR/trigger/$a.json" ] || [ -d "$EVALS_DIR/behavior/$a" ] || die "no eval for \"$a\" (skills with evals: ${TRIGGER_SKILLS[*]})"
 done
 command -v jq >/dev/null 2>&1 || die "jq not found on PATH"
+want_skill() { [ "${#SELECTED[@]}" -eq 0 ] && return 0; local a; for a in "${SELECTED[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
+# a broken eval file or a behavior eval nothing runs would otherwise drop its cases and still report success
+for s in "${TRIGGER_SKILLS[@]}"; do
+  if want_skill "$s"; then jq -e 'length > 0' "$EVALS_DIR/trigger/$s.json" >/dev/null || die "trigger/$s.json is not valid JSON or has no cases"; fi
+done
+for d in "$EVALS_DIR"/behavior/*/; do
+  [ -d "$d" ] || continue
+  s=${d%/}; s=${s##*/}
+  want_skill "$s" || continue
+  case "$s" in vci|vreview|vcook) ;; *) die "behavior/$s has no runner in run-evals.sh" ;; esac
+  jq -e 'length > 0' "$d/eval_metadata.json" >/dev/null || die "behavior/$s/eval_metadata.json is not valid JSON or is empty"
+done
 command -v claude >/dev/null 2>&1 || die "claude not found on PATH"
 [ -n "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}${CLAUDE_CODE_USE_BEDROCK:-}${CLAUDE_CODE_USE_VERTEX:-}" ] \
   || die "no credentials for the temporary HOME: export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token)"
@@ -95,12 +107,19 @@ run_claude() {
 # Sets ERROR to why the call cannot be scored (empty when it can). Without this a login failure or a
 # timeout would pass every "must not invoke the skill" case.
 ERROR=""
+repo_state() { # HEAD, file list and contents, so editing an already modified file shows too
+  git -C "$REPO_ROOT" rev-parse HEAD
+  git -C "$REPO_ROOT" status --porcelain
+  git -C "$REPO_ROOT" diff HEAD | git hash-object --stdin
+  (cd "$REPO_ROOT" && git ls-files --others --exclude-standard -z | xargs -0 cat 2>/dev/null) | git hash-object --stdin
+}
+
 guarded_run_claude() {
   local tmp="$1" prompt="$2" label="$3" before after rc
   ERROR=""
-  before=$(git -C "$REPO_ROOT" rev-parse HEAD; git -C "$REPO_ROOT" status --porcelain)
+  before=$(repo_state)
   run_claude "$tmp" "$prompt"; rc=$?
-  after=$(git -C "$REPO_ROOT" rev-parse HEAD; git -C "$REPO_ROOT" status --porcelain)
+  after=$(repo_state)
   if [ "$rc" -ne 0 ]; then
     ERROR="claude exited $rc: $(head -c 200 "$tmp/claude_stream.err" | tr '\n|' '  ')"
   elif ! jq -s -e 'any(.[]?; .type=="result" and .is_error != true)' "$tmp/claude_stream.jsonl" >/dev/null 2>&1; then
@@ -174,6 +193,7 @@ run_trigger_evals() {
 vci_case() { # index
   local meta="$EVALS_DIR/behavior/vci/eval_metadata.json" i="$1"
   local pm prompt sig tmp install_log output verdict detail
+  local TIMEOUT_CMD="${TIMEOUT_CMD/120s/600s}" # a behavior case runs a whole skill
   pm=$(jq -r ".[$i].fixture" "$meta")
   prompt=$(jq -r ".[$i].prompt" "$meta")
   sig=$(jq -r ".[$i].assertions.error_signature" "$meta")
@@ -222,6 +242,7 @@ finding_hit() { # <text> <file_basename> <first_line> <last_line> <keyword_regex
 run_vreview_behavior() {
   local meta="$EVALS_DIR/behavior/vreview/eval_metadata.json"
   local prompt tmp report text total_gt min hits i file first last keyword verdict detail
+  local TIMEOUT_CMD="${TIMEOUT_CMD/120s/600s}"
   prompt=$(jq -r '.prompt' "$meta")
   tmp=$(mktemp -d)
   cp -r "$EVALS_DIR/behavior/vreview/fixtures/." "$tmp/"
@@ -255,6 +276,7 @@ run_vreview_behavior() {
 run_vcook_behavior() {
   local meta="$EVALS_DIR/behavior/vcook/eval_metadata.json"
   local prompt tmp text branch verdict="PASS" detail="" cmd key
+  local TIMEOUT_CMD="${TIMEOUT_CMD/120s/600s}"
   prompt=$(jq -r '.prompt' "$meta")
   tmp=$(mktemp -d)
   cp -r "$EVALS_DIR/behavior/vcook/fixtures/." "$tmp/"
@@ -284,8 +306,6 @@ run_vcook_behavior() {
   record vcook behavior claude-md-no-branch "$verdict" "$detail"
   rm -rf "$tmp"
 }
-
-want_skill() { [ "${#SELECTED[@]}" -eq 0 ] && return 0; local a; for a in "${SELECTED[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
 
 for s in "${TRIGGER_SKILLS[@]}"; do
   if want_skill "$s"; then echo "=== Trigger evals: $s ==="; run_trigger_evals "$s"; fi
