@@ -114,7 +114,7 @@ function scanFile(file, project, win, out, cov, sub = false) {
     if (cmd) push('skill', { skill: cmd[1], args: '', via: 'slash' });
     if (/^\[Request interrupted by user/.test(raw.trim())) { push('refused', { tool: '-', text: raw.slice(0, 120) }); return; }
     const text = humanText(raw);
-    if (!text || o.isMeta) return;
+    if (!text || o.isMeta || o.isCompactSummary) return;
     const typed = /^\/([a-z][\w:-]*)(?:\s|$)/.exec(text); // a hand-typed /skill; the chat file has no command-name tag for it
     if (typed) push('skill', { skill: typed[1], args: text.slice(typed[0].length, typed[0].length + 200), via: 'typed' });
     prompts++;

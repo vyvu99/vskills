@@ -29,7 +29,17 @@ Measure first, opinion second. A script splits every chat into turns (a prompt, 
 ## Steps
 
 1. **Window.** Needs `--from` (`7d`, `36h`, or a date, counted back from now); `--to` defaults to now and a bare date there includes that whole day. If `--from` is missing, ask once. Without `--project` every project is scanned; say so.
-2. **Measure.** Run `node <this skill's folder>/scripts/retro.js run --from … [--to …] [--project …] --out plans/reports/retro-<from>-<to>`. It also runs the active session, so its own events are in the numbers. Reactions that rules cannot call (a message with "but", "đừng", "again") go in batches to `claude -p --model haiku` with no tools: only the last 200 characters of Claude's reply and the first 240 of the user's next message leave the machine, and every answer is cached. `--no-model` skips this and leaves those turns unjudged; the brief says how many.
+2. **Measure.** Run `node <this skill's folder>/scripts/retro.js run --from … [--to …] [--project …] --out plans/reports/retro-<from>-<to>`. It also runs the active session, so its own events are in the numbers. Short replies that rules cannot call go in batches to `claude -p --model haiku` with no tools. `--no-model` sends nothing and leaves those turns unjudged; the brief says how many.
+
+   What leaves the machine, per question (each text is cut to the length shown):
+   - reaction: the end of Claude's reply (200) and the user's next message (240);
+   - which file a correction was about: that message (240), the end of the reply (160) and the toolkit's own file descriptions;
+   - which skill fits: **every** request that used no skill (240), not only the corrected ones;
+   - complaint theme: the message (240) and the request it answered (100);
+   - missed check: the command or tool name (140), the end of the reply (160) and the next message (240);
+   - generic script: the script's name, one command that ran it (140) and the first comment line of its file (140), from any project.
+
+   Answers (labels, file ids, a few topic words) are cached in `~/.cache/vretro/classify.json`. The report folder keeps chat excerpts.
 3. **Read the brief, then the packets.** Open `retro-brief.md` and the packets it lists, in order, and the file each packet names. Do not open `turns.json` or the dossier; look an id up there by grep. The brief also lists outside-repo hooks, repeated instructions, corrections where no toolkit file took part, and standing instructions: those are where a missing or ignored general rule shows up.
 4. **Separate causes.** For each file decide: the toolkit is wrong (fix it), the toolkit is right and the request changed (no change), or unclear (needs the user). Check the live file; it may already be fixed. A turn counts for every file that took part, so a file that always runs beside a bad one shares its blame: check whether the corrected behavior is really in this file.
 5. **Write three files in the output folder** (the user's language for the text fields):

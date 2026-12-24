@@ -366,3 +366,14 @@ test('a check that passed while the user still saw the problem is grouped by top
   assert.deepStrictEqual(g.mentioned.map(m => m.file), ['skills/vfoo/SKILL.md']);
   assert.match(fs.readFileSync(path.join(out, 'retro-brief.md'), 'utf8'), /Work declared done while the user still saw the problem/);
 });
+
+test('a compaction summary is not a user turn', () => {
+  const summary = JSON.stringify({ type: 'user', timestamp: stamp(3), isCompactSummary: true, message: { content: 'This session is being continued from a previous conversation. sai rồi' } });
+  const { home } = homeFixture([['eeee5555.jsonl', [user('chạy bài kiểm tra giúp mình', 1), use('z', 'Bash', { command: 'ls' }, 2), summary, user('cảm ơn', 4)]]]);
+  const out = path.join(home, 'out');
+  const r = run(home, repoFixture(), out);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const mine = readJson(out, 'turns.json').filter(t => t.session.startsWith('eeee'));
+  assert.strictEqual(mine.length, 2);
+  assert.ok(mine.every(t => !t.prompt.startsWith('This session')));
+});

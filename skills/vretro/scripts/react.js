@@ -1,5 +1,5 @@
 // Decides how the user reacted to each turn, by reading the prompt that followed it.
-// Clear cases are decided by rules; wording that could go either way ("đừng", "but", "again") goes to a small model, and every answer is cached by content so a rerun costs nothing.
+// Clear cases are decided by rules; every other short reply goes to a small model, and every answer is cached by content so a rerun costs nothing.
 'use strict';
 
 const crypto = require('crypto');
@@ -37,10 +37,10 @@ function reactionOf(t) {
   if (jaccard(t.prompt, n) >= 0.6) return 'repeat';
   if (STRONG.test(n)) return 'correction';
   if (n.length <= 60 && APPROVE.test(n.trim())) return 'approve';
-  return WEAK.test(n) ? 'ambiguous' : 'continue';
+  return 'ambiguous'; // a complaint often has no telltale word ("where is it?"), so the model reads every other short reply
 }
 
-const keyOf = t => crypto.createHash('sha1').update(`${t.finalText.slice(-200)}|${t.next.text.slice(0, 240)}`).digest('hex').slice(0, 12);
+const keyOf = t => crypto.createHash('sha1').update(`v2|${t.finalText.slice(-200)}|${t.next.text.slice(0, 240)}`).digest('hex').slice(0, 12);
 
 function react(turns, { model = true, cachePath } = {}) {
   const cov = { rules: 0, model: 0, cached: 0, unclassified: 0, modelStatus: '' };
@@ -54,14 +54,15 @@ function react(turns, { model = true, cachePath } = {}) {
   const build = (batch) => [
     'Each item is the end of an assistant reply ("a") and the next message from the user ("u").',
     `Label u as one of: ${LABELS.join(', ')}.`,
-    'correction = u says the reply was wrong, incomplete or not what they asked; redirect = u changes the plan without complaint; instruction = u states a standing preference for how to work; question = u asks something; continue = anything else.',
+    'correction = u says or implies the reply was wrong, incomplete or not what they asked, including when phrased as a request or a question (asking where a promised result is, restating how it should have been done, asking to put back what was dropped); redirect = u changes the plan without complaint; instruction = u states a standing preference for how to work; question = u asks something; continue = anything else.',
     'Answer with one JSON object mapping each key to its label and nothing else.',
     JSON.stringify(batch.map(i => ({ k: i.k, a: i.a, u: i.u }))),
   ].join('\n');
   const { got, stat } = classify(pending, { build, valid: v => LABELS.includes(v), cachePath, on: model });
   Object.assign(cov, { model: stat.model, cached: stat.cached, modelStatus: stat.status });
   for (const p of pending) {
-    if (got.has(p.k)) { p.t.reaction = got.get(p.k); p.t.reactionBy = 'model'; } else { p.t.reaction = 'unclassified'; cov.unclassified++; }
+    if (got.has(p.k)) { p.t.reaction = got.get(p.k); p.t.reactionBy = 'model'; } else { // With no answer, only wording that hints at a complaint is left unjudged.
+      p.t.reaction = WEAK.test(p.t.next.text) ? 'unclassified' : 'continue'; if (p.t.reaction === 'unclassified') cov.unclassified++; }
   }
   return cov;
 }

@@ -114,7 +114,7 @@ function readTurns(file, project, win, seen = new Set(), stat = { dup: 0 }) {
     }
     const raw = textOf(content);
     if (/^\[Request interrupted by user/.test(raw.trim())) { if (t) t.interrupted = true; return; }
-    if (o.isMeta) return;
+    if (o.isMeta || o.isCompactSummary) return; // a compaction summary is written by the model, not typed by the user
     const cmd = /<command-name>\/?([^<\s]+)<\/command-name>/.exec(raw);
     const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(raw);
     const text = humanText(raw);
