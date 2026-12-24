@@ -35,7 +35,7 @@ node dev/check-skills.js             # frontmatter, description length, shared-f
 ./tools/lint-rules/tests/run.sh        # every lint rule and run.sh
 ./tools/job-queue/check-jobq           # job queue and hooks
 node --test skills/vreview/scripts/gather-context.test.js
-node --test skills/vretro/scripts/collect.test.js
+node --test skills/vretro/scripts/retro.test.js
 node skills/vdesign/scripts/ui-check.selftest.js
 python3 skills/vdesign/scripts/measure-image.selftest.py   # skips without Pillow
 node skills/vguide/scripts/check-guide-test

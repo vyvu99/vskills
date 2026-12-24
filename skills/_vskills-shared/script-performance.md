@@ -30,7 +30,7 @@ Every choice below follows from these. A one-off over a handful of items needs o
 7. **Report its own time** in the result line: the total, plus the slowest step when there are several.
 8. **Print little:** every printed line is read back as tokens. One line on pass; on failure, what and where, capped at the first few.
 9. **Cheapest and likeliest to fail first.** Stop before the slow steps once the verdict is settled.
-10. **Every external wait has a timeout,** and a timeout is a failure that names what hung.
+10. **Every external wait has a timeout,** and a timeout is a failure that names what hung. macOS has no GNU `timeout`: use `perl -e 'alarm N; exec @ARGV' -- <command>`.
 
 ## Which kind of concurrency
 

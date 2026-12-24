@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-// Collects evidence from chat sessions and saved memory in a time window, without guessing or skipping:
-// every event has an id, is written to dossier.json, and `--verify` checks that the final report handled them all.
+// Reads chat sessions, prompt history and saved memory for a time window into a flat list of events with ids. Library only: retro.js is the entry point.
 // Node built-ins only; memory is read with `sqlite3` when the machine has it, otherwise skipped and said so.
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -16,32 +14,15 @@ const HOME = RETRO_HOME || os.homedir();
 const PROJECTS_DIR = path.join(HOME, '.claude', 'projects');
 const MEMORY_DB = RETRO_MEMORY_DB || path.join(HOME, '.claude-memory', 'memory.db');
 
-// User corrections: only a signal for the reader to look again, not a conclusion.
-const CORRECTION = /(that'?s (?:wrong|not right)|that is (?:wrong|not right)|not what i (?:asked|meant|wanted)|you (?:missed|forgot|ignored)|why did you|why again|redo (?:it|this|that)|do (?:it|this|that) again|fix (?:it|this|that) again|still (?:broken|failing|wrong|not working)|(?:not|isn't) (?:done|fixed|working|right) yet|revert)/i;
-const MAX_CORRECTION_LEN = 300; // a long message is a task, not a correction
+// A plain non-zero exit (grep with no match, diff finding a difference) whose output holds no error word is a normal result, not a failure.
+const BENIGN_EXIT = /^Exit code [12]\b(?![\s\S]*(?:error|fail|not found|denied|Traceback|BLOCKED|no such|cannot|unable|timed out|hook))/i;
 const BLOCK_TEXT = /BLOCKED|hook error|PreToolUse|PostToolUse|denied|permission|not allowed/i;
-
-function parseArgs(argv) {
-  const a = { project: '', out: path.join(process.cwd(), 'plans', 'reports'), memory: true, verify: '' };
-  for (let i = 2; i < argv.length; i++) {
-    const k = argv[i];
-    if (k === '--from') a.from = argv[++i];
-    else if (k === '--to') a.to = argv[++i];
-    else if (k === '--project') a.project = argv[++i];
-    else if (k === '--out') a.out = path.resolve(argv[++i]);
-    else if (k === '--no-memory') a.memory = false;
-    else if (k === '--verify') a.verify = argv[++i];
-    else die(`Unknown argument: ${k}`);
-  }
-  return a;
-}
-
-function out(msg) { process.stdout.write(`${msg}\n`); }
-function die(msg) { process.stderr.write(`ERROR: ${msg}\n`); process.exit(2); }
 
 // "7d", "36h" count back from now; anything else is an ISO date or time (a bare date = 00:00 local time).
 // new Date("2026-12-01") is 00:00 UTC, off by the machine's time zone, so a bare date is built in local time.
 // end=true (the --to bound): a bare date includes that whole day.
+function die(msg) { throw new Error(msg); }
+
 function toMs(v, now, end = 0) {
   const rel = /^(\d+)([dh])$/.exec(v || '');
   if (rel) return now - Number(rel[1]) * (rel[2] === 'd' ? 864e5 : 36e5);
@@ -69,9 +50,12 @@ function humanText(raw) {
 function classifyArea(text) {
   const hook = /([\w.-]+)\.(?:cjs|mjs|sh|js)\b/.exec(text.match(/hook[^\n]{0,120}/i)?.[0] || '');
   if (hook) return `hook:${hook[1]}`;
-  const lint = /\b(ts-[a-z0-9-]+)\b/.exec(text);
-  if (lint) return `lint:${lint[1]}`;
-  if (/jobq/i.test(text)) return 'script:jobq';
+  // Lint and jobq tags only count when a hook or the linter itself spoke; the same words inside ordinary command output (a file listing, a diff) are not a rule firing.
+  if (/hook error|lint-rules|^BLOCKED/m.test(text)) {
+    const lint = /\b(ts-[a-z0-9-]+)\b/.exec(text);
+    if (lint) return `lint:${lint[1]}`;
+    if (/jobq/i.test(text)) return 'script:jobq';
+  }
   if (/CLAUDE\.md|AGENTS\.md/.test(text)) return 'claude-md';
   return 'other';
 }
@@ -119,7 +103,7 @@ function scanFile(file, project, win, out, cov, sub = false) {
         const tool = toolNames.get(b.tool_use_id) || '?';
         if (/^(?:The user doesn't want to proceed|\[?Request interrupted)/.test(txt.trim())) push('refused', { tool, text: txt.slice(0, 300) });
         else if (b.is_error || BLOCK_TEXT.test(txt.slice(0, 300))) {
-          if (b.is_error || /^(?:BLOCKED|PreToolUse|PostToolUse)/m.test(txt)) push('tool_block', { tool, area: classifyArea(txt), text: txt.slice(0, 400) });
+          if ((b.is_error && !BENIGN_EXIT.test(txt)) || /^(?:BLOCKED|PreToolUse|PostToolUse)/m.test(txt)) push('tool_block', { tool, area: classifyArea(txt), text: txt.slice(0, 400) });
         }
       }
       return;
@@ -134,7 +118,7 @@ function scanFile(file, project, win, out, cov, sub = false) {
     const typed = /^\/([a-z][\w:-]*)(?:\s|$)/.exec(text); // a hand-typed /skill; the chat file has no command-name tag for it
     if (typed) push('skill', { skill: typed[1], args: text.slice(typed[0].length, typed[0].length + 200), via: 'typed' });
     prompts++;
-    push('prompt', { n: prompts, text: text.slice(0, 600), correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) });
+    push('prompt', { n: prompts, text: text.slice(0, 600) });
   });
 }
 
@@ -156,7 +140,7 @@ function readCopilot(win, cov) {
       const ts = Date.parse(t.timestamp);
       if (Number.isNaN(ts) || ts < win.from || ts > win.to) return;
       const base = { id: `cop-${sid}:${idx + 1}`, ts: t.timestamp, project: 'copilot', session: `cop-${sid}`, tool: 'copilot-cli' };
-      if (t.type === 'user') { n++; const text = String(t.text || '').slice(0, 600); events.push({ ...base, kind: 'prompt', n, text, correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) }); }
+      if (t.type === 'user') { n++; const text = String(t.text || '').slice(0, 600); events.push({ ...base, kind: 'prompt', n, text }); }
       else if (t.type === 'error') events.push({ ...base, kind: 'tool_block', tool_name: '-', area: classifyArea(String(t.text || '')), text: String(t.text || '').slice(0, 400) });
     });
   }
@@ -167,7 +151,7 @@ function readCopilot(win, cov) {
 // These are where the tools usually keep sessions; to really read one, add a reader like readCopilot.
 const UNREAD_TOOLS = {
   'codex': '.codex/sessions', 'gemini-cli': '.gemini/tmp', 'opencode': '.local/share/opencode/storage',
-  'kiro': '.kiro/sessions', 'command-code': '.commandcode/sessions',
+  'kiro': '.kiro/sessions',
 };
 
 const NO_THROW = { throwIfNoEntry: false };
@@ -199,7 +183,7 @@ function readPromptHistory(win, events, cov) {
     // Each session (or project, for old lines without a sessionId) stays separate, so a correction there does not count against a skill here.
     const session = `hist:${o.sessionId || o.project || ''}`;
     if (typed) out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session, tool: 'claude-history', kind: 'skill', skill: typed[1], args: '', via: 'typed' });
-    out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session, tool: 'claude-history', kind: 'prompt', n: 0, text, correction: text.length <= MAX_CORRECTION_LEN && CORRECTION.test(text) });
+    out.push({ id: `hist:${i + 1}`, ts: new Date(o.timestamp).toISOString(), project: String(o.project || ''), session, tool: 'claude-history', kind: 'prompt', n: 0, text });
   });
   return { events: out, status: `read ${out.length} prompts older than every kept chat file` };
 }
@@ -216,31 +200,6 @@ function readMemory(win, projectFilter, cov) {
   return rows
     .filter(x => !f || x.project.toLowerCase().includes(f))
     .map(x => ({ id: `mem:${x.id}`, ts: new Date(x.created_at).toISOString(), project: x.project, kind: 'memory', mkind: x.kind, text: `${x.title}\n${x['substr(body,1,500)']}` }));
-}
-
-function clusterKey(e) {
-  const t = String(e.text || '').replace(/\/[\w./@-]+/g, '/P').replace(/[0-9a-f]{8,}|\d+/g, 'N').replace(/\s+/g, ' ').slice(0, 70);
-  return [e.kind, e.mkind || '', e.area || '', e.tool_name || '', t].join('|');
-}
-// Similar events (same kind, area and opening text with numbers and paths removed) share one cluster id.
-function clusterId(e) {
-  return 'K' + crypto.createHash('sha1').update(clusterKey(e)).digest('hex').slice(0, 6);
-}
-function clusters(events) {
-  const m = new Map();
-  for (const e of events.filter(reviewable)) {
-    const id = clusterId(e);
-    if (!m.has(id)) m.set(id, { id, kind: e.kind, mkind: e.mkind, area: e.area, text: e.text, events: [] });
-    m.get(id).events.push(e);
-  }
-  return [...m.values()].sort((a, b) => b.events.length - a.events.length);
-}
-
-// Every event worth reviewing: the final report must mention each of these ids.
-function reviewable(e) {
-  return ['tool_block', 'hook_signal', 'refused'].includes(e.kind)
-    || (e.kind === 'prompt' && e.correction)
-    || (e.kind === 'memory' && ['bugfix', 'deadend', 'preference'].includes(e.mkind));
 }
 
 function collect(a) {
@@ -290,79 +249,4 @@ function collect(a) {
   return { win, cov, events };
 }
 
-function report(d, a) {
-  const { events, cov, win } = d;
-  const byKind = {};
-  events.forEach(e => { byKind[e.kind] = (byKind[e.kind] || 0) + 1; });
-  const sessions = new Set(events.filter(e => e.session).map(e => e.session));
-  const L = [];
-  L.push(`# Raw data: ${new Date(win.from).toISOString()} → ${new Date(win.to).toISOString()}`, '');
-  L.push('## Coverage (read before trusting the numbers)', '');
-  L.push(`- Chat files read: ${cov.files} (skipped ${cov.skippedByMtime} files older than the window), ${cov.lines} lines, ${cov.badLines} unreadable lines, ${cov.subagentFiles} subagent files`);
-  L.push('- Tools:', ...Object.entries(cov.tools).map(([k, v]) => `  - ${k}: ${v}`));
-  L.push(`- Sessions with activity: ${sessions.size}; memory: ${cov.memory}`);
-  L.push(`- Events: ${Object.entries(byKind).map(([k, v]) => `${k}=${v}`).join(', ') || 'none'}`, '');
-
-  // Each skill call with the next 3 user messages: this is where a skill that missed shows up.
-  const skills = {};
-  events.forEach((e, i) => {
-    if (e.kind !== 'skill') return;
-    const s = (skills[e.skill] ||= { n: 0, followUps: 0, corrections: [], sessions: new Set() });
-    s.n++; s.sessions.add(e.session);
-    const next = events.slice(i + 1).filter(x => x.session === e.session && x.kind === 'prompt').slice(0, 3);
-    s.followUps += next.length;
-    next.filter(x => x.correction).forEach(x => s.corrections.push(x.id));
-  });
-  L.push('## Skills used', '', '| Skill | Calls | Sessions | Corrections right after | Correction ids |', '|---|---:|---:|---:|---|');
-  Object.entries(skills).sort((x, y) => y[1].n - x[1].n).forEach(([k, s]) =>
-    L.push(`| ${k} | ${s.n} | ${s.sessions.size} | ${s.corrections.length} | ${s.corrections.join(' ') || '-'} |`));
-  if (!Object.keys(skills).length) L.push('| (none) | | | | |');
-
-  const areas = {};
-  events.filter(e => ['tool_block', 'hook_signal'].includes(e.kind)).forEach(e => { (areas[e.area || 'other'] ||= []).push(e.id); });
-  L.push('', '## Hooks, lint rules and scripts that blocked or errored', '', '| Area | Count | Ids |', '|---|---:|---|');
-  Object.entries(areas).sort((x, y) => y[1].length - x[1].length).forEach(([k, ids]) => L.push(`| ${k} | ${ids.length} | ${ids.slice(0, 8).join(' ')}${ids.length > 8 ? ' …' : ''} |`));
-  if (!Object.keys(areas).length) L.push('| (none) | | |');
-
-  const todo = clusters(events);
-  L.push('', `## Items to handle: ${todo.length} clusters (${todo.reduce((n, c) => n + c.events.length, 0)} events). The final report must mention every cluster id`, '');
-  todo.forEach(c => {
-    const tools = [...new Set(c.events.map(e => e.tool))].join(',');
-    const ids = c.events.slice(0, 3).map(e => e.id).join(' ');
-    L.push(`- \`${c.id}\` ×${c.events.length} [${c.kind}${c.mkind ? '/' + c.mkind : ''}${c.area ? ' ' + c.area : ''}] ${tools} ${c.events[0].ts.slice(0, 10)}→${c.events[c.events.length - 1].ts.slice(0, 10)} e.g. ${ids} | ${(c.text || '').replace(/\s+/g, ' ').slice(0, 160)}`);
-  });
-  return { text: L.join('\n') + '\n', todo };
-}
-
-function verify(a) {
-  const dossierPath = path.join(path.dirname(path.resolve(a.verify)), 'retro-dossier.json');
-  if (!fs.existsSync(dossierPath)) die(`${dossierPath} not found; run collect first and keep the final report in the same folder as the dossier`);
-  const d = JSON.parse(fs.readFileSync(dossierPath, 'utf8'));
-  const final = fs.readFileSync(a.verify, 'utf8');
-  const all = clusters(d.events);
-  // A cluster counts as handled only when a line names its id with other text (a proposal or a reason), not the id alone.
-  const idRe = new RegExp(all.map(c => c.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
-  const lines = final.split('\n');
-  const handled = c => lines.some(l => l.includes(c.id) && l.replace(idRe, '').replace(/[\s|*#>_`,;:\-]+/g, '').length >= 12);
-  const missing = all.filter(c => !handled(c));
-  if (missing.length) {
-    out(`FAIL: ${missing.length} clusters not handled by the report (id missing, or an id alone with no proposal or reason):`);
-    missing.forEach(c => out(`  ${c.id} ×${c.events.length} [${c.kind}${c.area ? ' ' + c.area : ''}] ${(c.text || '').replace(/\s+/g, ' ').slice(0, 100)}`));
-    process.exit(1);
-  }
-  out(`PASS: the report covers all ${all.length} clusters`);
-}
-
-function main() {
-  const a = parseArgs(process.argv);
-  if (a.verify) return verify(a);
-  const d = collect(a);
-  fs.mkdirSync(a.out, { recursive: true });
-  const { text } = report(d, a);
-  fs.writeFileSync(path.join(a.out, 'retro-dossier.json'), JSON.stringify(d, null, 1));
-  fs.writeFileSync(path.join(a.out, 'retro-raw.md'), text);
-  out(`OK: ${d.events.length} events → ${a.out}/retro-raw.md, retro-dossier.json`);
-}
-
-if (require.main === module) main();
-module.exports = { collect, reviewable, toMs, clusters };
+module.exports = { collect, toMs, humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW };

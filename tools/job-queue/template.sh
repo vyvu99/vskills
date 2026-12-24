@@ -23,5 +23,6 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
 # --- the work: heavy commands run as `jobq run -- <command>`, using $WORKERS and $SCOPE ---
 # jobq run -- pnpm --filter "${SCOPE:-.}" test --maxWorkers="$WORKERS"
+# any other external wait needs a timeout, and macOS has no GNU `timeout`: perl -e 'alarm 60; exec @ARGV' -- <command>
 
 echo "PASS: <name> (${SCOPE:-all}) ${SECONDS}s"

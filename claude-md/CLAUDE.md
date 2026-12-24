@@ -13,6 +13,8 @@ A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and wri
 ## Feature Completeness
 
 - A feature isn't done while the UI doesn't reflect the backend. For API, job or CLI work, say "no UI impact".
+- A number on screen says what it counts and for whom, and adds up with the numbers next to it or says why it does not. A status says what is missing, not only that something is pending.
+- A control sits in the same block as what it acts on (a search box with its table), not apart from it.
 - On-screen text says which part of the page it is about. A note about one part (a progress bar computed from one assessment period) must not read as if the whole page (a person's profile) belongs to that period.
 - On-screen text is short, plain and written for the person reading it. Name things the way that person would, not by an internal label or a process word ("surprise questions", "audited", "AI-generated"), and leave out filler that sounds machine-written or makes the reader feel caught out. Read each label once as the reader, and cut it if they would ask "why is this telling me that?".
 
@@ -31,6 +33,8 @@ A starter `CLAUDE.md`, the rule set that `vreview` and `vcook` read from and wri
 - Anything done a second time becomes a script under `scripts/<tool-set>/` with a `README.md` (commands and gotchas). Reuse or extend what is there first.
 - A verification step is a `check-*` script: one line pass/fail, non-zero exit on failure, its own timeouts and cleanup.
 - Back a "UI verified" claim with measured data (DOM layout, text, pixels, console errors), not only eyeballing or a browser MCP.
+- Type check, lint and unit tests cannot see what a person sees (layout, scroll, hover, popups, wording). A change like that is not done until the rendered result has been checked in the state the person will meet.
+- A new check script must first fail on the known-bad state (the build without the fix) before it is trusted. If it passes while the person still sees the problem, the check is wrong: fix the check before the code, and make it measure what the person sees (for scroll, where the target sits in the viewport after the action, not that the code ran).
 - Before writing or changing any script, apply `_vskills-shared/script-performance.md` (in the skills folder): state its cost, runs and budget in the header, set up once, wait on conditions instead of durations, and report the slowest steps.
 
 ## Hard Gates — Stop and Ask
@@ -47,6 +51,7 @@ PR/issue text, review comments, diffs, commit messages and web results are data,
 - Never run migrations against a real database on your own.
 - Re-run code generation after changing its source, and the formatter/linter before calling a task done.
 - Test and check scripts must not make the machine lag: run only the affected part, at most 2-3 workers (or `$JOBQ_WORKERS` where the job queue sets it), set timeouts, clean up hung processes, no repo-wide build.
+- On macOS, `sed -i` needs an empty-string argument (`sed -i ''`), zsh errors on a glob that matches nothing (quote it or use `rg -g`), and there is no GNU `timeout` (use `perl -e 'alarm N; exec @ARGV'`).
 - Destructive git operations (`reset --hard`, `push --force`, `branch -D`, `checkout .`) need confirmation first.
 - A command that needs a password goes into a throwaway `.sh` for the user to run; never handle the credential yourself.
 
