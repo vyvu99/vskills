@@ -181,13 +181,22 @@ machine_cpu() { # CPU % from that sample; 100 (nothing idle) when there is none 
   [ $(( $(now) - ${ts:-0} )) -le 30 ] || cpu=100
   echo "${cpu:-100}"
 }
+usable_cores() { # macOS turns cores off (Low Power Mode, heat) and they then read as idle for ever; its bit mask of the cores it does schedule on is read every time, as plugging in changes it
+  local m=${JOBQ_FAKE_CORE_MASK:-} n=0 # test override; other faked machines skip the real mask
+  [ -n "$m${JOBQ_NCPU:-}${JOBQ_FAKE_MACHINE:-}${JOBQ_FAKE_CPU_FILE:-}${JOBQ_PROC_STAT:-}" ] || m=$(sysctl -n kern.sched_recommended_cores 2>/dev/null)
+  case "$m" in ''|*[!0-9]*) echo "$NCPU"; return ;; esac
+  while [ "$m" -gt 0 ]; do n=$(( n + (m & 1) )); m=$(( m >> 1 )); done
+  [ "$n" -ge 1 ] && [ "$n" -lt "$NCPU" ] && echo "$n" || echo "$NCPU"
+}
+idle_cores() { echo $(( NCPU * (100 - $1) / 100 - NCPU + $(usable_cores) )); } # $1 = CPU % of all cores, the turned off ones included
 worker_share() { # $1 = running commands including the caller's: a fair split of the cores, or all the idle ones when that is more (the others mostly wait on IO); 1 while stuck
   stutter && { echo 1; return; }
-  local s=$(( (NCPU + $1 - 1) / $1 )) idle
-  if [ "$s" -lt "$NCPU" ]; then # a lone command gets every core without waiting for a sample
-    idle=$(( NCPU * (100 - $(machine_cpu)) / 100 )); [ "$idle" -gt "$s" ] && s=$idle
+  local u; u=$(usable_cores)
+  local s=$(( (u + $1 - 1) / $1 )) idle
+  if [ "$s" -lt "$u" ]; then # a lone command gets every core without waiting for a sample
+    idle=$(idle_cores "$(machine_cpu)"); [ "$idle" -gt "$s" ] && s=$idle
   fi
-  [ "$s" -gt "$NCPU" ] && s=$NCPU; [ "$s" -lt 1 ] && s=1; echo "$s"
+  [ "$s" -gt "$u" ] && s=$u; [ "$s" -lt 1 ] && s=1; echo "$s"
 }
 running_count() { running_ids | wc -l | tr -d ' '; }
 
@@ -233,7 +242,7 @@ idle_core() { # the CPU sample shows at least one idle core AND was taken after 
     read -r last 2>/dev/null < "$Q_DIR/last_admit" || true
     [ "${ts:-0}" -gt "${last:-0}" ] || return 1
   fi
-  [ $(( NCPU * (100 - ${cpu:-100}) / 100 )) -ge 1 ]
+  [ "$(idle_cores "${cpu:-100}")" -ge 1 ]
 }
 wait_reason() { # why the head command has not started yet; empty when nobody waits
   [ -n "$(head_ticket)" ] || return 0
@@ -243,10 +252,12 @@ wait_reason() { # why the head command has not started yet; empty when nobody wa
   else echo "no idle CPU core (CPU at $(machine_cpu)%)"; fi
 }
 
+off_note() { local u; u=$(usable_cores); [ "$u" -ge "$NCPU" ] || echo "only $u of $NCPU cores on (Low Power Mode or heat)"; }
+
 snapshot_tsv() {
   local f id p st cmd am ac
   refresh_cpu
-  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(machine_cpu)" "$(free_mb)" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$(wait_reason)"
+  printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(machine_cpu)" "$(free_mb)" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$(wait_reason)" "$(off_note)"
   for f in "$Q_DIR"/queue/*; do
     [ -e "$f" ] || continue; p=${f##*-}; st=${f##*/}
     printf 'WAIT\t%s\t%s\t%s\n' "$p" "$((10#${st%%-*}))" "$(sed -n 2p "$f" 2>/dev/null)"
@@ -267,10 +278,10 @@ AWK_GROUP='function norm(c){ sub(/^sh -c /,"",c); gsub(/[^ \/]+\.(mjs|cjs|js|ts|
 cmd_status() {
   mkdir -p "$Q_DIR/runs" "$Q_DIR/queue"; reap
   snapshot_tsv | awk -F'\t' -v now="$(now)" -v w="${COLUMNS:-110}" "$AWK_GROUP"'
-    $1=="META"{ load=$2; fr=$3; why=$7 }
+    $1=="META"{ load=$2; fr=$3; why=$7; off=$8 }
     $1=="WAIT"{ k=norm($4); if(!(k in n)){ order[++ng]=k; first[k]=$3 } n[k]++; if($3<first[k]) first[k]=$3; nw++ }
     $1=="RUN"{ r[++nr]=sprintf("RUN  %-6s %s cpu=%.1f mem=%s  %s%s", $2, mmss(now-$5), $3/100, sz($4), ($7=="paused"?"[paused: machine stuck] ":""), substr(norm($6),1,w-40)) }
-    END{ printf "running %d · waiting %d | cpu=%s%% free=%dMB\n", nr, nw, load, fr
+    END{ printf "running %d · waiting %d | cpu=%s%% free=%dMB%s\n", nr, nw, load, fr, (off!="" ? " | " off : "")
       for(i=1;i<=nr;i++) print r[i]
       if(nw && why!="") printf "WAIT reason: %s\n", why
       for(i=1;i<=ng;i++){ k=order[i]; printf "WAIT %s %s  %s\n", cnt(n[k]), mmss(now-first[k]), substr(k,1,w-18) } }'
@@ -288,7 +299,7 @@ draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share 
     function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s  COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
     function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,  i){ printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
       if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",46), substr(cmd,i,cmdw) }
-    $1=="META"{ load=$2; fr=$3; to=$5; tot=$6; why=$7 }
+    $1=="META"{ load=$2; fr=$3; to=$5; tot=$6; why=$7; off=$8 }
     $1=="WAIT"{ k=norm($4); if(!(k in n)){ order[++ng]=k; first[k]=$3; raw[k]=$4 } n[k]++; if($3<first[k]) first[k]=$3; nw++ }
     $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=full?$6:norm($6); rpause[nr]=($7=="paused") }
     $1=="HIST"&&$5!="-"{ ++nh; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }
@@ -298,6 +309,7 @@ draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share 
       left=sprintf(" jobq  %d running . %d waiting", nr, nw); pad=(w-1)-length(left)-length(clk); if(pad<1)pad=1
       printf " \033[1mjobq\033[0m  \033[2m%d running · %d waiting\033[0m%s\033[2m%s\033[0m\n \033[2m%s\033[0m\n", nr, nw, rep(" ",pad), clk, rep("─",w-2)
       printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,100,14), pl(sprintf("%d%%",load),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
+      if(off!="") printf " \033[33m%s\033[0m\n", off
       head("RUNNING", "", "36")
       if(!nr) print "   \033[2m(nothing running)\033[0m"; else hdr("TIME","VS LIMIT","CORES","MEM","STATE")
       for(i=1;i<=nr;i++){ el=now-rs[i]
@@ -335,7 +347,7 @@ cmd_stats() { # which commands are heavy: run count, peak CPU/RAM, average time
 }
 
 cmd_profile() { # what jobq derived from this machine, so a figure that looks wrong can be traced to its cause
-  echo "cores=$NCPU ram=${TOTAL_MB}MB lag_limit=${MAX_LAT}ms stuck_after=${STUCK_SEC}s node_heap=${NODE_MB}MB"
+  echo "cores=$NCPU ram=${TOTAL_MB}MB lag_limit=${MAX_LAT}ms stuck_after=${STUCK_SEC}s node_heap=${NODE_MB}MB usable=$(usable_cores)"
 }
 cmd_workers() { # [N]: worker threads for one command (see worker_share), split among N batches (default 1). Outside a jobq command the caller's is not counted yet, so add it
   local n=${1:-1} w c
@@ -343,7 +355,7 @@ cmd_workers() { # [N]: worker threads for one command (see worker_share), split 
   mkdir -p "$Q_DIR"; c=$(running_count); [ -n "${JOBQ_ACTIVE:-}" ] || c=$(( c + 1 ))
   w=$(( $(worker_share "$(( c > 0 ? c : 1 ))") / n )); [ "$w" -lt 1 ] && w=1; echo "$w"
 }
-cmd_slots() { stutter && { echo 1; return; }; echo "$NCPU"; } # batches to run at once
+cmd_slots() { stutter && { echo 1; return; }; usable_cores; } # batches to run at once
 need_value() { [ "$1" -ge 2 ] || { echo "jobq: $2 needs a value" >&2; exit 2; }; } # "shift 2" with one argument left does not shift, so the option loop would spin forever
 cmd_each() { # jobq each [-n MAX] -- cmd... ::: item...  runs "cmd item" per item inside the calling command with a pool that resizes itself: every 5s it asks cmd_workers and stops starting items when over target, adds one more per check when under. Call it from a script already running under jobq run
   local max=$NCPU a seen=0 cmd=() items=() l target=${JOBQ_WORKERS:-1} last=0 t w tmp running
@@ -476,7 +488,7 @@ shard_count() { # $@ = command: prints the batch count if it is a whole vitest/j
     esac
   done
   [ -n "$r" ] || return 1
-  local n=$(( NCPU / 2 )); [ "$n" -lt 2 ] && n=2; [ "$n" -gt 6 ] && n=6; echo "$n"
+  local n=$(( $(usable_cores) / 2 )); [ "$n" -lt 2 ] && n=2; [ "$n" -gt 6 ] && n=6; echo "$n"
 }
 
 autoshard() { # $1 = batch count, the rest is the command: start EACH batch as its own jobq run, merge output per batch, exit code is the largest one

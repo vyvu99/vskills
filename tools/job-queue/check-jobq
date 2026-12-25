@@ -313,6 +313,10 @@ fake 1; got="$(w 4 100 workers) $(w 4 100 workers 2) $(w 16 100 workers)"
 fake 2; got=$(w 16 100 workers); [ "$got" = 6 ] || fail "share is not rounded up: $got"
 fake 3; got="$(w 4 100 workers) $(w 4 25 workers) $(w 16 100 workers) $(w 16 50 workers) $(w 16 0 workers) $(w 16 50 workers 4)"
 [ "$got" = "1 3 4 8 16 2" ] || fail "idle cores not used: $got"
+got="$(JOBQ_FAKE_CORE_MASK=15 w 8 0 slots) $(JOBQ_FAKE_CORE_MASK=255 w 8 0 slots)"; [ "$got" = "4 8" ] || fail "turned off cores still counted: $got"
+( export JOBQ_DIR="$T/q42b" JOBQ_NCPU=8 JOBQ_FAKE_CORE_MASK=15 JOBQ_FAKE_MACHINE="50 0 0" # half of 8 busy with 4 turned off leaves nothing idle
+  "$HERE/jobq" run -- sleep 20 & A=$!; sleep 1.5
+  try 3; r=$?; "$HERE/jobq" status | grep -q "only 4 of 8 cores" || r=1; kill $A; wait $A 2>/dev/null; [ $r -eq 75 ] ) || fail "a command started although every core that is on was busy"
 fake 3; got=$(w 16 90 run -t 30 -- sh -c 'echo $JOBQ_WORKERS $UV_THREADPOOL_SIZE'); [ "$got" = "4 4" ] || fail "run did not size its workers (counting itself): $got"
 
 # 44) each: runs every item, never above -n at once, and reports a failing item

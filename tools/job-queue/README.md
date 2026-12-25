@@ -40,7 +40,7 @@ jobq split N -- <file...>                # cut a file list into N batches
 jobq profile                             # cores, RAM and lag limit of this machine
 jobq workers [N]                         # worker threads: fair share of the cores or the idle ones if more, divided by N batches, 1 while stuck; put it in --maxWorkers=$(jobq workers)
 jobq each [-n MAX] -- cmd... ::: item...  # worker pool for a script already under `jobq run`: follows `jobq workers`, checked every 5s
-jobq slots                               # batches to run at once: the number of cores, 1 while stuck
+jobq slots                               # batches to run at once: the cores that are on, 1 while stuck
 jobq map [-n N] [-t SEC] -- cmd... ::: item...   # split items into batches, queue them all, wait, retry failed batches once
 jobq watch [-n SECS]                      # live terminal view: CPU/RAM gauges, running, waiting and paused commands, why they wait, last 8 finished runs; f shows full commands, q quits
 jobq status                               # running, waiting and paused commands, why they wait, CPU and free RAM
@@ -82,7 +82,7 @@ flowchart LR
 
 **Worker threads**
 
-- Each command gets the larger of two figures, from 1 to the number of cores:
+- Each command gets the larger of two figures, from 1 to the number of cores the system has on (macOS turns the fast ones off in Low Power Mode or when hot; `jobq status` says so):
   - a fair share: the cores divided by the running commands, rounded up;
   - the cores that are idle right now, so commands that mostly wait on disk or network leave theirs to others.
 - A lone command gets every core. While the machine is stuck, the answer is 1.

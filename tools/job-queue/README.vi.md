@@ -40,7 +40,7 @@ jobq split N -- <file...>                # chia danh sách file thành N lô
 jobq profile                             # số nhân, RAM và ngưỡng trễ của máy này
 jobq workers [N]                         # số luồng: phần chia đều hoặc số nhân rảnh nếu nhiều hơn, chia cho N lô, bằng 1 khi máy kẹt; truyền vào --maxWorkers=$(jobq workers)
 jobq each [-n MAX] -- lệnh... ::: mục...  # nhóm luồng cho script đang chạy dưới `jobq run`: theo `jobq workers`, kiểm mỗi 5 giây
-jobq slots                               # số lô nên chạy cùng lúc: bằng số nhân, bằng 1 khi máy kẹt
+jobq slots                               # số lô nên chạy cùng lúc: bằng số nhân đang bật, bằng 1 khi máy kẹt
 jobq map [-n N] [-t GIÂY] -- lệnh... ::: mục...   # chia mục thành lô, đẩy hết vào hàng, chờ, chạy lại lô lỗi một lần
 jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM, lệnh đang chạy, đang chờ, bị tạm dừng, lý do chờ, 8 lệnh vừa xong; bấm f xem đủ lệnh, q để thoát
 jobq status                               # lệnh đang chạy, đang chờ, bị tạm dừng, lý do chờ, CPU và RAM trống
@@ -82,7 +82,7 @@ flowchart LR
 
 **Số luồng**
 
-- Mỗi lệnh được con số lớn hơn trong hai số sau, từ 1 đến số nhân của máy:
+- Mỗi lệnh được con số lớn hơn trong hai số sau, từ 1 đến số nhân hệ thống đang bật (macOS tắt các nhân nhanh khi bật Low Power Mode hoặc khi máy nóng; `jobq status` sẽ báo):
   - phần chia đều: số nhân chia cho số lệnh đang chạy, làm tròn lên;
   - số nhân đang rảnh lúc này, để lệnh chủ yếu chờ đĩa hay mạng nhường nhân cho lệnh khác.
 - Lệnh chạy một mình được dùng mọi nhân. Khi máy đang kẹt thì chỉ còn 1.
