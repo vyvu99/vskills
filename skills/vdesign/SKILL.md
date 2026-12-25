@@ -6,7 +6,7 @@ when_to_use: "Use when the user asks to redesign, upgrade, modernize, or make an
 argument-hint: "[URL | localhost:PORT/path | component | feature | --pr | --diff | --ref <URL> | --creative | [Image]]"
 metadata:
   author: vyvu
-  version: "12.0.0"
+  version: "12.1.0"
 ---
 > **Other CLIs:** tool names here are Claude Code's. Read `AskUserQuestion` as "ask the user directly", `TodoWrite` as your task list, `Skill tool` as loading another installed skill, `subagent` as your CLI's delegation feature (or do it inline), `CLAUDE.md` as `AGENTS.md` / `GEMINI.md`, and `$ARGUMENTS` as the text given after the skill name. `_vskills-shared/` is the sibling folder of this skill's folder.
 
@@ -26,6 +26,8 @@ Before choosing how to build, fix or tune something, read `_vskills-shared/solut
 4. **Named things are examples.** Choose a library, font or product because research supports it, never because this skill names it.
 5. **A reference is a sample.** Take principles and measured values, never layout or assets.
 6. **Taste and the original idea belong to the user.** You cannot guarantee originality.
+7. **The user's words set the floor.** Research decides how, never how little. Put the request verbatim at the top of the brief, turn each demand (scope, boldness, exclusions, deadline) into a line that can be checked, and answer each line in the report. Every brief and subagent prompt carries the request verbatim too.
+8. **A redesign is not a reskin.** It changes the composition of each screen body in scope: what comes first, how content is grouped, which shape it takes. Changing only the shared header, colors, type, radius, spacing or a hero strip is a reskin and never meets a request to redesign.
 
 ## Input modes
 
@@ -40,7 +42,7 @@ Before choosing how to build, fix or tune something, read `_vskills-shared/solut
 | `--diff` | UI files in `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` |
 | `--creative` | With any target: cinematic effects, per `references/creative-mode.md` |
 
-**Showpiece bar:** the user names an award-level target, or says the page is still not impressive after a redesign. If they do not say which part, ask which part first; a full redo that guesses has been rejected repeatedly.
+**Showpiece bar:** the user names an award-level target, asks for a bold, radical or complete redesign (in any language), or says the page is still not impressive after a redesign. If they do not say which part, ask which part first; a full redo that guesses has been rejected repeatedly.
 
 ## Where the run stops for the user
 
@@ -58,7 +60,8 @@ Report paths are under `plans/reports/` and `.vdesign/` at the git root (`git re
 1. **Project profile.** Use `.vdesign/profile.md` if present; otherwise infer the UI library, design tokens, breakpoints, motion library and the best-built screens from `package.json`, the styling config and the components folder. Still ambiguous: ask one question and offer to save the answer. Read `.vdesign/taste.md` if present: a rejected pattern stays rejected unless the brief gives a reason. When the user praises or rejects a result, append one dated line there.
 2. **Real user and purpose.** Read the real data feeding the target (prop types, query or server action, response type), because rendered output hides unused fields; if the DB schema file is readable, note fields never fetched. Infer the persona (role, task, time pressure, device, skill) and state what must stand out, what is noise, and whether the current view type (table, cards, kanban, timeline, master-detail, calendar, tree, …) fits. This read is the only license to restructure.
 3. **Component tree.** Read the target, its local components two levels down (stop at library components), the design tokens and one good reference component. Note layout, variants, motion, and which of loading, empty, error, hover, focus, active, disabled exist. When the user says "like X", read X first.
-4. **Inventory** (only a whole page with 2 or more component clusters): number every visible instance as a checkbox and group same-role ones.
+4. **Inventory.** A whole page with 2 or more component clusters: number every visible instance as a checkbox and group same-role ones. Several screens ("all pages", a portal, an app): first one checkbox per route in scope, from the router, not from memory, with excluded routes named.
+   **Floor:** with no reference from the user, take the boldest screen the product already has (one they excluded from the redo counts), screenshot it, and write in the brief which of its layout moves every other screen must match or beat.
 5. **Before screenshots** of a runnable page at 375, 768 and 1280px (or the project's breakpoints plus 375), saved as files. A page behind login or with no server running: ask the user; never start a server yourself. No browser tool: say so and continue.
 
 Write the persona, task, 2-3 information-architecture decisions, inventory and screenshot paths to `plans/reports/vdesign-brief-<slug>-<YYMMDD-HHMMSS>.md` (the brief file).
@@ -92,7 +95,7 @@ Read `references/audit-checklist.md`, plus only the parts that apply: `reference
 
 Fix everything found, including accepted fields end to end. Depth is proportional: a spacing finding does not license a rewrite. A generic layout where every section is the same box is a structural finding, and structural moves follow the Phase 0 read. A table stays a table unless that read says otherwise.
 
-- **Pilot first** (with an inventory, or a showpiece bar's hero scene): redesign the cluster with the most findings, show a before/after or the diff, ask approve, adjust or another direction (at most 3 cycles), then propagate the same design language and tick each box.
+- **Pilot first** (with an inventory, or a showpiece bar's hero scene; when the user is away, judge the pilot against the request and the floor yourself instead of waiting, and keep the before/after for them): redesign the cluster with the most findings, show a before/after or the diff, ask approve, adjust or another direction (at most 3 cycles), then propagate the same design language and tick each box. Shared parts alone do not tick a box: each screen needs its own body composition.
 - **One signature element** (bold brief, reference bar, or "not impressive"): one structural move from research or the concept; keep the rest restrained.
 - Patterns come only from this run's research.
 - **Beating a reference:** match its grouping, color tiers, iconography and layout moves, then exceed it in consistency, real motion, responsiveness and accessibility.
@@ -115,9 +118,9 @@ Fix everything found, including accepted fields end to end. Depth is proportiona
 1. **Project checks.** Start these in the background and do steps 2-5 while they run. API changed: regenerate the SDK or client with the project's command. Run format, typecheck, lint and the tests of what you touched, the way the project and the user's instructions say heavy commands run, limited to the affected package.
 2. **Measured checks.** Evaluate `scripts/ui-check.js` (in this skill's folder) on the page. Load it from disk when the tool can (Playwright `page.evaluate`, browser-use `js()`); otherwise read it and pass its content to the tool's JavaScript runner. It measures 375, 768 and 1280px (`await vdesignCheck([...])` for other widths): overflow, targets, contrast, unnamed controls, input text size, font-size and radius counts, plus how elements relate: text leaving its card, text clipped without a tooltip, controls or labels touching or overlapping, cards in one row with different heights. Run it on every state that changes layout (open dialog, expanded row, filled form, long data), not only the first load. Fix every FAIL in the target and list the ones outside it; judge each WARN and scroll area; report each NOT MEASURED. The result is INCOMPLETE, never a pass, when a width cannot be framed, no width was given, no element is visible, or a shadow root has visible content. Console errors of a width reloaded in a frame are NOT MEASURED: resize the window to it and reload to check them.
 3. **Behaviour.** Do the main task from Phase 0 by hand with test data, asking before anything that sends or deletes. Read console and network errors with the browser tool, and call `vdesignCheck()` again without reloading. Then compare with the old version: list what the user could do before (each button, menu, filter, link, row action) and mark each one kept, moved or dropped. Keep by default; move or drop only when the redesign has a reason (the brief asks for it, the control is unused or duplicated), and say where it went or why it is gone. Never lose one silently. Open every menu, popup and drawer by hover and by click, and after each popup or page change check that the element acted on stays in view, with no jump to the top. Measure it: read its bounding box after the action and confirm it lies inside the viewport and below any sticky header, scrolling the inner frame instead of the window when the page has one.
-4. **Look.** Screenshot the same widths and compare with the before files; check by eye for clipping and wrong stacking. A component with no route: use the project's preview page. No browser or runnable page: say steps 2-4 did not run, name the widths, and do not claim them verified.
+4. **Look.** Screenshot the same widths and compare with the before files; check by eye for clipping and wrong stacking. A component with no route: use the project's preview page. Put each screen's before and after side by side and ask: would the user, glancing, say the layout changed? A screen that only changed color, type or header is not done. Low script failures say nothing about this. No browser or runnable page: say steps 2-4 did not run, name the widths, and do not claim them verified.
 5. **Accessibility.** Run `axe-core` if the project has it; always tab through the main task.
-6. **Adversarial verify** (structure changed, bold brief, or interaction logic touched): one fresh read-only subagent without your reasoning. Give it absolute paths of the brief file, the checklist parts you used and the result screenshots; the diff including untracked files; the anti-slop gate pasted in full. It returns PASS or a list of remaining issues, over-reach, slop, and any signature move with no source in the brief. Save to `plans/reports/vdesign-adversarial-<slug>-<YYMMDD-HHMMSS>.md`; fix and re-run once.
+6. **Adversarial verify** (structure changed, bold brief, or interaction logic touched): one fresh read-only subagent without your reasoning. Give it absolute paths of the brief file, the checklist parts you used and the result screenshots; the diff including untracked files; the anti-slop gate pasted in full. Give it the user's request verbatim, and on a bold run the before screenshots too: it first answers, per screen, whether the layout differs at a glance (a "no" fails that screen). It returns PASS or a list of remaining issues, over-reach, slop, and any signature move with no source in the brief. Save to `plans/reports/vdesign-adversarial-<slug>-<YYMMDD-HHMMSS>.md`; fix and re-run once.
 7. **Self-check:** audit findings closed, brief followed, inventory ticked, every creative choice sourced or labelled default.
 
 An image overwritten at the same path may stay cached by the image optimizer; hard-refresh or clear its cache.
