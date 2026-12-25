@@ -12,7 +12,7 @@ metadata:
 
 # vsweep
 
-This is a loop, not a one-shot task. The skill assumes no task type: a work item is whatever unit the topic breaks into (a module, a question, a document, a data slice, a checklist line), and "verified" means whatever proves that kind of work (a test, a recomputation, a source check, a dry run, a second reader). Each iteration picks one item, dispatches a subagent, triages its report and checks the clock, until the stop condition. Steps that mention servers, tests, builds or migrations apply only when the work involves them. Scope is the user's topic: no unrequested features, tests or docs.
+This is a loop, not a one-shot task. The skill assumes no task type: a work item is whatever unit the topic breaks into (a module, a question, a document, a data slice, a checklist line), and "verified" means whatever proves that kind of work (a test, a recomputation, a source check, a dry run, a second reader). Each iteration picks one item, dispatches a subagent, triages its report and checks the clock, until the stop condition. Steps that mention servers, tests, builds or migrations apply only when the work involves them. Scope is the user's topic: nothing outside it. Inside it, do what the words imply: "develop", "expand" or "improve everything" asks for new features and content, not only fixes. The user should never have to remind you of a source to read or a tool to use; each such reminder is a failed Phase 0.
 
 ```
 $ARGUMENTS
@@ -39,20 +39,33 @@ Before choosing how to build, fix or tune something, read `_vskills-shared/solut
 3. Note which services are already running and their ports, how to verify a change safely (read-only query, build, preview, dry run), and that destructive operations are off-limits unless the user says otherwise. Collect credentials or reference docs the work needs from seed scripts, fixtures or specs, and never invent them.
    Record `git status --porcelain` and `git diff --stat` in the state file, so the user's uncommitted edits are never taken for the sweep's own.
    An agent that writes a script first reads `_vskills-shared/script-performance.md`; put that line in its brief with the path made absolute, since agents start in the project folder.
-4. Pull prior progress from project memory and past reports, so finished work is not rediscovered.
+4. Pull prior progress from project memory and past reports, so finished work is not rediscovered. Then inventory two things before writing the coverage map, and record both in the state file:
+   - **Intent sources:** every plan, spec, request list, proposal and catalog in the project, plus earlier user messages about this work. Read them all (fan out agents when long). Each requirement becomes its own checkbox marked done, shallow or missing, proven in the live work. A map built from areas you thought up yourself is not a coverage map. Later user decisions override older documents. A product the user names as a model is an intent source too: look at it yourself (real screens or video frames, not a description), list every screen, mechanic and visual, and map each one before the first build pass.
+   - **Means at hand:** local tools, generators, scripts and data that could serve the request (generators, CLIs, scripts, datasets, connectors). Plan to use them; an idle one that fits a gap is a gap in the plan.
 5. Create the state file `{reports}/vsweep-<slug>-state.md` (`{reports}` is the project's reports directory, e.g. `plans/reports/`) before dispatching. It holds the start time and `DEADLINE` (from `date`, never estimated; `none` for "until I say stop"), the coverage map (a checkbox per area), the three decisions from step 2, a **User decisions (sticky)** section quoting the user verbatim (never reversed without asking), a **Pending decisions** section (a checkbox per item), and the settled findings. Re-read it after any context compaction, and point dispatch prompts at it instead of retyping context.
 6. With a deadline, arm the stop guard for this session only: `mkdir -p ~/.claude && printf '%s\n%s\n' "<absolute state file path>" "$(( $(date +%s) + <seconds> ))" > ~/.claude/vsweep-active-$CLAUDE_CODE_SESSION_ID`. Then run `grep -qs vsweep/stop-guard.sh ~/.claude/settings.json .claude/settings*.json || echo "stop guard not installed"` and, if it prints, tell the user in one line that nothing will hold the run open. Skip this step when `DEADLINE` is `none`.
-7. Write the prompt file `{reports}/vsweep-<slug>-prompt.md`: every request the user has made for this work, in their language, merged and edited so a reader with no context can act on it. Add nothing they did not ask for; limits you set yourself go in a separate, clearly labelled section. Update it in the same turn whenever the user adds or changes a request. Repeat passes (Phase 4) run from this file.
+7. Write the prompt file `{reports}/vsweep-<slug>-prompt.md`: every request the user has made for this work, in their language, merged and edited so a reader with no context can act on it. Add nothing they did not ask for; limits you set yourself go in a separate, clearly labelled section. Tell the user those limits in your first reply ("no new art", "no new features"), and never use one to drop something they asked for: a limit you invented is yours to lift. Update it in the same turn whenever the user adds or changes a request. Repeat passes (Phase 4) run from this file.
 
 ## Phase 1 — Pick the next area
 
 Highest value first:
-1. Areas never touched, or only looked at on paper.
-2. Areas not revisited since a nearby change (a fix, a dependency bump, a spec change).
-3. A different systemic lens on covered ground (for example "does this follow the pattern its siblings use", "does the doc still match the code"), not another pass with the same lens.
-4. Anything a previous report flagged as unconfirmed or cut short.
+1. Requirements from the intent sources still marked missing or shallow.
+2. Areas never touched, or only looked at on paper.
+3. Areas not revisited since a nearby change (a fix, a dependency bump, a spec change).
+4. A different systemic lens on covered ground (for example "does this follow the pattern its siblings use", "does the doc still match the code"), not another pass with the same lens.
+5. Anything a previous report flagged as unconfirmed or cut short.
 
-If it is unclear which area is highest value, run one cheap subagent just to compile the coverage map before choosing; that costs less than duplicating work.
+If it is unclear which area is highest value, run a survey wave before choosing; that costs less than duplicating work.
+
+### Survey waves
+
+Effort decays over a long run: after the first wave the orchestrator drifts to small fixes on whatever is in front of it. A survey wave resets that. Run one as soon as any of these holds: fewer than 3 open items remain outside Pending decisions; the last 90 minutes had no survey; the last 3 finished items were all small (a wording, a single-line fix). Its agents run in parallel, start fresh, and read, not skim:
+- **The whole work, again:** the codebase or corpus split into parts that together cover every file, including what this run just added; each agent reports gaps, weak spots and what each part implies should also exist.
+- **The memory, again:** project memory, past sessions, earlier reports, plans and every user message, for wishes and complaints not yet turned into items. New memory and new messages count too.
+- **Outside:** research how strong comparable work does it (official docs, leading products, user complaints), with sources.
+- **As the user:** use the result for real and list what feels missing or thin.
+
+Turn what they return into checkbox items sized to matter: batch trivia into one item, and when the request is to develop or improve, keep at least one substantial item (a capability, a redesign of a weak part) in flight. Append `survey: <epoch from date +%s> found=<new items>` on its own line in the state file; the stop guard reads it.
 
 ## Phase 2 — Dispatch
 
@@ -85,6 +98,8 @@ After every iteration check the real clock (`date`, never estimate) against `DEA
 A skill cannot force a turn to continue, so keep it moving:
 - Make the tool call for the next step in the same turn instead of writing "next I will X" and ending the turn.
 - Ending a turn is fine only when an agent is in flight (its completion wakes you) or every remaining item depends on a user answer. Otherwise dispatch now.
+- One slow job or agent is not a reason to idle: while unchecked items exist that do not touch its files or resources, dispatch them.
+- Before claiming that everything is done or waits on the user, reopen the intent sources and the means at hand and name what is still missing or unused. "Waiting on the user" covers only a real decision, never work you postponed or a limit you set.
 - A user message mid-run gets a one or two line answer, then the loop continues in the same turn.
 - Coverage finished early and time remains: do not stop and do not pad. Start a new pass (next section).
 

@@ -28,7 +28,14 @@ now=$(date +%s)
 [ -f "$state" ] || exit 0
 
 left=$(( (deadline - now) / 60 ))
+# Queue nearly empty or no recent survey: the run is drifting into small work, so ask for a full re-read.
+open=$(awk '/^##/ { skip = /Pending decisions/ } !skip && /^[[:space:]]*- \[ \]/ { n++ } END { print n+0 }' "$state")
+last=$(sed -n 's/^survey: \([0-9][0-9]*\).*/\1/p' "$state" | tail -n 1)
+survey=''
+if [ "$open" -lt 3 ] || [ $(( now - ${last:-0} )) -gt 5400 ]; then
+  survey=' A survey wave is due (see Survey waves in the skill): fresh agents re-read the whole work, memory, plans and user messages, research outside and use the result as the user, then add substantial items.'
+fi
 # Escape backslash and double quote so a path containing them cannot break the JSON.
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-printf '{"decision":"block","reason":"vsweep has %s minutes left until its deadline. Read %s and dispatch the next area. If every item is done, run the request again from the prompt file with a new lens. Only if every remaining item waits on the user, hand off: delete %s and stop."}\n' "$left" "$(esc "$state")" "$(esc "$ptr")"
+printf '{"decision":"block","reason":"vsweep has %s minutes left until its deadline.%s Read %s and dispatch the next area without waiting to be reminded: first any requirement from the user plans and messages still missing or shallow, and any local tool that fits a gap but sits unused. If every item is done, run the request again from the prompt file with a new lens. Only if every remaining item waits on the user, hand off: delete %s and stop."}\n' "$left" "$survey" "$(esc "$state")" "$(esc "$ptr")"
 exit 0

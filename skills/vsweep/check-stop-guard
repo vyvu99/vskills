@@ -27,6 +27,13 @@ expect "no session id" allow '{}'
 expect "path in session id" allow "$(json ../s1)"
 arm "$home/missing.md" "$later"
 expect "missing state file" allow "$(json s1)"
+arm "$state" "$later"
+printf '## Coverage\n- [ ] a\n- [ ] b\n- [ ] c\nsurvey: %s found=3\n' "$(date +%s)" > "$state"
+expect "fresh survey" block "$(json s1)"
+case "$out" in *"survey wave is due"*) echo "FAIL survey asked too early"; fail=1 ;; esac
+printf '## Coverage\n- [x] a\n## Pending decisions\n- [ ] p\n- [ ] q\n- [ ] r\nsurvey: %s found=0\n' "$(date +%s)" > "$state"
+expect "pending only" block "$(json s1)"
+case "$out" in *"survey wave is due"*) ;; *) echo "FAIL empty queue must ask for survey"; fail=1 ;; esac
 arm "$state" 1
 expect "past deadline" allow "$(json s1)"
 [ -f "$ptr" ] && { echo "FAIL expired pointer kept"; fail=1; }
