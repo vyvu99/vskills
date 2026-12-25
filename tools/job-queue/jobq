@@ -585,7 +585,9 @@ cmd_run() {
       sleep 2; t=$((t + 2))
     done
     : > "$flag"; stop_tree "$pid" ) & wd=$!
-  disown "$wd"; { wait "$pid"; } 2>/dev/null; local rc=$?
+  # bash 5 returns from "wait" when the job is merely stopped, so a pause would end the command: -f waits for the exit (3.2 has no -f and does not need it)
+  local wf=""; [ "${BASH_VERSINFO[0]}" -ge 5 ] && wf=-f
+  disown "$wd"; { wait $wf "$pid"; } 2>/dev/null; local rc=$?
   kill -- "-$sp" 2>/dev/null; sp=""
   # on timeout wait for the watchdog to finish killing: exiting now would kill the watchdog before it can KILL children that ignore TERM
   if [ -e "$flag" ]; then while alive "$wd"; do sleep 0.25; done; fi
