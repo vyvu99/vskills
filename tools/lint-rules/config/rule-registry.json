@@ -1,4 +1,12 @@
 {
+  "script-fixed-sleep": {
+    "category": "scripts", "severity": "warning", "confidence": "high",
+    "message": "Fixed sleep in a check script: wait for the condition (locator, event, state); a real timing measurement adds `// sleep-ok: <why>`"
+  },
+  "script-serial-browser": {
+    "category": "scripts", "severity": "warning", "confidence": "high",
+    "message": "Browser cases run one by one: run them in a pool sized by JOBQ_WORKERS, as job-queue/template.mjs does"
+  },
   "ts-no-any-unknown": {
     "category": "typescript", "severity": "error", "confidence": "high",
     "message": "`any`/`unknown`/`@ts-ignore`/`@ts-expect-error` are banned — fix the type at the root cause"
