@@ -5,9 +5,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # run through the queue, JOBQ_ACTIVE makes nested jobq run directly and the test could not measure the queue
 unset JOBQ_ACTIVE JOBQ_TIMEOUT JOBQ_WHOLE
-export JOBQ_COOLDOWN_SEC=0 JOBQ_SWAP_MAX_MB=999999999 JOBQ_SWAP_GROWTH_MB=999999 JOBQ_MAX_PRESSURE=99 JOBQ_DIR="$T/q" JOBQ_SLOTS=2 JOBQ_MAX_PAGEOUT=999999999 JOBQ_FAKE_MACHINE="0 0 0"
+export JOBQ_DIR="$T/q" JOBQ_FAKE_MACHINE="0 0 0" # idle CPU: tests about other things never wait for a core
 fail() { echo "FAIL: $1"; exit 1; }
-# jobq waits forever so the test limits itself: try SECONDS [flags...] returns 75 if time runs out before the command gets a slot
+# try SECONDS [flags...] returns 75 if the command has not started in time
 try() {
   local s=$1 j m="$T/started"; shift; rm -f "$m"; "$HERE/jobq" run "$@" -- touch "$m" >/dev/null 2>&1 & j=$!
   for _ in $(seq $(( s * 4 ))); do [ -e "$m" ] || ! kill -0 "$j" 2>/dev/null && break; sleep 0.25; done
@@ -17,15 +17,51 @@ try() {
 
 bash -n "$HERE/jobq" || fail "syntax"
 
-# 1) 5 jobs of 1s each: no more than 2 at once, all 5 finish
-mkdir -p "$T/run" "$T/done"
-for n in 1 2 3 4 5; do
-  "$HERE/jobq" run -- bash -c "touch $T/run/$n; echo \$(ls $T/run | wc -l) >> $T/peak; sleep 1; rm $T/run/$n; touch $T/done/$n" &
-done
-wait
-[ "$(ls "$T/done" | wc -l)" -eq 5 ] || fail "fewer than 5 jobs finished"
-[ "$(sort -n "$T/peak" | tail -1)" -le 2 ] || fail "more than 2 jobs at once"
+# 1) with an idle core a second command starts at once, whatever it declares with --cost, and even with no free RAM
+( export JOBQ_DIR="$T/q1" JOBQ_FAKE_FREE_MB=1
+  "$HERE/jobq" run --cost cpu=64,mem=999999 -- sleep 15 & A=$!; sleep 1.5
+  try 8 --cost cpu=64,mem=999999; r=$?; kill -0 $A 2>/dev/null || r=1; kill $A; wait $A 2>/dev/null; exit $r ) || fail "an idle CPU did not admit a second command at once"
 
+# 1c) busy CPU: the second command waits (status says why, its -t clock does not run) and starts once a core frees up
+( unset JOBQ_FAKE_MACHINE; export JOBQ_DIR="$T/q1c" JOBQ_FAKE_CPU_FILE="$T/cpu"; echo 100 > "$T/cpu"
+  "$HERE/jobq" run -- sleep 60 & A=$!; sleep 2
+  "$HERE/jobq" run -t 6 -- touch "$T/q1c/second" & B=$!; sleep 9
+  r=0; [ ! -e "$T/q1c/second" ] || r=1
+  "$HERE/jobq" status | grep -q "no idle CPU core" || r=2
+  echo 0 > "$T/cpu"; wait $B || r=3; [ -e "$T/q1c/second" ] || r=4
+  kill -0 $A 2>/dev/null || r=5; kill $A; wait $A 2>/dev/null; exit $r ) || fail "a busy CPU did not hold the second command until a core freed up (code $?)"
+
+# 1d) FIFO: commands that waited start in the order they arrived; nothing running admits even on a busy CPU
+( export JOBQ_DIR="$T/q1d" JOBQ_FAKE_MACHINE="100 0 0"; : > "$T/order"
+  "$HERE/jobq" run -- bash -c "echo A >> $T/order; sleep 8" & sleep 1.5
+  for n in B C D; do "$HERE/jobq" run -- bash -c "echo $n >> $T/order; sleep 1" & sleep 1.5; done
+  wait; [ "$(tr -d '\n' < "$T/order")" = ABCD ] ) || fail "queue is not first in, first out: $(tr -d '\n' < "$T/order")"
+
+# 1b) sustained lag pauses only the newest of 2 commands, status shows it, and it resumes after FREEZE_MAX
+( export JOBQ_DIR="$T/q1b" JOBQ_FAKE_LAT_FILE="$T/lat" JOBQ_STUCK_SEC=2 JOBQ_FREEZE_MAX_SEC=30 JOBQ_FREEZE_COOL_SEC=60
+  state() { ps -o state= -p "$(pgrep -f "^sleep $1\.$$\$")" 2>/dev/null; }
+  "$HERE/jobq" run -- sleep 31.$$ >/dev/null & A=$!; echo 9000 > "$T/lat"; sleep 4.5; rm "$T/lat"
+  case "$(state 31)" in T*) exit 1 ;; esac # alone, so never paused
+  "$HERE/jobq" run -- sleep 32.$$ >/dev/null & B=$!
+  for _ in $(seq 80); do [ -n "$(state 32)" ] && break; sleep 0.25; done; echo 9000 > "$T/lat"
+  r=2; for _ in $(seq 60); do case "$(state 32)" in T*) r=0; break ;; esac; sleep 0.25; done
+  [ $r -eq 0 ] && { case "$(state 31)" in T*) r=3 ;; esac; "$HERE/jobq" status | grep -q "paused: machine stuck" || r=4; }
+  if [ $r -eq 0 ]; then r=5; for _ in $(seq 200); do case "$(state 32)" in T*) sleep 0.25 ;; *) r=0; break ;; esac; done; fi
+  kill $A $B; wait $A $B 2>/dev/null; exit $r ) || fail "sustained lag did not pause and resume the newest command (code $?)"
+
+# quiet-chrome: only a headless Chrome from a script that is not about sound loses its audio output
+if command -v node >/dev/null; then
+  mkdir -p "$T/qc"; printf '#!/bin/sh\necho "$*"\n' > "$T/qc/chrome"; chmod +x "$T/qc/chrome"
+  echo 'require("child_process").spawn(__dirname + "/chrome", process.argv.slice(2), { stdio: "inherit" })' > "$T/qc/plain.js"
+  sed 's/^/\/\/ AudioContext\n/' "$T/qc/plain.js" > "$T/qc/snd.js"
+  quiet() { NODE_OPTIONS= "$HERE/jobq" run -- node "$T/qc/$1" "$2" 2>/dev/null | grep -c disable-audio-output; }
+  [ "$(quiet plain.js --headless)" = 1 ] || fail "headless Chrome keeps audio output"
+  [ "$(quiet snd.js --headless)" = 0 ] || fail "a script about sound lost audio output"
+  [ "$(quiet plain.js --window)" = 0 ] || fail "a headed Chrome lost audio output"
+  if command -v bun >/dev/null; then
+    [ "$(NODE_OPTIONS= BUN_OPTIONS= "$HERE/jobq" run -- bun "$T/qc/plain.js" --headless 2>/dev/null | grep -c disable-audio-output)" = 1 ] || fail "bun: headless Chrome keeps audio output"
+  fi
+fi
 # 2) exit code is passed through
 "$HERE/jobq" run -- bash -c 'exit 7'; [ $? -eq 7 ] || fail "exit code"
 
@@ -35,16 +71,6 @@ echo "$msg" | grep -q "TIMED OUT after 1s" || fail "timeout did not report the s
 echo "$msg" | grep -q "Last output" && echo "$msg" | grep -q "reached-step-7" || fail "timeout report is missing the printed output"
 "$HERE/jobq" logs 1 | grep -q "TIMED OUT" || fail "history did not record the timeout"
 sleep 1; pgrep -f "^sleep 30\.$$\$" >/dev/null && fail "sleep 30 still alive after timeout"
-
-# 3b) a command that used too much RAM before still runs, but alone; previous run time changes nothing
-( export JOBQ_DIR="$T/q27" JOBQ_BUDGET_MEM=1000; h="$T/q27/history.tsv"
-  "$HERE/jobq" run -- /bin/sleep 3 || exit 1
-  awk -F'\t' -v OFS='\t' '{$4=100000; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
-  try 5 || exit 1
-  awk -F'\t' -v OFS='\t' '{$3=999999999; print}' "$h" > "$h.tmp" && mv "$h.tmp" "$h"
-  "$HERE/jobq" run -- /bin/sleep 3 >"$T/alone" 2>&1 & p=$!; sleep 1.5
-  try 1; [ $? -eq 75 ] || exit 1
-  wait "$p" && grep -q "runs alone" "$T/alone" ) || fail "a command heavy on RAM must run, and run alone"
 
 # 3c) no -t means no kill. A sleep function exported to jobq makes each 2s watchdog tick pass instantly, so any default limit would expire at once
 mkdir -p "$T/nocap"
@@ -60,10 +86,6 @@ printf '/bin/sleep 6\n' > "$T/nocap/01-long.sh"
 
 # 4) nesting does not deadlock
 "$HERE/jobq" run -- "$HERE/jobq" run -- true || fail "nesting"
-
-# 5) slots of dead processes are cleaned
-ln -s 99999999 "$T/q/slots/1"; ln -s 99999999 "$T/q/slots/2"
-try 10 || fail "dead slot not cleaned"
 
 # 6) lint-script: template passes, a bad script is blocked
 "$HERE/lint-script" "$HERE/template.sh" >/dev/null || fail "template fails lint"
@@ -83,43 +105,10 @@ rm "$T/s1"; touch "$T/ok"
 # 8) measurement history is recorded and stats can read it
 "$HERE/jobq" stats | grep -q 'runs' || fail "stats empty after jobs ran"
 
-# 10) large --cost: 2 jobs of mem=600 do not run together under a 1000MB budget
-(
-  unset JOBQ_SLOTS; export JOBQ_DIR="$T/q3" JOBQ_BUDGET_MEM=1000; rm -rf "$T/peak3" "$T/run3"; mkdir -p "$T/run3"
-  for n in 1 2; do
-    "$HERE/jobq" run --cost cpu=1,mem=600 -- bash -c "touch $T/run3/$n; echo \$(ls $T/run3 | wc -l) >> $T/peak3; sleep 1; rm $T/run3/$n" &
-  done
-  wait
-  [ "$(sort -n "$T/peak3" | tail -1)" -le 1 ]
-) || fail "weight is not counted"
-
-# 11) a script from the template queues itself even when called directly
+# 11) a script from the template goes through jobq even when called directly
 sed 's|^echo "PASS: <name>.*|echo "${JOBQ_ACTIVE:-no}" > '"$T"'/active; echo "PASS: t"|' "$HERE/template.sh" > "$T/self.sh"; chmod +x "$T/self.sh"
 JOBQ_BIN="$HERE/jobq" "$T/self.sh" >/dev/null || fail "template script failed to run"
 [ "$(cat "$T/active")" = 1 ] || fail "template script did not queue itself"
-
-# 12) memory pressure blocks the second command (threshold 1 = always considered tight)
-( export JOBQ_DIR="$T/q4" JOBQ_MAX_PRESSURE=1
-  "$HERE/jobq" run -- sleep 6 &
-  for _ in $(seq 40); do [ -L "$T/q4/slots/1" ] && break; sleep 0.25; done # on a loaded machine the first command takes over 1s to get its slot
-  "$HERE/jobq" run -- touch "$T/q4/second" & sleep 2
-  [ ! -e "$T/q4/second" ] || exit 1; wait; [ -e "$T/q4/second" ] ) || fail "memory pressure did not hold the second command"
-
-# 12b) CPU load and a lagging machine do not hold admission (commands run at background priority and the freeze step paces them); only RAM does
-( export JOBQ_DIR="$T/q4b" JOBQ_FAKE_LAT=9000 JOBQ_FAKE_MACHINE="900 0 0"
-  "$HERE/jobq" run -- sleep 6 &
-  for _ in $(seq 40); do [ -L "$T/q4b/slots/1" ] && break; sleep 0.25; done
-  "$HERE/jobq" run -- touch "$T/q4b/second" &
-  for _ in $(seq 40); do [ -e "$T/q4b/second" ] && break; sleep 0.25; done # polls, because a loaded machine can take over 2s to admit it
-  [ -e "$T/q4b/second" ]; r=$?; wait; exit $r ) || fail "a busy or lagging machine held the second command although only RAM gates admission"
-
-# 13) backfill: a light command gets in before a waiting heavy one
-( unset JOBQ_SLOTS; export JOBQ_DIR="$T/q5" JOBQ_SLOTS=3 JOBQ_BUDGET_MEM=1000; : > "$T/order"
-  "$HERE/jobq" run --cost cpu=1,mem=600 -- bash -c "echo A >> $T/order; sleep 5" & sleep 1.3
-  "$HERE/jobq" run --cost cpu=1,mem=600 -- bash -c "echo B >> $T/order" & sleep 1.3
-  "$HERE/jobq" run --cost cpu=1,mem=100 -- bash -c "echo C >> $T/order" & wait
-  [ "$(tr -d '\n' < "$T/order")" = "ACB" ] ) || fail "light command did not backfill (order: $(tr -d '\n' < "$T/order"))"
-
 
 # 16) jobq-guard hook: reminds only, never blocks (exit 0); "run" = reminds to use jobq, "bg" = reminds to run in background, "chain"/"split" = reminds to split, "-" = silent
 g() { # $1 expected $2 command $3 run_in_background
@@ -214,7 +203,9 @@ g run $'(( y = (1+x)<<n ))\npnpm test'
 
 # 17b) CPU ceiling on Linux is read from /proc/stat (faked with a file), independent of macOS top
 ( export JOBQ_DIR="$T/qc" JOBQ_PROC_STAT="$T/stat"; unset JOBQ_FAKE_MACHINE
-  echo 'cpu  100 0 0 100 0 0 0 0' > "$T/stat"; ( sleep 0.6; echo 'cpu  175 0 0 125 0 0 0 0' > "$T/stat" ) &
+  echo 'cpu  100 0 0 100 0 0 0 0' > "$T/stat"
+  # the second reading appears exactly during the 1s pause between the two, however slow the machine is
+  sleep() { [ "$1" != 1 ] || echo 'cpu  175 0 0 125 0 0 0 0' > "$JOBQ_PROC_STAT"; }; export -f sleep
   "$HERE/jobq" status | grep -q 'cpu=75%' ) || fail "could not measure CPU from /proc/stat"
 
 # 18) abnormal stop: TERM leaves no orphan files; kill -9 on jobq also stops the child; reap removes orphan files
@@ -253,50 +244,14 @@ line=$("$HERE/jobq" split 1 -- "src/(auth)/x y.test.ts" z.ts); eval "set -- $lin
   printf '%s\t%s\t-\t-\t-\t/tmp\tlenh-chet\n' 000000000001-99999999 1 > "$JOBQ_DIR/runs/000000000001-99999999.meta"
   "$HERE/jobq" clean >/dev/null; grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-99999999.meta" ) || fail "unfinished command of a dead jobq was not finalized as 137"
 
-# 27) startup cooldown: the second command is not admitted right after the first but waits out the cooldown
-# the fake machine must be busy (CPU above 1/3 of the ceiling), since on an idle one jobq only pauses 1s
-( export JOBQ_DIR="$T/q15" JOBQ_COOLDOWN_SEC=4 JOBQ_SLOTS=3 JOBQ_FAKE_MACHINE="400 0 0"
-  "$HERE/jobq" run -- bash -c "date +%s > $T/a.t; sleep 8" & sleep 1.2
-  "$HERE/jobq" run -- bash -c "date +%s > $T/b.t" & wait
-  [ $(( $(cat "$T/b.t") - $(cat "$T/a.t") )) -ge 3 ] ) || fail "startup cooldown had no effect"
-
-# 28) swap brake (small declared weights so the test machine's real RAM does not make the second command wait): steady swap lets the second command in; swap growing fast between two samples holds it back
-( export JOBQ_DIR="$T/q16" JOBQ_FAKE_SWAP_FILE="$T/swap.mb" JOBQ_SWAP_GROWTH_MB=100 JOBQ_SWAP_BRAKE_SEC=20
-  echo 1000 > "$T/swap.mb"
-  "$HERE/jobq" run --cost cpu=1,mem=100 -- sleep 60 & A=$!; sleep 1.5
-  try 4 --cost cpu=1,mem=100; ok_rc=$?
-  sleep 5.5; echo 1300 > "$T/swap.mb"
-  try 4 --cost cpu=1,mem=100; brake_rc=$?
-  kill $A 2>/dev/null; wait 2>/dev/null
-  [ "$ok_rc" -eq 0 ] && [ "$brake_rc" -eq 75 ] ) || fail "swap brake wrong (steady swap must run, fast-growing swap must be held)"
-
-# 29) admit by real free room: when the running command uses more RAM than estimated, a new one must wait
-( export JOBQ_DIR="$T/q17" JOBQ_BUDGET_MEM=2500 JOBQ_SLOTS=3; mkdir -p "$JOBQ_DIR/slots" "$JOBQ_DIR/queue"
-  P=$$ # this script: a process already older than the admission time written below
-  ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 1000 $(( $(date +%s) - 12 ))" > "$JOBQ_DIR/slots/1.w"
-  printf '2200 100\n' > "$JOBQ_DIR/sample.$P"
-  try 3 --cost cpu=1,mem=500; heavy_rc=$?
-  rm -f "$JOBQ_DIR/sample.$P"
-  try 10 --cost cpu=1,mem=500; est_rc=$?   # wait longer: a slow machine takes a few seconds to measure, an allowed command runs as soon as that is done
-  [ "$heavy_rc" -eq 75 ] && [ "$est_rc" -eq 0 ] || { echo "block=$heavy_rc pass=$est_rc"; exit 1; } ) || fail "admission by real measurement wrong (2200MB measured must block a 500MB command, a 1000MB estimate must pass)"
-
-# 31) a throttled hot machine or battery power lowers how many workers a command gets (it no longer gates admission)
-( export JOBQ_DIR="$T/q18" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0"
-  w100=$(JOBQ_FAKE_POWER=100 "$HERE/jobq" workers); w50=$(JOBQ_FAKE_POWER=50 "$HERE/jobq" workers)
-  [ "$w50" -ge 1 ] && [ "$w50" -lt "$w100" ] ) || fail "workers ignored throttling or battery (50% power must give fewer workers than 100%)"
-
 # 30) timeout also stops children that started their own session (like a browser opened by a test), which a group kill cannot reach
 "$HERE/jobq" run -t 2 -- python3 -c "import subprocess,time;subprocess.Popen(['sleep','77.$$'],start_new_session=True);time.sleep(60)" >/dev/null 2>&1
 sleep 1; pgrep -f "^sleep 77\.$$\$" >/dev/null && { pkill -f "^sleep 77\.$$\$"; fail "child that started its own session still alive after timeout"; }
 
-# 32) auto-split vitest still keeps -t and --cost
-mkdir -p "$T/fake" "$T/shrun"
+# 32) auto-split vitest still keeps -t
+mkdir -p "$T/fake"
 printf '#!/usr/bin/env bash\nsleep 6\n' > "$T/fake/vitest"; chmod +x "$T/fake/vitest"
-( export JOBQ_DIR="$T/q20"; "$HERE/jobq" run -t 2 -- "$T/fake/vitest" run >/dev/null 2>&1; [ $? -eq 124 ] ) || fail "auto-split batches dropped -t"
-printf '#!/usr/bin/env bash\ntouch %s/shrun/$$; ls %s/shrun | wc -l >> %s/peak20; sleep 3; rm %s/shrun/$$\n' "$T" "$T" "$T" "$T" > "$T/fake/vitest"
-( unset JOBQ_SLOTS; export JOBQ_DIR="$T/q21" JOBQ_BUDGET_MEM=1000; "$HERE/jobq" run --cost cpu=1,mem=600 -- "$T/fake/vitest" run >/dev/null 2>&1
-  [ "$(sort -n "$T/peak20" | tail -1)" -le 1 ] ) || fail "auto-split batches dropped --cost"
-
+( export JOBQ_DIR="$T/q20"; "$HERE/jobq" run -t 2 --cost cpu=1,mem=600 -- "$T/fake/vitest" run >/dev/null 2>&1; [ $? -eq 124 ] ) || fail "auto-split batches dropped -t"
 # 33) stopping a parent that split into batches stops the batches too
 printf '#!/usr/bin/env bash\nexec sleep 41.%s\n' "$$" > "$T/fake/vitest"
 ( export JOBQ_DIR="$T/q22"
@@ -314,9 +269,9 @@ pkill -9 -f "^sleep 42\.$$\$"
 
 # 35) a running command is not pruned from history
 ( export JOBQ_DIR="$T/q24" JOBQ_KEEP_RUNS=2
-  "$HERE/jobq" run -- sleep 40 >/dev/null 2>&1 & J=$!; sleep 1.5
+  "$HERE/jobq" run -- sleep 300 >/dev/null 2>&1 & J=$!; sleep 1.5
   for _ in 1 2 3; do "$HERE/jobq" run -- true; sleep 1; done
-  "$HERE/jobq" logs | grep -q 'sleep 40'; r=$?; kill $J; wait $J 2>/dev/null; exit $r ) || fail "running command was removed from history"
+  "$HERE/jobq" logs | grep -q 'sleep 300'; r=$?; kill $J; wait $J 2>/dev/null; exit $r ) || fail "running command was removed from history"
 
 # 36) a multi-line command writes only one measurement line
 ( export JOBQ_DIR="$T/q25"; "$HERE/jobq" run -- bash -c $'true\ntrue\ttrue' >/dev/null
@@ -326,21 +281,15 @@ pkill -9 -f "^sleep 42\.$$\$"
 sed 's/^SCOPE=""/# the steps run in parallel via jobq \&\nSCOPE=""/' "$HERE/template.sh" > "$T/comment.sh"
 "$HERE/lint-script" "$T/comment.sh" >/dev/null || fail "lint wrongly flagged a comment line"
 
-# 38) concurrent cleanup: a fake alive reproduces what happens between the read and the pid check
+# 38) concurrent cleanup: a fake alive reproduces a command finishing between the read and the pid check
 ( eval "$(sed -n '/^owned() /,/^}/p;/^reap() /,/^}/p' "$HERE/jobq")"
-  Q_DIR="$T/q26"; mkdir -p "$Q_DIR/slots" "$Q_DIR/runs"; tab=$(printf '\t')
-  seal_log() { :; }; prune_runs() { :; }; lock() { :; }; unlock() { :; }; now() { date +%s; }
+  Q_DIR="$T/q26"; mkdir -p "$Q_DIR/runs"; tab=$(printf '\t')
+  seal_log() { :; }; prune_runs() { :; }; now() { date +%s; }
   meta_write() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$Q_DIR/runs/$1.meta"; }
   id=000000000001-99999999; meta_write "$id" 1 - - - /tmp job
-  ln -s 99999999 "$Q_DIR/slots/1"
-  alive() {
-    [ "$1" = 1111 ] && return 0
-    rm -f "$Q_DIR/slots/1"; ln -s 1111 "$Q_DIR/slots/1"   # another cleanup just removed it, a new command just took the slot
-    meta_write "$id" 1 2 0 1 /tmp job                     # the command just wrote its own result and exited
-    return 1
-  }
+  alive() { meta_write "$id" 1 2 0 1 /tmp job; return 1; } # the command just wrote its own result and exited
   reap
-  [ -L "$Q_DIR/slots/1" ] && grep -q "${tab}2${tab}0${tab}" "$Q_DIR/runs/$id.meta" ) || fail "concurrent cleanup removed a slot in use or overwrote the exit code"
+  grep -q "${tab}2${tab}0${tab}" "$Q_DIR/runs/$id.meta" ) || fail "concurrent cleanup overwrote the exit code"
 
 # 40) slots reports a positive count; map splits items into batches, runs them all and retries a failed batch once
 s=$("$HERE/jobq" slots); case "$s" in ''|*[!0-9]*|0) fail "slots did not print a positive number" ;; esac
@@ -349,26 +298,25 @@ s=$("$HERE/jobq" slots); case "$s" in ''|*[!0-9]*|0) fail "slots did not print a
 printf '1\n2\n' | "$HERE/jobq" map -n 2 -- bash -c 'f="$0.$1"; [ -e "$f" ] || { touch "$f"; exit 1; }' "$T/mark" >/dev/null || fail "map did not retry a failed batch"
 "$HERE/jobq" map -n 2 -- false ::: x y >/dev/null 2>&1 && fail "map hid a batch that always fails"
 
-# 41) limits follow the machine: a small machine gets small limits, a big one hits the caps
-unset JOBQ_MAX_PAGEOUT JOBQ_SWAP_GROWTH_MB JOBQ_SWAP_MAX_MB JOBQ_MAX_LAT JOBQ_SLOTS # the suite fakes these above; here the derived values are the thing under test
+# 41) figures follow the machine
 small=$(JOBQ_DIR="$T/q41" JOBQ_NCPU=2 JOBQ_TOTAL_MB=4096 "$HERE/jobq" profile); big=$(JOBQ_DIR="$T/q41" JOBQ_NCPU=16 JOBQ_TOTAL_MB=65536 "$HERE/jobq" profile)
-case "$small" in *"max_slots=6 "*"pageout_limit=8MB"*"lag_limit=5000ms"*"swap_growth=64MB"*"node_heap=1024MB"*) ;; *) fail "small machine profile wrong: $small" ;; esac
-case "$big" in *"max_slots=48 "*"pageout_limit=64MB"*"swap_growth=512MB"*"node_heap=3072MB"*) ;; *) fail "big machine profile wrong: $big" ;; esac
+case "$small" in *"cores=2 "*"lag_limit=5000ms stuck_after=10s"*"node_heap=4096MB"*) ;; *) fail "small machine profile wrong: $small" ;; esac
+case "$big" in *"cores=16 "*"node_heap=65536MB"*) ;; *) fail "big machine profile wrong: $big" ;; esac
 
-# 42) workers: calm machine gets many threads, shared among batches it gets fewer, a lagging machine gets 1
-w1=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" "$HERE/jobq" workers); w4=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" "$HERE/jobq" workers 4)
-wl=$(JOBQ_DIR="$T/q42" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" JOBQ_FAKE_LAT=9000 "$HERE/jobq" workers)
-[ "$w1" -ge 3 ] && [ "$w1" -le 8 ] || fail "calm machine workers out of range: $w1"; [ "$w4" -lt "$w1" ] && [ "$w4" -ge 1 ] || fail "workers not split among batches: $w1 vs $w4"; [ "$wl" = 1 ] || fail "lagging machine did not get 1 worker: $wl"
-
-# 43) workers -s: on a saturated machine a plain call gets 1 worker, but a script whose own busy processes cause the load gets them counted as free again.
-# ps is faked (PID 4242 using 4 cores) and power fixed: what real busy processes get depends on battery, priority and other load
-mkdir -p "$T/ps"; printf '#!/bin/sh\ncase "$*" in *ppid=*) ;; *rss=*) echo "4242 1000 400.0" ;; esac\n' > "$T/ps/ps"; chmod +x "$T/ps/ps"
-( export JOBQ_DIR="$T/q43" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="100 0 0" JOBQ_FAKE_POWER=100 JOBQ_MAX_PRESSURE=99 PATH="$T/ps:$PATH"
-  wp=$("$HERE/jobq" workers); ws=$("$HERE/jobq" workers -s 4242)
-  [ "$wp" = 1 ] && [ "$ws" = 4 ] || { echo "plain=$wp self=$ws"; exit 1; } ) || fail "workers -s did not count the caller's own CPU"
+# 42) workers: fair share of the cores among running commands, or the idle cores when more; 1 while the lag reaches the limit. Running commands are faked with records owned by this script
+fake() { rm -rf "$T/q42"; mkdir -p "$T/q42/runs"; local i; for ((i = 1; i <= $1; i++)); do printf '00000000000%s-%08d\t%s\t-\t-\t-\t/tmp\tfake\n' "$i" $$ "$(date +%s)" > "$T/q42/runs/00000000000$i-$(printf %08d $$).meta"; done; }
+w() { local n=$1 c=$2; shift 2; JOBQ_DIR="$T/q42" JOBQ_NCPU=$n JOBQ_FAKE_MACHINE="$c 0 0" "$HERE/jobq" "$@"; }
+fake 0; got="$(w 4 100 workers) $(w 16 100 workers) $(w 16 100 slots) $(JOBQ_FAKE_LAT=4999 w 16 100 workers) $(JOBQ_FAKE_LAT=5000 w 16 100 workers)"
+[ "$got" = "4 16 16 16 1" ] || fail "lone command workers wrong: $got"
+fake 1; got="$(w 4 100 workers) $(w 4 100 workers 2) $(w 16 100 workers)"
+[ "$got" = "2 1 8" ] || fail "two commands do not split the cores: $got"
+fake 2; got=$(w 16 100 workers); [ "$got" = 6 ] || fail "share is not rounded up: $got"
+fake 3; got="$(w 4 100 workers) $(w 4 25 workers) $(w 16 100 workers) $(w 16 50 workers) $(w 16 0 workers) $(w 16 50 workers 4)"
+[ "$got" = "1 3 4 8 16 2" ] || fail "idle cores not used: $got"
+fake 3; got=$(w 16 90 run -t 30 -- sh -c 'echo $JOBQ_WORKERS $UV_THREADPOOL_SIZE'); [ "$got" = "4 4" ] || fail "run did not size its workers (counting itself): $got"
 
 # 44) each: runs every item, never above -n at once, and reports a failing item
-( export JOBQ_DIR="$T/q44" JOBQ_NCPU=8 JOBQ_TOTAL_MB=16384 JOBQ_FAKE_FREE_MB=12000 JOBQ_FAKE_MACHINE="10 0 0" JOBQ_WORKERS=2
+( export JOBQ_DIR="$T/q44" JOBQ_NCPU=8 JOBQ_WORKERS=2
   rm -rf "$T/each"; mkdir -p "$T/each"
   "$HERE/jobq" each -n 2 -- bash -c 'touch "$0/run.$1"; ls "$0" | grep -c run >> "$0/peak"; sleep 1; rm "$0/run.$1"; touch "$0/done.$1"' "$T/each" ::: 1 2 3 4 5 6 || exit 1
   [ "$(ls "$T/each" | grep -c done)" -eq 6 ] && [ "$(sort -n "$T/each/peak" | tail -1)" -le 2 ] || exit 2
@@ -388,13 +336,13 @@ done
 : > "$T/notdir"
 ( export JOBQ_DIR="$T/notdir/q"; msg=$("$HERE/jobq" run -- true 2>&1); [ $? -eq 1 ] && echo "$msg" | grep -q "cannot write the state folder" ) || fail "unwritable state folder not reported"
 
-# 48) records of a dead owner whose PID now belongs to a younger process are dropped: ticket, slot and unfinished run
-( export JOBQ_DIR="$T/q48"; mkdir -p "$JOBQ_DIR/queue" "$JOBQ_DIR/slots" "$JOBQ_DIR/runs"
+# 48) the unfinished run of a dead owner whose PID now belongs to a younger process is finalized
+( export JOBQ_DIR="$T/q48"; mkdir -p "$JOBQ_DIR/runs"
   sleep 60 & P=$!
-  echo "100 100" > "$JOBQ_DIR/queue/000000000001-$P"; ln -s "$P" "$JOBQ_DIR/slots/1"; echo "100 100 1" > "$JOBQ_DIR/slots/1.w"
+  mkdir -p "$JOBQ_DIR/queue"; : > "$JOBQ_DIR/queue/000000000001-$P"
   printf '%s\t1\t-\t-\t-\t/tmp\tghost\n' "000000000001-$P" > "$JOBQ_DIR/runs/000000000001-$P.meta"
-  try 10; r=$?
-  [ ! -L "$JOBQ_DIR/slots/1" ] && grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-$P.meta" || r=1; kill $P; exit $r ) || fail "a reused PID kept the queue blocked"
+  "$HERE/jobq" clean >/dev/null; r=0; [ ! -e "$JOBQ_DIR/queue/000000000001-$P" ] || r=1
+  grep -q "$(printf '\t')137$(printf '\t')" "$JOBQ_DIR/runs/000000000001-$P.meta" || r=1; kill $P; exit $r ) || fail "a reused PID kept a dead run alive"
 
 # 49) the admit lock stays with a live owner however long it takes, and is taken from a dead one
 ( eval "$(sed -n '/^alive() /p;/^now() /p;/^reused() /,/^}/p;/^die() /p;/^unwritable() /p;/^lock() /,/^}/p;/^break_lock() /,/^}/p' "$HERE/jobq")"
@@ -482,5 +430,5 @@ fi
 ( eval "$(sed -n '/^reused()/,/^}/p' "$HERE/jobq")"; ps() { return 0; }; now() { date +%s; }
   ! reused $$ $(( $(date +%s) - 60 )) ) || fail "an empty ps answer made a live owner look dead"
 
-[ -z "$(find "$T/q/slots" "$T/q/queue" -mindepth 1 2>/dev/null)" ] || fail "leftover slot/queue files"
-echo "PASS: jobq (queue, weights, memory pressure, backfill, live measurement, startup cooldown, swap brake, child cleanup) + lint-script + stepper"
+[ -z "$(find "$T/q/queue" -type f; find "$T/q" -name 'sample.*' -o -name 'frozen.*' -o -name '*.fifo')" ] || fail "leftover ticket/sample/frozen/fifo files"
+echo "PASS: jobq (queue on idle cores, stuck pause, timeout, history, child cleanup) + lint-script + stepper"

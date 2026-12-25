@@ -2,11 +2,11 @@
 
 🌐 English | [Tiếng Việt](README.vi.md)
 
-A queue for heavy commands (test, typecheck, build, e2e, image processing...) so the machine does not get overloaded when Claude runs many jobs at once. Pure bash: no background process, no server.
+A queue for heavy commands (test, typecheck, build, e2e, image processing...): the next one starts as soon as a CPU core is idle. Pure bash: no background process, no server.
 
 | Component | Purpose |
 |---|---|
-| `jobq` | Queues commands, gates admission by RAM, paces CPU while commands run, measures weight, enforces a time limit only when you set one |
+| `jobq` | Queues commands until a core is idle, pauses the newest while the machine is stuck, keeps history, enforces a time limit only when you set one |
 | `jobq-guard` | Claude Code hook that reminds Claude to queue heavy commands; it never blocks |
 | `jobq-stop-guard` | Optional Claude Code hook that keeps Claude working while a background job is still running |
 | `template.sh` + `lint-script` | Shared template for every test/check script, plus the template linter |
@@ -35,18 +35,17 @@ To attach the Claude hook by hand, add to `hooks.PreToolUse` in `~/.claude/setti
 ```bash
 jobq run -- pnpm --filter api test        # queue, then run
 jobq run -t 1800 -- pnpm test:e2e         # optional: stop it after 30 minutes
-jobq run --cost cpu=3,mem=2000 -- <command>  # declare the weight up front for a command with no history
 jobq logs [N]                            # recent commands with their output (1 = newest)
 jobq split N -- <file...>                # cut a file list into N batches
-jobq profile                             # the limits derived from this machine's cores, RAM and idle lag
-jobq workers [N]                         # worker threads one command may use now (free cores and RAM, shared among N batches); put it in --maxWorkers=$(jobq workers)
-jobq each [-n MAX] -- cmd... ::: item...  # worker pool for a script already under `jobq run`: resizes itself every 5s from live load, counting its own usage
-jobq slots                               # how many commands the machine can run at once right now (running + room for more)
-jobq map [-n N] [-t SEC] -- cmd... ::: item...   # split items into batches, queue every batch at once, wait, retry failed batches once
-jobq watch [-n SECS]                      # live terminal view: CPU/RAM/slot gauges, memory pressure and swap, running commands with a column header, why commands are waiting, paused commands, last 8 finished runs; f shows full commands, q quits
-jobq status                               # running and waiting commands (similar waiting ones grouped), active limits, machine load
-jobq stats                                # heaviest commands (run count, peak CPU/RAM, duration) and why the first command in line had to wait
-jobq clean                                # clean up slots of dead processes, trim history to 2000 lines
+jobq profile                             # cores, RAM and lag limit of this machine
+jobq workers [N]                         # worker threads: fair share of the cores or the idle ones if more, divided by N batches, 1 while stuck; put it in --maxWorkers=$(jobq workers)
+jobq each [-n MAX] -- cmd... ::: item...  # worker pool for a script already under `jobq run`: follows `jobq workers`, checked every 5s
+jobq slots                               # batches to run at once: the number of cores, 1 while stuck
+jobq map [-n N] [-t SEC] -- cmd... ::: item...   # split items into batches, queue them all, wait, retry failed batches once
+jobq watch [-n SECS]                      # live terminal view: CPU/RAM gauges, running, waiting and paused commands, why they wait, last 8 finished runs; f shows full commands, q quits
+jobq status                               # running, waiting and paused commands, why they wait, CPU and free RAM
+jobq stats                                # heaviest commands (run count, peak CPU/RAM, duration)
+jobq clean                                # drop records of dead processes, trim history to 2000 lines
 ```
 
 Exit codes: the command's own, except `124` (only with a limit you set: timed out, the whole process tree was stopped) and `130` (interrupted with Ctrl-C).
@@ -55,58 +54,50 @@ Exit codes: the command's own, except `124` (only with a limit you set: timed ou
 
 ```mermaid
 flowchart LR
-    A[Command queued] --> B{Its turn?}
-    B -- no --> C{Light command, head does not fit yet?}
-    C -- yes, head has waited under 120s --> D
+    A[jobq run] --> B{Oldest waiting?}
+    B -- no --> B
+    B -- yes --> C{Nothing running, or a core is idle and not stuck?}
     C -- no --> B
-    B -- its turn --> D{Room by live measurement and machine free?}
-    D -- no --> B
-    D -- fits --> E[Run with nice, taskpolicy, heap cap]
-    E --> F[Sample CPU/RAM every 2s, record history]
+    C -- yes --> D[Run with nice, heap cap; record history]
+    D --> E{Stuck for 10s with 2+ running?}
+    E -- yes --> F[Pause the newest until recovery or 30s]
 ```
-
-**Estimating a command**
-
-- Its weight is the highest CPU and RAM of its last 5 runs in the same folder.
-- With no history: a quarter of the cores and a sixth of the RAM.
-- After 10 seconds of running, real measurements replace the estimate.
 
 **Letting a command in**
 
-- When nothing is running, the next command always starts.
-- Otherwise only memory can make it wait:
-  - 60% of its peak RAM must be free (100% right after a pause, then 10 points less per calm minute).
-  - Swap is not nearly full (a third of RAM) or growing fast.
-  - The machine is not paging heavily, and macOS memory pressure is not critical.
-- Booking limits are wide: 3 commands per core, RAM up to 150% of the machine.
-- After a command starts, the next waits 3 seconds (1 second when the CPU is nearly idle).
-- A light command may jump the queue until the first one has waited 120 seconds.
+- Commands start in the order they arrived.
+- When nothing is running, the next one starts at once.
+- Otherwise it waits until the machine is not stuck and at least one core is idle.
+  - The CPU reading must be newer than the last start, so one old reading cannot let a whole burst in.
+- RAM, swap and `--cost` never make a command wait. The `-t` limit starts counting when the command starts.
 
 **While commands run**
 
-- They run at low priority, with a Node heap cap of a quarter of RAM (512MB to 3GB).
-- When the machine pages, memory is critical, or it lags 5 seconds or more, the newest command is paused.
-  - Only when 2 or more are running.
-  - It resumes when things calm down, or after 30 seconds.
-  - Pausing stops RAM growth but does not give RAM back.
-- A nested `jobq` call runs at once, inside the slot already held; its `-t` is ignored with a warning.
+- They run with `nice`, and the Node heap cap is all of RAM.
+- The only brake: the machine is stuck (a 0.1s sleep wakes 5s or more late) for 10 seconds with 2 or more commands running. Then the newest one is paused.
+  - It resumes when the lag is gone, or after 30 seconds. The next pause is at least 20 seconds later.
+  - RAM pressure and paging never pause anything.
+- A nested `jobq` call runs at once, inside the outer command; its `-t` is ignored with a warning.
 - When you run `jobq` in a terminal, the command gets no keyboard input: a question such as `y/n` reads end-of-input.
 
 **Worker threads**
 
-- `JOBQ_WORKERS` is 90% of the cores divided by the number of running commands.
-- It drops when the machine is hot, on battery (85%), or when commands run unusually slowly (down to 70%).
+- Each command gets the larger of two figures, from 1 to the number of cores:
+  - a fair share: the cores divided by the running commands, rounded up;
+  - the cores that are idle right now, so commands that mostly wait on disk or network leave theirs to others.
+- A lone command gets every core. While the machine is stuck, the answer is 1.
+- `JOBQ_WORKERS` is set from this when the command starts. `jobq workers N` divides it by N batches.
 
-`jobq profile` prints the figures for your machine. On Linux the swap brake is off. In a container, the cgroup CPU and memory limits replace the host's figures when they are smaller.
+`jobq profile` prints the figures for your machine. In a container, the cgroup CPU and memory limits replace the host's figures when they are smaller.
+
+**Headless Chrome is silent.** A queued Node or Bun script that starts a headless Chrome gets no audio output, so the OS audio service is left alone. A script whose source mentions audio or sound keeps it, and so does a headed browser or a test runner (`quiet-chrome.cjs`).
 
 ## Configuration
 
-- No config file: every limit comes from the machine's cores and RAM, then real measurements.
-- A queued command waits as long as it takes and is never dropped.
+- No config file.
 - A running command has no time limit.
-- Per command you can set:
-  - `-t` for maximum run time in seconds (or `JOBQ_TIMEOUT`).
-  - `--cost cpu=N,mem=MB` for the weight of a command with no history.
+- Per command you can set `-t` for maximum run time in seconds (or `JOBQ_TIMEOUT`).
+- `--cost` is still accepted and ignored, so older scripts keep working.
 - Other `JOBQ_*` variables in the `jobq` file are only for tests.
 
 ## Command history and output
@@ -187,11 +178,6 @@ A failing step stops there; after fixing, rerun the same command to resume from 
 - **"cannot write the state folder":** `~/.cache/jobq` is read-only (some sandboxes) or the disk is full. Point `JOBQ_DIR` at a writable folder.
 - **Exit `124`:** the command passed the limit you set with `-t` or `JOBQ_TIMEOUT`.
   - `jobq` prints "TIMED OUT" and the last output lines, so you see how far it got.
-- **"so it runs alone":** a recent run of this exact command used over a quarter of the machine's RAM, so nothing else runs beside it.
-  - Split it (`jobq split N -- <file...>` or `--shard=i/N`) to let others run at the same time.
-  - `JOBQ_WHOLE=1` before the command gives it the normal weight again.
-- **Only one command runs:** RAM is short, swap is growing, or the last one is still starting.
-  - `jobq status` shows free RAM and how many more commands fit.
 - **A child command spawns many workers on its own:** `jobq` cannot limit that. Pass `--concurrency`, `--maxWorkers` or `--workers` with `$(jobq workers)`.
 - **CPU/RAM measurements are only approximate:** they come from `ps` every 2 seconds, RAM is summed so it may overcount for processes sharing memory, and processes that detach into their own group (like Chrome) may not be counted.
-- **Your dev servers (api, web) do not go through `jobq`:** they raise machine load, so commands in the queue may wait longer.
+- **Your dev servers (api, web) do not go through `jobq`:** they are never paused and add to the machine load.

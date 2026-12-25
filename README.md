@@ -71,15 +71,15 @@ Flags and edge cases live in `skills/<name>/SKILL.md`.
 
 ## Job queue (optional)
 
-`jobq` keeps your machine responsive when an agent starts heavy commands:
+`jobq` runs the heavy commands an agent starts:
 
-- Starts as many commands as your RAM allows.
-- Paces the CPU while they run: background priority, and the newest command is paused when the machine lags.
+- Queues them: the next one starts as soon as a CPU core is idle.
+- Splits the CPU cores between running commands, and pauses the newest one only when the machine stays stuck.
 - Tells the agent to split a command that runs too long.
 - The installer adds a reminder hook so agents use it.
 
 ```bash
-jobq run -- pnpm --filter api test   # queue a command
+jobq run -- pnpm --filter api test   # run a command
 jobq watch                           # live view (q to quit)
 ```
 

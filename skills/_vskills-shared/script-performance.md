@@ -32,6 +32,21 @@ Every choice below follows from these. A one-off over a handful of items needs o
 9. **Cheapest and likeliest to fail first.** Stop before the slow steps once the verdict is settled.
 10. **Every external wait has a timeout,** and a timeout is a failure that names what hung. macOS has no GNU `timeout`: use `perl -e 'alarm N; exec @ARGV' -- <command>`.
 
+## Scripts that drive a browser
+
+Start from `~/.claude/scripts/job-queue/template.mjs`: it already shares one browser and runs cases in parallel.
+
+A browser costs hundreds of MB before the page loads, so open what the assertions read and nothing more. Decide per script:
+
+| The script checks | Open with |
+|---|---|
+| Text, DOM, layout, console or network errors | default launch, no GPU flags, no screenshots or video; abort images, media and fonts with `page.route` unless layout depends on them |
+| Pixels of ordinary pages | the real viewport and scale factor, screenshots only of what is compared |
+| WebGL or 3D | GPU flags, and only here |
+| Sound | say "audio" in the script; other headless runs under `jobq` get no audio output |
+
+One browser per script, a new context per case, closed as soon as the last assertion passes. Playwright already turns off background services, extensions and sync, so do not copy lists of "speed-up" flags.
+
 ## Which kind of concurrency
 
 Match the technique to the named cost. In a queued check script, `lint-script` rejects `&` and `xargs -P`: use the tool's own flag, or put the concurrency in a logic helper.
