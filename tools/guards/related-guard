@@ -80,9 +80,26 @@ printf '%s\n' "$paths" | grep -qvE '(\.md|\.txt|\.lock|-lock\.yaml|-lock\.json)$
 
 key=$(printf '%s\n%s' "$root" "$status" | shasum | cut -c1-24)
 marker="$STATE/$key"
-# the pass is used up: a later edit of the same files leaves `status` identical and must be asked about again
-[ -e "$marker" ] && { rm -f "$marker"; exit 0; }
-{ mkdir -p "$STATE" && : > "$marker"; } 2>/dev/null || exit 0
+# A CLI can run this hook twice for one tool call (two configs list it). Copies of one call start within
+# GAP ms of each other; the retry comes later. The pass is used up on the next call: a later edit of the
+# same files leaves `status` identical and must be asked about again.
+GAP=${VSKILLS_RELATED_GUARD_GAP:-1000}
+now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time * 1000' 2>/dev/null || printf '%s' $(( $(date +%s) * 1000 )))
+if [ -e "$marker" ]; then
+  state=$(cat "$marker" 2>/dev/null || true); mode=${state%% *}; at=${state##* }
+  case "$at" in ''|*[!0-9]*) at=0 ;; esac
+  if [ $((now - at)) -lt "$GAP" ]; then
+    printf '%s %s\n' "${mode:-ask}" "$now" > "$marker" 2>/dev/null || true
+    exit 0
+  elif [ "$mode" = passed ]; then
+    printf 'ask %s\n' "$now" > "$marker" 2>/dev/null || true
+  else
+    printf 'passed %s\n' "$now" > "$marker" 2>/dev/null || true
+    exit 0
+  fi
+else
+  { mkdir -p "$STATE" && printf 'ask %s\n' "$now" > "$marker"; } 2>/dev/null || exit 0
+fi
 find "$STATE" -maxdepth 1 -type f -mtime +1 -delete 2>/dev/null
 
 gone_all=$(printf '%s\n' "$status" | grep -E '^(D.|.D|R.) ' | sed -E 's/^...//')

@@ -4,7 +4,7 @@ Hooks that remind an agent of something at the right moment. The installer links
 
 | Script | Event | What it does |
 |---|---|---|
-| `related-guard` | PreToolUse, shell tool | Before the first `git commit` of a set of changes, denies once and asks four questions about what else the change touches. The same commit run again passes, once. |
+| `related-guard` | PreToolUse, shell tool | Before the first `git commit` of a set of changes, denies once and asks four questions about what else the change touches. The same commit run again passes, once. If a CLI runs the hook twice for one tool call (two hook configs list it), the twin passes too. |
 | `check-related-guard` | (check) | Runs the hook against throwaway repos and prints one PASS/FAIL line. |
 | `solution-hint` | UserPromptSubmit, Claude Code only | Points the agent at the solution bar when you ask how to do or improve something. |
 | `check-solution-hint` | (check) | Tests the hint hook. |
@@ -19,7 +19,7 @@ Hooks that remind an agent of something at the right moment. The installer links
 ## Settings
 
 - `VSKILLS_RELATED_GUARD=off` turns the hook off.
-- "Already reminded" is remembered per set of changes in `${XDG_STATE_HOME:-~/.local/state}/vskills/related-guard` and cleaned after a day. `VSKILLS_STATE_DIR` moves its parent folder.
+- "Already reminded" is remembered per set of changes in `${XDG_STATE_HOME:-~/.local/state}/vskills/related-guard` and cleaned after a day. `VSKILLS_STATE_DIR` moves its parent folder. `VSKILLS_RELATED_GUARD_GAP` (milliseconds, default 1000) is how close two runs must start to count as one tool call.
 
 ## Limits
 

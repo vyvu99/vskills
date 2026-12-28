@@ -19,7 +19,7 @@ case_() {
   local want=$1 name=$2 dir=$3 cmd=$4 got=0 out; shift 4
   total=$((total + 1))
   out=$(jq -nc --arg c "$cmd" --arg d "$dir" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' \
-    | env VSKILLS_STATE_DIR="$STATE" "$@" "$DIR/related-guard" 2>&1 >/dev/null) || got=$?
+    | env VSKILLS_STATE_DIR="$STATE" VSKILLS_RELATED_GUARD_GAP=0 "$@" "$DIR/related-guard" 2>&1 >/dev/null) || got=$?
   if [ "$got" != "$want" ]; then echo "  wrong case [$name]: wanted exit $want, got $got"; fails=$((fails + 1)); fi
   LAST=$out
 }
@@ -42,6 +42,17 @@ case_ 0 "and its rerun" "$R" "$C"
 mkdir -p "$TMP/userdir/sub" "$TMP/userdir/related-guard/sub"; touch -t 202001010000 "$TMP/userdir/sub/keep.txt" "$TMP/userdir/keep.txt" "$TMP/userdir/related-guard/sub/keep.txt"
 case_ 2 "state folder shared with user files" "$R" "$C" VSKILLS_STATE_DIR="$TMP/userdir"
 for f in sub/keep.txt keep.txt related-guard/sub/keep.txt; do [ -e "$TMP/userdir/$f" ] || { echo "  wrong case [old user file $f deleted]"; fails=$((fails + 1)); }; done
+# a CLI can run the hook twice for one tool call: the first copy blocks, its twin passes, the retry passes both
+RB="$TMP/dup"; repo "$RB"; printf 'y\n' > "$RB/src/a.ts"
+DUP=("VSKILLS_STATE_DIR=$TMP/h1" "VSKILLS_RELATED_GUARD_GAP=1000")
+case_ 2 "two hook copies: first one blocks" "$RB" "$C" "${DUP[@]}"
+case_ 0 "two hook copies: its twin in the same call passes" "$RB" "$C" "${DUP[@]}"
+sleep 1.1
+case_ 0 "two hook copies: the retry first copy passes" "$RB" "$C" "${DUP[@]}"
+case_ 0 "two hook copies: the retry twin passes" "$RB" "$C" "${DUP[@]}"
+sleep 1.1
+printf 'edited again\n' > "$RB/src/a.ts"
+case_ 2 "two hook copies: an edit after the pass blocks again" "$RB" "$C" "${DUP[@]}"
 k=0
 for c in 'if true; then git commit -m x; fi' '{ git commit -m x; }' 'timeout 10 git commit -m x' 'timeout -k 5 10 git commit -m x' '/usr/bin/git commit -m x' $'for a in 1; do\n git commit -m x\ndone'; do
   k=$((k + 1)); case_ 2 "commit still seen, wrapped #$k" "$R" "$c" VSKILLS_STATE_DIR="$TMP/w$k"
