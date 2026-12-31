@@ -3,6 +3,7 @@
 'use strict';
 
 const fs = require('fs');
+const { eachLine } = require('./lines.js');
 const path = require('path');
 const { humanText, textOf, classifyArea, BENIGN_EXIT, PROJECTS_DIR, HOME, NO_THROW, inProject } = require('./collect.js');
 
@@ -75,7 +76,7 @@ function readTurns(file, project, win, seen = new Set(), stat = { dup: 0 }) {
   const names = new Map();
   let t = null;
   const close = () => { if (t) done.push(finish(t)); t = null; };
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, idx) => {
+  eachLine(file, (line, idx) => {
     if (!line) return;
     let o;
     try { o = adapt(JSON.parse(line)); } catch { return; }
@@ -143,7 +144,7 @@ function readSubagents(files, turns, win, seen, stat) {
   for (const list of bySession.values()) list.sort((a, b) => a.ts.localeCompare(b.ts));
   for (const f of files) {
     const usage = new Map();
-    fs.readFileSync(f.fp, 'utf8').split('\n').forEach(line => {
+    eachLine(f.fp, line => {
       if (!line) return;
       let o;
       try { o = JSON.parse(line); } catch { return; }

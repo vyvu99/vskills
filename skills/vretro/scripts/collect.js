@@ -4,6 +4,7 @@
 'use strict';
 
 const fs = require('fs');
+const { eachLine } = require('./lines.js');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -72,10 +73,9 @@ function scanFile(file, project, win, out, cov, sub = false) {
   const name = path.basename(file, '.jsonl');
   // Agent file names share their first characters ("agent-a1…"), so a cut name would give two agents the same ids.
   const sid = sub ? `sub-${name}` : name.slice(0, 8);
-  const lines = fs.readFileSync(file, 'utf8').split('\n');
   const toolNames = new Map();
   let prompts = 0;
-  lines.forEach((line, idx) => {
+  eachLine(file, (line, idx) => {
     if (!line) return;
     cov.lines++;
     let o;
@@ -183,7 +183,7 @@ function readPromptHistory(win, events, cov) {
   if (!fs.existsSync(file)) return { events: [], status: 'no data' };
   const firstChat = Math.min(...events.filter(e => e.tool === 'claude-code' && e.kind === 'prompt').map(e => Date.parse(e.ts)), Infinity);
   const out = [];
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+  eachLine(file, (line, i) => {
     if (!line) return;
     let o;
     try { o = JSON.parse(line); } catch { cov.badLines++; return; }

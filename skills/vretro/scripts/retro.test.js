@@ -13,6 +13,7 @@ const { jaccard, reactionOf } = require('./react.js');
 const { humanText } = require('./collect.js');
 const { repeats } = require('./score.js');
 const { scriptsIn } = require('./turns.js');
+const { eachLine } = require('./lines.js');
 
 const SCRIPT = path.join(__dirname, 'retro.js');
 const WIN = ['--from', '2026-12-01', '--to', '2026-12-31'];
@@ -457,4 +458,14 @@ test('a repeated instruction backs a general rule file but not an unrelated one'
   };
   assert.match(finish('skills/other.md'), /none of the cited turns is tied to/);
   assert.doesNotMatch(finish('claude-md/CLAUDE.md'), /none of the cited turns/);
+});
+
+test('a file read in blocks gives the same lines as reading it whole', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'retro-lines-')), 'chat.jsonl');
+  // longer than two blocks, with multi-byte letters across every block edge, an empty line and no last newline
+  const text = `${'ế日😀'.repeat(300000)}\n\nshort\r\n${'x'.repeat(1 << 20)}\nlast`;
+  fs.writeFileSync(file, text);
+  const got = [];
+  eachLine(file, (line, i) => { got[i] = line; });
+  assert.ok(got.length === 5 && got.join('\n') === text);
 });
