@@ -356,6 +356,9 @@ else
     # Only Claude Code is known to add a prompt hook's output to the context.
     [[ "$t" == claude ]] && add_hook UserPromptSubmit "" "$(printf '%q' "$SCRIPTS_DST/guards/solution-hint")" solution-hint
     [[ "$t" == claude ]] && drop_hook PreToolUse guards/script-hint
+    # Only useful beside a plugin that trims Read results, so nobody else gets it.
+    [[ "$t" == claude ]] && jq -e '.enabledPlugins // {} | to_entries | any(.value == true and (.key | startswith("context-mode")))' "$HK_FILE" >/dev/null 2>&1 \
+      && add_hook PreToolUse Read "$(printf '%q' "$SCRIPTS_DST/guards/read-range")" read-range
     # The sweep guard is armed with a Claude session id, so no other CLI can arm it.
     [[ "$t" == claude ]] && add_hook Stop "" "bash $(printf '%q' "$CLAUDE_DIR/skills/vsweep/stop-guard.sh")" vsweep/stop-guard.sh
   done

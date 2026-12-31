@@ -30,6 +30,7 @@ jobs:
       - run: ./tools/job-queue/check-jobq
       - run: ./tools/guards/check-related-guard
       - run: ./tools/guards/check-solution-hint
+      - run: ./tools/guards/check-read-range
       - run: node --test skills/vreview/scripts/gather-context.test.js
       - run: node --test skills/vretro/scripts/retro.test.js
       - run: node skills/vdesign/scripts/ui-check.selftest.js

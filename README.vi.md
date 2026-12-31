@@ -111,7 +111,8 @@ Khi máy có `jq`, bộ cài thêm các hook sau:
 | `jobq-guard` | Nhắc agent xếp lệnh nặng vào hàng đợi | Mọi CLI có hook | Xoá mục của nó |
 | `related-guard` | [Nhắc rà khi commit](#nhắc-rà-liên-quan-khi-commit-bật-mặc-định) | Trừ OpenCode | `VSKILLS_RELATED_GUARD=off` |
 | `jobq-stop-guard` | Giữ phiên chạy tiếp khi còn job trong hàng đợi | Trừ OpenCode | Xoá mục của nó |
-| `solution-hint` | Chèn lời nhắc ngắn vào prompt hỏi cách làm | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `solution-hint` | Nhắc agent cân nhắc cách làm, và đổi cách khi một lỗi cứ quay lại | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `read-range` | Để `context-mode` không cắt lần đọc file ngắn | Claude Code có plugin đó | `VSKILLS_READ_RANGE=off` |
 | `vsweep/stop-guard.sh` | Không cho phiên `vsweep` đang chạy dừng sớm | Claude Code | `rm ~/.claude/vsweep-active-*` |
 
 Các mục nằm trong `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.commandcode/settings.json`, `~/.factory/hooks.json` và, với OpenCode, khoá `plugins` trong `~/.config/opencode/opencode.json`. Mục đã xoá sẽ được thêm lại khi bạn chạy bộ cài lần sau.

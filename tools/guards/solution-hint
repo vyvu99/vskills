@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# solution-hint: UserPromptSubmit hook that points the model at the solution bar when the prompt asks how to do or improve something. Usage: add to Claude Code's hook config, reads JSON on stdin
-# Says it once per session, and again after a compaction because the reminder is summarised away then. It only adds context; a missing jq or any internal error adds nothing. Turn it off with VSKILLS_SOLUTION_HINT=off.
+# solution-hint: UserPromptSubmit hook that points the model at the solution bar, and later in a long session asks it to stop patching a problem the user keeps reporting. Usage: add to Claude Code's hook config, reads JSON on stdin
+# It never reads the wording of a prompt, so it works in every language: the model judges whether a line applies. The bar comes with the first prompt and again after a compaction, because the reminder is summarised away then; the other line at the 8th, 16th, 32nd... prompt. It only adds context; a missing jq or any internal error adds nothing. Turn it off with VSKILLS_SOLUTION_HINT=off.
 set -uo pipefail
 
 [ "${VSKILLS_SOLUTION_HINT:-on}" = off ] && exit 0
@@ -8,15 +8,21 @@ command -v jq >/dev/null 2>&1 || exit 0
 STATE=${VSKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vskills}/solution-hint
 
 input=$(cat)
-asks='solutions?|which way|(a|any|best|better) way|what (are|is) (my|the|our|the best) (options?|approach)|how (should|can|do|to) |optimi[sz]|improv|design|approach|smarter|brainstorm'
-printf '%s' "$input" | jq -e --arg re "$asks" '(.prompt // "") | (startswith("/") | not) and test($re; "i")' >/dev/null 2>&1 || exit 0
-
+# slash commands bring their own instructions; a prompt that opens with a tag is a message from the CLI, not the user
+printf '%s' "$input" | jq -e '(.prompt // "") | test("^\\s*(/|<|$)") | not' >/dev/null 2>&1 || exit 0
 sid=$(printf '%s' "$input" | jq -r '.session_id // ""' | tr -cd 'A-Za-z0-9_-')
 [ -n "$sid" ] || exit 0
+mkdir -p "$STATE" 2>/dev/null || exit 0
+
+n=$(cat "$STATE/$sid.count" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0 ;; esac
+n=$((n + 1))
+echo "$n" > "$STATE/$sid.count" || exit 0
+[ "$n" -ge 8 ] && [ $((n & (n - 1))) -eq 0 ] && echo "If the user has now reported the same problem three times or more in this session, do not patch it again: list the earlier fixes and why each failed, name the design choice they share, and propose replacing it. A check that passed while the user still saw the problem is itself wrong: make it fail on the current version first. Otherwise ignore this note."
+
 transcript=$(printf '%s' "$input" | jq -r '.transcript_path // ""')
 compactions=0
 [ -f "$transcript" ] && compactions=$(grep -c '"subtype":"compact_boundary"' "$transcript")
 [ "$(cat "$STATE/$sid" 2>/dev/null)" = "$compactions" ] && exit 0
-mkdir -p "$STATE" 2>/dev/null && printf '%s\n' "$compactions" > "$STATE/$sid" || exit 0
+printf '%s\n' "$compactions" > "$STATE/$sid" || exit 0
 
-echo "If there is more than one reasonable way to do this, read $HOME/.claude/skills/_vskills-shared/solution-bar.md before choosing and follow it."
+echo "If there is more than one reasonable way to do a task in this session, read $HOME/.claude/skills/_vskills-shared/solution-bar.md before choosing and follow it."

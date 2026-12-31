@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# check-read-range: feeds sample Read calls to read-range and checks which ones it changes. Usage: tools/guards/check-read-range
+# Prints one PASS/FAIL line and exits non-zero on a wrong case.
+set -euo pipefail
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+command -v jq >/dev/null || { echo "FAIL: check-read-range (jq not found)"; exit 1; }
+fails=0; total=0
+# case_ <wanted limit, or none> <name> <tool_input JSON> [ENV=VALUE ...]
+case_() {
+  local want=$1 name=$2 input=$3 got; shift 3
+  total=$((total + 1))
+  got=$(jq -nc --argjson i "$input" '{tool_input:$i}' | env "$@" "$DIR/read-range" | jq -r '.hookSpecificOutput | select(has("permissionDecision") | not) | .updatedInput.limit')
+  [ "${got:-none}" = "$want" ] || { echo "  wrong case [$name]: wanted $want, got ${got:-none}"; fails=$((fails + 1)); }
+}
+file() { jq -nc --arg f "$TMP/$1" '{file_path:$f}'; }
+printf 'a\nb\nc' > "$TMP/short name.txt"
+seq 1 5000 > "$TMP/many-lines"
+seq 1 20000 > "$TMP/big"
+printf 'a\0b' > "$TMP/binary"
+: > "$TMP/empty"
+cp "$TMP/many-lines" "$TMP/x.ipynb"
+
+case_ 3    "short file, no last newline" "$(file 'short name.txt')"
+case_ 5001 "many short lines, none lost" "$(file many-lines)"
+case_ none "over 60 KB"                  "$(file big)"
+case_ none "binary"                      "$(file binary)"
+case_ none "empty"                       "$(file empty)"
+case_ none "missing"                     "$(file nope)"
+case_ none "notebook"                    "$(file x.ipynb)"
+case_ none "range already given"         "$(file many-lines | jq -c '.limit=5')"
+case_ none "turned off"                  "$(file many-lines)" VSKILLS_READ_RANGE=off
+
+if [ "$fails" -eq 0 ]; then echo "PASS: check-read-range ($total cases)"; else echo "FAIL: check-read-range ($fails/$total)"; exit 1; fi

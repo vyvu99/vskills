@@ -32,6 +32,7 @@ node dev/check-skills.js             # frontmatter, description length, shared-f
 ./dev/test-run-evals.sh              # eval runner failure paths, with a fake `claude`
 ./tools/guards/check-related-guard    # the commit reminder hook, against throwaway repos
 ./tools/guards/check-solution-hint    # the solution bar reminder hook
+./tools/guards/check-read-range       # the full-range Read hook
 ./tools/lint-rules/tests/run.sh        # every lint rule and run.sh
 ./tools/job-queue/check-jobq           # job queue and hooks
 node --test skills/vreview/scripts/gather-context.test.js

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# read-range: PreToolUse(Read) hook that gives a whole-file read of a short text file an explicit range, because output-trimming plugins cut a Read without one down to a few lines. Usage: add to Claude Code's hook config with matcher "Read", reads JSON on stdin
+# The range covers the whole file, so nothing is lost. Files over 60 KB, binaries, PDFs and notebooks are left alone, and it never decides a permission. A missing jq or any internal error changes nothing. Turn it off with VSKILLS_READ_RANGE=off.
+set -uo pipefail
+[ "${VSKILLS_READ_RANGE:-on}" = off ] && exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+input=$(cat)
+f=$(printf '%s' "$input" | jq -r '.tool_input | select(has("offset") or has("limit") or has("pages") | not) | .file_path // empty' 2>/dev/null)
+case "$f" in *.ipynb|*.pdf) exit 0 ;; esac
+[ -f "$f" ] && [ -r "$f" ] && [ "$(wc -c < "$f")" -le 60000 ] && LC_ALL=C grep -Iq . "$f" || exit 0
+printf '%s' "$input" | jq -c --argjson n "$(( $(wc -l < "$f") + 1 ))" '{hookSpecificOutput:{hookEventName:"PreToolUse",updatedInput:(.tool_input + {offset:1,limit:$n})}}'

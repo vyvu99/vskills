@@ -111,7 +111,8 @@ The installer adds these whenever `jq` is present:
 | `jobq-guard` | Reminds the agent to queue heavy commands | All CLIs with hooks | Remove its entry |
 | `related-guard` | [Commit reminder](#commit-reminder-on-by-default) | All but OpenCode | `VSKILLS_RELATED_GUARD=off` |
 | `jobq-stop-guard` | Keeps the session going while a queued job runs | All but OpenCode | Remove its entry |
-| `solution-hint` | Adds a short reminder to prompts that ask how to do something | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `solution-hint` | Reminds the agent to weigh solutions, and to change approach when the same problem keeps coming back | Claude Code | `VSKILLS_SOLUTION_HINT=off` |
+| `read-range` | Keeps `context-mode` from cutting reads of short files | Claude Code with that plugin | `VSKILLS_READ_RANGE=off` |
 | `vsweep/stop-guard.sh` | Stops a running `vsweep` from ending early | Claude Code | `rm ~/.claude/vsweep-active-*` |
 
 Entries live in `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.commandcode/settings.json`, `~/.factory/hooks.json` and, for OpenCode, `plugins` in `~/.config/opencode/opencode.json`. A removed entry comes back the next time you run the installer.

@@ -127,6 +127,10 @@ else
   jq -e '.hooks.PreToolUse[0].matcher == "shell" and (.hooks.Stop | length == 1)' "$HOME/.commandcode/settings.json" >/dev/null || fail "commandcode hooks wrong"
   jq -e '.hooks.Stop | length == 2' "$HOME/.claude/settings.json" >/dev/null || fail "claude should get jobq and vsweep Stop hooks"
   [[ "$(cat "$HOME"/.claude/settings.json.bak.* | jq -cS .)" == "$original" ]] || fail "the backup does not hold your original settings"
+  grep -q read-range "$HOME/.claude/settings.json" && fail "read-range added without the plugin it is for"
+  ( export HOME="$TMP/h4b"; mkdir -p "$HOME/.claude"; echo '{"enabledPlugins":{"context-mode@any":true}}' >"$HOME/.claude/settings.json"
+    for _ in 1 2; do PATH="$PATH_TEST" bash "$REPO/install.sh" >/dev/null 2>&1; done
+    [[ "$(grep -c guards/read-range "$HOME/.claude/settings.json")" == 1 ]] ) || fail "read-range not added once beside the plugin it is for"
   jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("guards/script-hint")) | not' "$HOME/.claude/settings.json" >/dev/null || fail "stale script-hint hook not removed"
   jq -e '.model == "mine" and ([.hooks.PreToolUse[] | select(.matcher == "Write")] | length == 1 and .[0].hooks == [{type: "command", command: "echo mine"}]) and ([.hooks.PreToolUse[] | select(.matcher == "Write|Edit")] | length == 0)' "$HOME/.claude/settings.json" >/dev/null || fail "removing the stale hook touched the user's own"
   jq -e '.hooks.UserPromptSubmit | length == 1' "$HOME/.claude/settings.json" >/dev/null || fail "claude should get the solution hint hook"

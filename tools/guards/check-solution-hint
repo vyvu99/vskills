@@ -18,15 +18,21 @@ case_() {
   [ "$got" = "$want" ] || { echo "  wrong case [$name]: wanted $want, got $got"; fails=$((fails + 1)); }
 }
 
-case_ quiet "plain task"            a "rename this variable"
-case_ say   "asks for a way"        a "is there a solution for this"
-case_ quiet "once per session"      a "is there a better way"
-case_ say   "other session"         b "How can we speed this up"
-case_ say   "uppercase"             c "OPTIMIZE this for me"
-case_ quiet "slash command"         d "/vplan design"
-case_ quiet "turned off"            e "optimize" VSKILLS_SOLUTION_HINT=off
+case_ say   "first prompt"           a "rename this variable"
+case_ quiet "once per session"       a "is there a better way"
+case_ say   "other session"          b "¿Cómo puedo acelerar esto?"
+case_ quiet "slash command"          c "/vplan design"
+case_ quiet "message from the CLI"   c "<task-notification>done</task-notification>"
+case_ quiet "empty prompt"           c ""
+case_ say   "neither used it up"     c "もっと速くしたい"
+case_ quiet "turned off"             d "optimize" VSKILLS_SOLUTION_HINT=off
 printf '{"type":"system","subtype":"compact_boundary"}\n' >> "$T"
 case_ say   "again after compaction" a "improve it more"
-case_ quiet "then quiet"            a "improve it more"
+for i in 4 5 6 7; do case_ quiet "prompt $i" a "still wrong"; done
+case_ say   "prompt 8: change approach" a "vẫn sai"
+for i in 9 10 11 12 13 14 15; do case_ quiet "prompt $i" a "still wrong"; done
+case_ say   "prompt 16"              a "still wrong"
+echo junk > "$TMP/state/solution-hint/a.count"
+case_ quiet "broken count file"      a "go on"
 
 if [ "$fails" -eq 0 ]; then echo "PASS: check-solution-hint ($total cases)"; else echo "FAIL: check-solution-hint ($fails/$total)"; exit 1; fi
