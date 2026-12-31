@@ -135,7 +135,7 @@ To remove the hook, delete its entry from `hooks.PreToolUse`.
 ## The `jobq-stop-guard` hook
 
 - **Does:** if a `jobq` job from this session folder is still running, blocks the stop once and asks Claude to finish independent work.
-- **How often:** at most once every 10 minutes per session.
+- **How often:** at most once every 10 minutes per session. A reminder that led to nothing doubles the wait; one that led to work sets it back to 10 minutes.
 - **Add it** to the `hooks.Stop` array:
 
 ```json

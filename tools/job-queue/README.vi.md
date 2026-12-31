@@ -135,7 +135,7 @@ Gỡ hook: xóa mục của nó trong `hooks.PreToolUse`.
 ## Hook `jobq-stop-guard`
 
 - **Làm gì:** nếu còn job `jobq` của thư mục phiên đang chạy, chặn lần dừng một lần và bảo Claude làm nốt việc không phụ thuộc kết quả.
-- **Bao lâu một lần:** tối đa một lần mỗi 10 phút trong một phiên.
+- **Bao lâu một lần:** tối đa một lần mỗi 10 phút trong một phiên. Lần nhắc nào không dẫn tới việc gì thì lần sau chờ gấp đôi; nhắc mà có việc làm thì quay lại 10 phút.
 - **Cách gắn:** thêm vào mảng `hooks.Stop`:
 
 ```json

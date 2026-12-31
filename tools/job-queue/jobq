@@ -656,6 +656,8 @@ cmd_run() {
   if { [ "$rc" -ne 124 ] && [ "$rc" -lt 128 ]; } || [ -e "$flag" ]; then # record normally finished runs and timeouts for stats
     read -r mm cp <<< "$(awk '{if($1>m)m=$1; c+=$2; n++} END{printf "%d %d", m, n?c/n:0}' "$samples")"
     printf '%s\t%s\t%s\t%s\t%s\n' "$key" "${cp:-0}" "${mm:-0}" "$(( $(now) - run_start ))" "$run_cmd" >> "$HIST"
+    # say so each time one command has used another 30 minutes in total: many short runs never look slow one by one
+    awk -F'\t' '{was=t[$1]+0; t[$1]+=$4; n[$1]++; k=$1; c=$5} END{if(int(t[k]/1800)>int(was/1800) && n[k]>1) printf "jobq: this command has now used %d minutes over %d runs: %s\njobq: if you can change what it runs, time its steps and fix the slowest one before running it again.\n", t[k]/60, n[k], substr(c,1,120)}' "$HIST" >&2
     [ "$(wc -l < "$HIST")" -gt 4000 ] && { tail -n 2000 "$HIST" > "$HIST.tmp" && mv "$HIST.tmp" "$HIST"; }
   fi
   rm -f "$samples" "$Q_DIR/frozen.$$"

@@ -201,6 +201,23 @@ g run $'(( y = (1+x)<<n ))\npnpm test'
   ( cd "$T/sess" && exec "$HERE/jobq" run -- sleep 4 >/dev/null ) & sleep 1.5
   [ -z "$(sg)" ] || exit 1; wait ) || fail "jobq-stop-guard wrong (a new job within 10 minutes must stay silent)"
 
+# 17a) the wait doubles after a reminder that led to nothing, returns to 10 minutes after one that led to work, and survives a broken state file
+( export JOBQ_DIR="$T/qg"; mkdir -p "$T/qg"; f="$T/qg/stop-notified-s1"
+  again() { echo '{"stop_hook_active":true,"session_id":"s1","cwd":"/"}' | "$HERE/jobq-stop-guard"; }
+  again; [ ! -e "$f" ] || exit 1
+  t=$(date +%s); echo "$t 600" > "$f"; again; [ "$(cat "$f")" = "$t 1200" ] || exit 1
+  echo "$((t - 300)) 1200" > "$f"; again; [ "$(cat "$f")" = "$((t - 300)) 600" ] || exit 1
+  : > "$f"; again; echo "job x" > "$f"; again ) || fail "jobq-stop-guard wait does not follow what the reminder led to"
+
+# 17c) a command that has used another 30 minutes in total is named once, whatever language or runner it is
+( export JOBQ_DIR="$T/qh"; mkdir -p "$T/qh"; cd "$T"; key=$(printf '%s\n%s' "$PWD" "echo hi" | cksum | cut -d' ' -f1)
+  printf '%s\t0\t0\t1799\techo hi\n' "$key" > "$T/qh/history.tsv"
+  "$HERE/jobq" run -- echo hi 2>&1 | grep -q 'has now used' && exit 1
+  printf '%s\t0\t0\t1799\techo hi\n%s\t0\t0\t0\tother\n' "$key" x > "$T/qh/history.tsv"
+  "$HERE/jobq" run -- sh -c 'sleep 1.2; true' 2>&1 | grep -q 'has now used' && exit 1
+  key=$(printf '%s\n%s' "$PWD" "sleep 1.6" | cksum | cut -d' ' -f1); printf '%s\t0\t0\t1799\tsleep 1.6\n' "$key" > "$T/qh/history.tsv"
+  "$HERE/jobq" run -- sleep 1.6 2>&1 | grep -q 'has now used 30 minutes over 2 runs: sleep 1.6' ) || fail "total time notice"
+
 # 17b) CPU ceiling on Linux is read from /proc/stat (faked with a file), independent of macOS top
 ( export JOBQ_DIR="$T/qc" JOBQ_PROC_STAT="$T/stat"; unset JOBQ_FAKE_MACHINE
   echo 'cpu  100 0 0 100 0 0 0 0' > "$T/stat"
