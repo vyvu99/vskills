@@ -434,5 +434,22 @@ fi
 ( eval "$(sed -n '/^reused()/,/^}/p' "$HERE/jobq")"; ps() { return 0; }; now() { date +%s; }
   ! reused $$ $(( $(date +%s) - 60 )) ) || fail "an empty ps answer made a live owner look dead"
 
+# watch: the usual time comes from alike runs (first words, whatever the cd or env in front) and a run past it is marked slow
+( eval "$(sed -n -e '/^AWK_GROUP=/,/pick(c,a,b)/p' -e '/^draw_watch()/,/^}/p' "$HERE/jobq")"; HIST="$T/past"
+  for s in 10 20 30; do printf 'k\t0\t0\t%s\tpnpm test web --x\n' "$s"; done > "$HIST"
+  now() { echo 1000; }
+  snapshot_tsv() { printf 'META\t5\t900\t1000\t\t8000\t\t\n'
+    printf 'RUN\t1\t0\t1\t%s\tsh -c cd /a && CI=1 pnpm test web\t\n' 990 960 900
+    printf 'RUN\t2\t0\t1\t990\tmake\t\n'; }
+  out=$(COLUMNS=100 draw_watch | sed $'s/\e\\[[0-9;]*m//g')
+  for k in "≤00:30" " slow " "3x slow" "running"; do grep -q -- "$k" <<< "$out" || { echo "$out"; exit 1; }; done ) || fail "watch usual time"
+
+# watch: rows show a short command, the copy list keeps the whole one
+( eval "$(sed -n -e '/^AWK_GROUP=/,/pick(c,a,b)/p' -e '/^draw_watch()/,/^}/p' "$HERE/jobq")"; HIST="$T/none"; now() { echo 1000; }
+  cmd='sh -c cd /a/b && CI=1 bash /a/b/plans/x/check.sh 80 2>&1 | tail -5'
+  snapshot_tsv() { printf 'META\t5\t900\t1000\t\t8000\t\t\nRUN\t1\t0\t1\t990\t%s\t\n' "$cmd"; }
+  out=$(COLUMNS=100 JOBQ_MAP="$T/map" draw_watch | sed $'s/\e\\[[0-9;]*m//g')
+  grep -q '⧉ bash check.sh 80$' <<< "$out" && [ "$(cat "$T/map")" = "${cmd#sh -c }" ] || { echo "$out"; cat "$T/map"; exit 1; } ) || fail "watch short command or copy list"
+
 [ -z "$(find "$T/q/queue" -type f; find "$T/q" -name 'sample.*' -o -name 'frozen.*' -o -name '*.fifo')" ] || fail "leftover ticket/sample/frozen/fifo files"
 echo "PASS: jobq (queue on idle cores, stuck pause, timeout, history, child cleanup) + lint-script + stepper"

@@ -42,7 +42,7 @@ jobq workers [N]                         # số luồng: phần chia đều ho�
 jobq each [-n MAX] -- lệnh... ::: mục...  # nhóm luồng cho script đang chạy dưới `jobq run`: theo `jobq workers`, kiểm mỗi 5 giây
 jobq slots                               # số lô nên chạy cùng lúc: bằng số nhân đang bật, bằng 1 khi máy kẹt
 jobq map [-n N] [-t GIÂY] -- lệnh... ::: mục...   # chia mục thành lô, đẩy hết vào hàng, chờ, chạy lại lô lỗi một lần
-jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM, lệnh đang chạy, đang chờ, bị tạm dừng, lý do chờ, 8 lệnh vừa xong; bấm f xem đủ lệnh, q để thoát
+jobq watch [-n GIÂY]                      # màn hình sống trong terminal: thanh CPU/RAM, lệnh đang chạy, đang chờ, bị tạm dừng, lý do chờ, 8 lệnh vừa xong, vẽ lại mỗi 2 giây, bấm ⧉ để chép lệnh, lệnh đang chạy kèm thời gian mà lệnh cùng loại thường mất; bấm f xem đủ lệnh, q để thoát
 jobq status                               # lệnh đang chạy, đang chờ, bị tạm dừng, lý do chờ, CPU và RAM trống
 jobq stats                                # lệnh nặng nhất (số lần, CPU/RAM lớn nhất, thời gian)
 jobq clean                                # dọn bản ghi của tiến trình đã chết, cắt lịch sử còn 2000 dòng

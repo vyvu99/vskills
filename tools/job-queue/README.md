@@ -42,7 +42,7 @@ jobq workers [N]                         # worker threads: fair share of the cor
 jobq each [-n MAX] -- cmd... ::: item...  # worker pool for a script already under `jobq run`: follows `jobq workers`, checked every 5s
 jobq slots                               # batches to run at once: the cores that are on, 1 while stuck
 jobq map [-n N] [-t SEC] -- cmd... ::: item...   # split items into batches, queue them all, wait, retry failed batches once
-jobq watch [-n SECS]                      # live terminal view: CPU/RAM gauges, running, waiting and paused commands, why they wait, last 8 finished runs; f shows full commands, q quits
+jobq watch [-n SECS]                      # live terminal view: CPU/RAM gauges, running, waiting and paused commands, why they wait, last 8 finished runs, redrawn every 2s, click ⧉ to copy a command, and how long commands like the running one usually take; f shows full commands, q quits
 jobq status                               # running, waiting and paused commands, why they wait, CPU and free RAM
 jobq stats                                # heaviest commands (run count, peak CPU/RAM, duration)
 jobq clean                                # drop records of dead processes, trim history to 2000 lines

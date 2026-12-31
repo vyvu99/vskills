@@ -256,7 +256,7 @@ off_note() { local u; u=$(usable_cores); [ "$u" -ge "$NCPU" ] || echo "only $u o
 
 snapshot_tsv() {
   local f id p st cmd am ac
-  refresh_cpu
+  [ -n "${1:-}" ] || refresh_cpu
   printf 'META\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(machine_cpu)" "$(free_mb)" "$(now)" "$TIMEOUT" "$TOTAL_MB" "$(wait_reason)" "$(off_note)"
   for f in "$Q_DIR"/queue/*; do
     [ -e "$f" ] || continue; p=${f##*-}; st=${f##*/}
@@ -289,55 +289,105 @@ cmd_status() {
 }
 
 draw_watch() { # one frame on a fixed column grid: RUNNING/WAITING/RECENT share columns so COMMAND stays aligned throughout; colored cells are padded BEFORE coloring so they do not shift
-  snapshot_tsv | awk -F'\t' -v now="$(now)" -v clk="$(date +%H:%M:%S)" -v w="${COLUMNS:-110}" -v full="${JOBQ_FULL:-}" "$AWK_GROUP"'
+  { [ -f "$HIST" ] && tail -n 2000 "$HIST" | awk -F'\t' '{print "PAST\t" $4 "\t" $5}'; snapshot_tsv nosample; } | awk -F'\t' -v now="$(now)" -v clk="$(date +%H:%M:%S)" -v w="${COLUMNS:-110}" -v full="${JOBQ_FULL:-}" -v map="${JOBQ_MAP:-/dev/null}" "$AWK_GROUP"'
     function rep(c,n,  o){ while(n-- > 0) o=o c; return o }
     function pl(s,n){ while(length(s)<n) s=s " "; return s }
     function pr(s,n){ while(length(s)<n) s=" " s; return s }
     function bar(v,mx,len,fix,  n,f,col){ f=mx>0?v/mx:0; if(f>1)f=1; n=int(f*len+0.5); col=fix!=""?fix:(f>0.9?"\033[31m":(f>0.7?"\033[33m":"\033[32m")); return col rep("█",n) "\033[2m" rep("░",len-n) "\033[0m" }
+    function strip(c){ sub(/^(sh|bash|zsh) -l?c /,"",c); while(sub(/^(cd [^ ]+ *(&&|;) *|[A-Za-z_][A-Za-z0-9_]*=[^ ]* +|timeout [^ ]+ +|env +)/,"",c)); return c }
+    function short(c,  o){ o=strip(c) # what the row shows: no redirects, no output filters, long folders cut to the file name
+      gsub(/ *[0-9]*>&[0-9]+/,"",o); gsub(/ +[0-9&]?>>? *[^ ;|&]+/,"",o); sub(/ *\| *(tail|head|grep|tee|cat)( [^;&]*)?$/,"",o)
+      gsub(/[^ \/="]*\/([^ \/="]*\/)+/,"",o); gsub(/  +/," ",o); sub(/[ ;&]+$/,"",o); return o=="" ? c : o }
+    function lead(c,k,  a,n,i,o){ c=strip(c); n=split(c,a," "); o=a[1]; for(i=2;i<=k && i<=n;i++) o=o " " a[i]; return o }
+    # shortcut: commands sharing their first words count as alike, whatever the folder; add the folder to the key if the estimates drift
+    function remember(c,s,  k,key){ for(k=3;k>=2;k--){ key=k SUBSEP lead(c,k); past[key, seen[key]++ % 20]=s } }
+    function typical(c,  k,key,m,i,j,v,a){ # 4 runs in 5 of the last 20 alike finished within this; 0 = fewer than 3 to go by
+      for(k=3;k>=2;k--){ key=k SUBSEP lead(c,k); m=seen[key]+0; if(m<3) continue
+        if(m>20) m=20
+        for(i=1;i<=m;i++){ v=past[key,i-1]+0; for(j=i-1;j>0 && a[j]>v;j--) a[j+1]=a[j]; a[j+1]=v }
+        i=int(0.8*m)+1; if(i>m) i=m; return a[i]<1?1:a[i] }
+      return 0 }
+    function fill(f,len,col,  e,n,r){ if(f>1) f=1; e=int(f*len*8); n=int(e/8); r=e%8 # eighth blocks, so the bar moves every second and not once per cell
+      return "\033[" col "m" rep("█",n) (r ? part[r] : "") "\033[0;2m" rep("░", len-n-(r?1:0)) "\033[0m" }
     function head(t,extra,col){ printf "\n \033[1;%sm%s\033[0m%s\n", col, t, (extra!="" ? "  \033[2m" extra "\033[0m" : "") }
     function lab(s){ return "\033[2m" pl(s,7) "\033[0m" }
-    function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s  COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
-    function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,  i){ printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
-      if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",46), substr(cmd,i,cmdw) }
-    $1=="META"{ load=$2; fr=$3; to=$5; tot=$6; why=$7; off=$8 }
-    $1=="WAIT"{ k=norm($4); if(!(k in n)){ order[++ng]=k; first[k]=$3; raw[k]=$4 } n[k]++; if($3<first[k]) first[k]=$3; nw++ }
-    $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rcmd[nr]=full?$6:norm($6); rpause[nr]=($7=="paused") }
+    function hdr(a,b,c,d,e){ printf "     \033[2m%s %s  %s  %s  %s    COMMAND\033[0m\n", pl(a,5), pl(b,8), pr(c,5), pr(d,7), pl(e,7) }
+    function row(mk,mc,tm,c1,c2,c3,sc,st,cmd,raw,  i){ sub(/^(sh|bash|zsh) -l?c /,"",raw); print raw > map # one line per ⧉, in screen order
+      printf "   %s%s\033[0m %s %s  %s  %s  %s%s\033[0m  \033[36m⧉\033[0m %s\n", mc, mk, tm, c1, c2, c3, sc, pl(st,7), substr(cmd,1,cmdw)
+      if(full) for(i=cmdw+1;i<=length(cmd);i+=cmdw) printf "%s%s\n", rep(" ",48), substr(cmd,i,cmdw) }
+    BEGIN{ split("▏ ▎ ▍ ▌ ▋ ▊ ▉", part, " ") }
+    $1=="PAST"{ remember($3,$2); next }
+    $1=="META"{ load=$2; fr=$3; tot=$6; why=$7; off=$8 }
+    $1=="WAIT"{ k=norm(short($4)); if(!(k in n)){ order[++ng]=k; first[k]=$3; raw[k]=$4 } n[k]++; if($3<first[k]) first[k]=$3; nw++ }
+    $1=="RUN"{ ++nr; rc[nr]=$3; rm[nr]=$4; rs[nr]=$5; rraw[nr]=$6; rcmd[nr]=full?$6:short($6); rt[nr]=typical($6); rpause[nr]=($7=="paused") }
     $1=="HIST"&&$5!="-"{ ++nh; hrc[nh]=$5; hs[nh]=$6; hc[nh]=$8 }
     END{
       nr+=0; nw+=0; nh+=0; ng+=0
-      cmdw=w-46; if(cmdw<16) cmdw=16
+      cmdw=w-48; if(cmdw<16) cmdw=16
       left=sprintf(" jobq  %d running . %d waiting", nr, nw); pad=(w-1)-length(left)-length(clk); if(pad<1)pad=1
       printf " \033[1mjobq\033[0m  \033[2m%d running · %d waiting\033[0m%s\033[2m%s\033[0m\n \033[2m%s\033[0m\n", nr, nw, rep(" ",pad), clk, rep("─",w-2)
       printf " %s%s  %s    %s%s  %s free\n", lab("CPU"), bar(load,100,14), pl(sprintf("%d%%",load),15), lab("RAM"), bar(tot-fr,tot,14), sz(fr)
       if(off!="") printf " \033[33m%s\033[0m\n", off
       head("RUNNING", "", "36")
-      if(!nr) print "   \033[2m(nothing running)\033[0m"; else hdr("TIME","VS LIMIT","CORES","MEM","STATE")
-      for(i=1;i<=nr;i++){ el=now-rs[i]
-        row(rpause[i]?"‖":"●", rpause[i]?"\033[33m":"\033[32m", mmss(el), bar(el,to,8), pr(sprintf("%.1f",rc[i]/100),5), pr(sz(rm[i]),7), rpause[i]?"\033[1;33m":"\033[32m", rpause[i]?"PAUSED":"running", rcmd[i]) }
+      if(!nr) print "   \033[2m(nothing running)\033[0m"; else hdr("TIME","VS USUAL","CORES","MEM","USUAL")
+      for(i=1;i<=nr;i++){ el=now-rs[i]; t=rt[i]; col="32"; st=t ? "≤" mmss(t) : "running"
+        if(t && el>2*(t>10?t:10)){ col="31"; st=int(el/t) "x slow" }
+        else if(t && el>t){ col="33"; st="slow" }
+        if(rpause[i]){ col="33"; st="PAUSED" }
+        if(st ~ /^≤/) st=st " " # "≤" is three bytes to awk, so pl() would not pad it
+        row(rpause[i]?"‖":"●", "\033[" col "m", mmss(el), fill(t?el/t:0,8,col), pr(sprintf("%.1f",rc[i]/100),5), pr(sz(rm[i]),7), "\033[" (rpause[i]?"1;":"") col "m", st, rcmd[i], rraw[i]) }
       head("WAITING", (nw && why!="") ? "· " why : "", "33")
       if(!nw) print "   \033[2m(queue is empty)\033[0m"; else hdr("WAIT","COUNT","","","STATE")
       for(i=1;i<=ng;i++){ k=order[i]; c=n[k]
-        row("○", "\033[33m", mmss(now-first[k]), pl(c>1?"x" c:"",8), pr("",5), pr("",7), "\033[33m", "waiting", full?raw[k]:k) }
+        row("○", "\033[33m", mmss(now-first[k]), pl(c>1?"x" c:"",8), pr("",5), pr("",7), "\033[33m", "waiting", full?raw[k]:(n[k]>1?k:short(raw[k])), raw[k]) }
       head("RECENT", "", "37")
       if(!nh) print "   \033[2m(no finished commands yet)\033[0m"; else hdr("TOOK","RESULT","","","STATE")
       for(i=1;i<=nh && i<=8;i++){ ok=(hrc[i]=="0"); cc=ok?"\033[32m":"\033[31m"
-        row(ok?"✓":"✗", cc, pr(hs[i] "s",5), cc pl(ok?"ok":"exit " hrc[i],8) "\033[0m", pr("",5), pr("",7), cc, ok?"done":"failed", hc[i]) }
+        row(ok?"✓":"✗", cc, pr(hs[i] "s",5), cc pl(ok?"ok":"exit " hrc[i],8) "\033[0m", pr("",5), pr("",7), cc, ok?"done":"failed", full?hc[i]:short(hc[i]), hc[i]) }
     }'
 }
+copy_text() { # clipboard tool of the system, else the terminal's own clipboard escape (works over ssh)
+  local t
+  for t in pbcopy wl-copy "xclip -selection clipboard"; do
+    command -v "${t%% *}" >/dev/null 2>&1 && { printf '%s' "$1" | $t 2>/dev/null && return 0; }
+  done
+  printf '\033]52;c;%s\a' "$(printf '%s' "$1" | base64 | tr -d '\n')"
+}
 cmd_watch() { # jobq watch [-n SECONDS]: uses the alternate screen so the terminal is left clean on exit; redraws over the old frame so it does not flicker
-  local every=2 key full=""; [ "${1:-}" = "-n" ] && every=${2:-2}
+  local every=2 key full="" cols rows frame shown="" map c seq btn y k msg="" msg_at=0 redraw=1; [ "${1:-}" = "-n" ] && every=${2:-2}
   case "$every" in ''|*[!0-9]*|0) echo "jobq: -n needs a positive whole number of seconds" >&2; exit 2 ;; esac
   [ -t 1 ] || { echo "jobq: watch needs a terminal (use 'jobq status' when writing to a file)" >&2; exit 2; }
-  mkdir -p "$Q_DIR/runs" "$Q_DIR/queue"
-  trap 'printf "\033[?25h\033[?1049l"; exit 0' INT TERM EXIT
-  printf '\033[?1049h\033[?25l'
+  mkdir -p "$Q_DIR/runs" "$Q_DIR/queue"; map="$Q_DIR/copy.$$"
+  trap 'rm -f "$map"; printf "\033[?1000l\033[?1006l\033[?25h\033[?1049l"; exit 0' INT TERM EXIT
+  printf '\033[?1049h\033[?25l\033[?1000h\033[?1006h' # 1000/1006: report mouse clicks, for the ⧉ buttons
+  refresh_cpu # the first frame waits for a sample, or it would show a busy machine that nobody measured
   while :; do
-    reap
-    local frame; frame=$(JOBQ_FULL=$full draw_watch; printf '\n \033[2mrefreshes every %ss · f: %s full commands · q: quit\033[0m\n' "$every" "$([ -n "$full" ] && echo hide || echo show)")
-    printf '\033[H%s\033[J' "$(printf '%s\n' "$frame" | sed $'s/$/\\\033[K/')"
-    key=""; read -rs -t "$every" -n1 key 2>/dev/null || true
+    if [ -n "$redraw" ]; then
+      reap
+      refresh_cpu >/dev/null 2>&1 & # a sample takes a second or more: taken here it would make the clocks skip
+      # a script gets no COLUMNS/LINES from the shell; reading the size each frame follows a resize
+      seq=$(stty size 2>/dev/null); rows=${seq% *}; cols=${seq#* }
+      [ "${cols:-0}" -gt 0 ] 2>/dev/null || cols=${COLUMNS:-110}
+      [ "${rows:-0}" -gt 0 ] 2>/dev/null || rows=${LINES:-40}
+      rm -f "$map"
+      frame=$(COLUMNS=$cols JOBQ_FULL=$full JOBQ_MAP=$map draw_watch)
+      [ $(( SECONDS - msg_at )) -lt 3 ] || msg=""
+      # cut to the screen height: a frame that scrolls would put every button on the wrong row
+      shown=$(printf '%s\n' "$frame" | head -n $(( rows - 3 ))
+        printf '\n \033[2mrefreshes every %ss · click ⧉: copy · f: %s full commands · q: quit\033[0m  \033[32m%s\033[0m\n' "$every" "$([ -n "$full" ] && echo hide || echo show)" "$msg")
+      printf '\033[H%s\033[J' "$(printf '%s\n' "$shown" | sed $'s/$/\\\033[K/')"
+    fi
+    redraw=1; key=""; read -rs -t "$every" -n1 key 2>/dev/null || true
     [ "$key" = q ] && exit 0
     [ "$key" = f ] && { [ -n "$full" ] && full="" || full=1; }
+    [ "$key" = $'\033' ] || continue
+    seq=""; while read -rs -t 1 -n1 c 2>/dev/null; do seq="$seq$c"; case "$c" in [a-zA-Z~]) break ;; esac; done
+    case "$seq" in '[<0;'*M) ;; *) redraw=""; continue ;; esac # only a left button press
+    IFS=';' read -r btn c y <<< "${seq%M}"
+    k=$(printf '%s\n' "$shown" | awk -v y="$y" '/⧉/ && !/click ⧉/ {n++; if(NR==y){print n; exit}}')
+    [ -n "$k" ] || { redraw=""; continue; }
+    copy_text "$(sed -n "${k}p" "$map")"
+    msg="copied: $(sed -n "${k}p" "$map" | cut -c1-40)"; msg_at=$SECONDS
   done
 }
 cmd_stats() { # which commands are heavy: run count, peak CPU/RAM, average time
